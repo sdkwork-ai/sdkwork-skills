@@ -9,7 +9,7 @@ export interface SkillInstallationRecord {
   packageId: string;
   artifactId: string;
   installedByUserId: string;
-  installStatus: string;
+  installStatus: 'installed' | 'disabled' | 'removed';
   enabled: boolean;
   config: Record<string, unknown>;
   version: string;

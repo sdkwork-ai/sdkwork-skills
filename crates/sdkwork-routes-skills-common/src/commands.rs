@@ -1,6 +1,7 @@
 use sdkwork_skills_contract::{
     SkillArtifactSource, SkillArtifactStatus, SkillCapabilityRiskLevel, SkillCategoryType,
-    SkillInstallationSubjectKind, SkillInvocationKind, SkillLifecycleStatus, SkillVisibility,
+    SkillInstallationStatus, SkillInstallationSubjectKind, SkillInvocationKind,
+    SkillLifecycleStatus, SkillVisibility,
 };
 use serde::{de::Error as _, Deserialize, Deserializer};
 use serde_json::{Map, Value};
@@ -96,6 +97,20 @@ pub struct CreateSkillInstallationCommand {
     pub target: Option<SkillInstallationTargetCommand>,
     #[serde(default = "empty_object")]
     pub config: Value,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateSkillInstallationCommand {
+    #[serde(with = "sdkwork_utils_rust::serde_uint64")]
+    pub expected_version: u64,
+    pub install_status: SkillInstallationStatus,
+    #[serde(default, with = "sdkwork_utils_rust::serde_uint64::option")]
+    pub artifact_id: Option<u64>,
+    #[serde(default)]
+    pub config: Option<Value>,
+    #[serde(default)]
+    pub target: Option<SkillInstallationTargetCommand>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -1851,6 +1851,136 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-permission": "skills.installations.read"
       }
+    },
+    "/app/v3/api/skill_installations/{installationId}": {
+      "patch": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "skillInstallations.update",
+        "operationId": "skillInstallations.update",
+        "parameters": [
+          {
+            "name": "installationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "int64",
+              "pattern": "^[0-9]+$",
+              "minLength": 1,
+              "x-sdkwork-int64-string": true,
+              "x-sdkwork-rust-type": "u64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSkillInstallationCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Resource state conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AuthToken": [],
+            "AccessToken": []
+          }
+        ],
+        "x-sdkwork-owner": "sdkwork-skills",
+        "x-sdkwork-api-authority": "sdkwork-skills-app-api",
+        "x-sdkwork-domain": "skills",
+        "x-sdkwork-resource": "skillInstallations",
+        "x-sdkwork-public": false,
+        "x-sdkwork-api-surface": "app-api",
+        "x-sdkwork-request-context": "WebRequestContext",
+        "x-sdkwork-permission": "skills.packages.install"
+      }
     }
   },
   "components": {
@@ -2912,7 +3042,12 @@
             "x-sdkwork-rust-type": "u64"
           },
           "installStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "installed",
+              "disabled",
+              "removed"
+            ]
           },
           "enabled": {
             "type": "boolean"
@@ -2988,6 +3123,47 @@
             "type": "object",
             "additionalProperties": true,
             "default": {}
+          }
+        }
+      },
+      "UpdateSkillInstallationCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expectedVersion",
+          "installStatus"
+        ],
+        "properties": {
+          "expectedVersion": {
+            "type": "string",
+            "format": "int64",
+            "pattern": "^[0-9]+$",
+            "minLength": 1,
+            "x-sdkwork-int64-string": true,
+            "x-sdkwork-rust-type": "u64"
+          },
+          "installStatus": {
+            "type": "string",
+            "enum": [
+              "installed",
+              "disabled",
+              "removed"
+            ]
+          },
+          "artifactId": {
+            "type": "string",
+            "format": "int64",
+            "pattern": "^[0-9]+$",
+            "minLength": 1,
+            "x-sdkwork-int64-string": true,
+            "x-sdkwork-rust-type": "u64"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "target": {
+            "$ref": "#/components/schemas/SkillInstallationTargetCommand"
           }
         }
       },

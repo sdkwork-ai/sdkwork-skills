@@ -129,6 +129,37 @@ impl SkillArtifactStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum SkillInstallationStatus {
+    Installed,
+    Disabled,
+    Removed,
+}
+
+impl SkillInstallationStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Installed => "installed",
+            Self::Disabled => "disabled",
+            Self::Removed => "removed",
+        }
+    }
+
+    pub fn enabled(self) -> bool {
+        self == Self::Installed
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "installed" => Some(Self::Installed),
+            "disabled" => Some(Self::Disabled),
+            "removed" => Some(Self::Removed),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SkillInstallationSubjectKind {
     User,
     Organization,

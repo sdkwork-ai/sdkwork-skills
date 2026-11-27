@@ -17,4 +17,5 @@ pub const OP_GET_CAPABILITY: &str = "skillCapabilities.retrieve";
 pub const OP_CREATE_CAPABILITY: &str = "skillCapabilities.create";
 pub const OP_UPDATE_CAPABILITY: &str = "skillCapabilities.update";
 pub const OP_CREATE_INSTALLATION: &str = "skillPackages.installations.create";
+pub const OP_UPDATE_INSTALLATION: &str = "skillInstallations.update";
 pub const OP_LIST_INSTALLATIONS: &str = "skillInstallations.list";

@@ -21,6 +21,7 @@ export type { SkillCategoryRecord } from './skill-category-record';
 export type { SkillInstallationRecord } from './skill-installation-record';
 export type { SkillInstallationTargetCommand } from './skill-installation-target-command';
 export type { CreateSkillInstallationCommand } from './create-skill-installation-command';
+export type { UpdateSkillInstallationCommand } from './update-skill-installation-command';
 export type { CreateSkillArtifactCommand } from './create-skill-artifact-command';
 export type { CreateSkillPackageCommand } from './create-skill-package-command';
 export type { UpdateOwnSkillPackageCommand } from './update-own-skill-package-command';

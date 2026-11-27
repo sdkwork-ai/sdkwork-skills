@@ -1470,6 +1470,120 @@ async fn get_installation(
         })
 }
 
+pub async fn get_scoped_installation(
+    pool: &PgPool,
+    tenant_id: u64,
+    organization_id: u64,
+    subject_kind: &str,
+    subject_id: u64,
+    installation_id: u64,
+) -> SkillsResult<SkillInstallationRecord> {
+    let sql = format!(
+        "{INSTALLATION_SELECT}
+         WHERE i.id=$1 AND i.tenant_id=$2 AND i.organization_id=$3
+           AND i.subject_kind=$4 AND i.subject_id=$5 AND i.deleted_at IS NULL LIMIT 1"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(installation_id, "installation_id")?)
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
+        .bind(subject_kind)
+        .bind(uint64_to_int64(subject_id, "subject_id")?)
+        .fetch_optional(pool)
+        .await
+        .map_err(map_sqlx)?;
+    row.as_ref()
+        .map(row_to_installation)
+        .transpose()?
+        .ok_or_else(|| {
+            SkillsServiceError::NotFound(format!("skill installation {installation_id}"))
+        })
+}
+
+pub async fn update_installation(
+    pool: &PgPool,
+    record: SkillInstallationRecord,
+) -> SkillsResult<SkillInstallationRecord> {
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    let config_json = json_value_to_text(&record.config, "config")?;
+    let updated = sqlx::query_scalar::<_, i64>(
+        "UPDATE skills_installation i
+         SET artifact_id=$7, install_status=$8, enabled=$9, config_json=$10,
+             version=version+1, updated_at=CURRENT_TIMESTAMP,
+             deleted_at=CASE WHEN $8='removed' THEN CURRENT_TIMESTAMP ELSE NULL END
+         WHERE i.id=$1 AND i.tenant_id=$2 AND i.organization_id=$3
+           AND i.subject_kind=$4 AND i.subject_id=$5 AND i.package_id=$6
+           AND i.version=$11 AND i.deleted_at IS NULL
+           AND ($8='removed' OR EXISTS (
+               SELECT 1 FROM skills_definition s
+               JOIN skills_package p ON p.id=s.package_id AND p.tenant_id=s.tenant_id
+               JOIN skills_artifact a ON a.id=$7 AND a.package_id=p.id AND a.tenant_id=p.tenant_id
+               WHERE s.package_id=i.package_id AND s.tenant_id=i.tenant_id
+                 AND p.status=1 AND a.status='published'
+                 AND s.enabled=1 AND s.market_status='published' AND s.review_status='approved'
+           ))
+         RETURNING i.id",
+    )
+    .bind(uint64_to_int64(record.id, "installation_id")?)
+    .bind(uint64_to_int64(record.tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(record.organization_id, "organization_id")?)
+    .bind(record.subject_kind.as_str())
+    .bind(uint64_to_int64(record.subject_id, "subject_id")?)
+    .bind(uint64_to_int64(record.package_id, "package_id")?)
+    .bind(uint64_to_int64(record.artifact_id, "artifact_id")?)
+    .bind(record.install_status.as_str())
+    .bind(record.enabled)
+    .bind(config_json)
+    .bind(uint64_to_int64(record.version, "version")?)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    let installation_id = match updated {
+        Some(id) => int64_to_uint64(id, "installation_id")?,
+        None => {
+            let current_sql = format!(
+                "{INSTALLATION_SELECT}
+                 WHERE i.id=$1 AND i.tenant_id=$2 AND i.organization_id=$3
+                   AND i.subject_kind=$4 AND i.subject_id=$5 AND i.deleted_at IS NULL
+                 LIMIT 1 FOR UPDATE OF i"
+            );
+            let current_row = sqlx::query(sqlx::AssertSqlSafe(current_sql.as_str()))
+                .bind(uint64_to_int64(record.id, "installation_id")?)
+                .bind(uint64_to_int64(record.tenant_id, "tenant_id")?)
+                .bind(uint64_to_int64(record.organization_id, "organization_id")?)
+                .bind(record.subject_kind.as_str())
+                .bind(uint64_to_int64(record.subject_id, "subject_id")?)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            let current = current_row
+                .as_ref()
+                .map(row_to_installation)
+                .transpose()?
+                .ok_or_else(|| {
+                    SkillsServiceError::NotFound(format!("skill installation {}", record.id))
+                })?;
+            if current.version != record.version {
+                return Err(SkillsServiceError::Conflict(
+                    "skill installation version changed".to_string(),
+                ));
+            }
+            return Err(SkillsServiceError::InvalidArgument(
+                "artifact is not installable".to_string(),
+            ));
+        }
+    };
+    let response_sql = format!("{INSTALLATION_SELECT} WHERE i.id=$1 LIMIT 1");
+    let response_row = sqlx::query(sqlx::AssertSqlSafe(response_sql.as_str()))
+        .bind(uint64_to_int64(installation_id, "installation_id")?)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+    let response = row_to_installation(&response_row)?;
+    tx.commit().await.map_err(map_sqlx)?;
+    Ok(response)
+}
+
 /// Paged installation listing for one subject over `INSTALLATION_SELECT`.
 fn installations_page_sql() -> String {
     format!(

@@ -7,6 +7,10 @@ import {
 } from '@sdkwork/skills-pc-admin-core';
 import { useSkillsClients, type SkillCategoryRecord } from '@sdkwork/skills-pc-core';
 import { useSkillsAdminCopy } from '@sdkwork/skills-pc-admin';
+import {
+  AdminListPagination,
+  DEFAULT_ADMIN_LIST_PAGE_SIZE,
+} from '../components/AdminListPagination.tsx';
 import { SurfaceDrawer } from '../components/SurfaceOverlay.tsx';
 
 /**
@@ -101,6 +105,8 @@ export function SkillCategoriesPage() {
   const [categories, setCategories] = useState<SkillCategoryRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [activeType, setActiveType] = useState<CategoryType>('skill_market');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_LIST_PAGE_SIZE);
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<SkillCategoryRecord | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -137,6 +143,21 @@ export function SkillCategoriesPage() {
         return (a.name ?? '').localeCompare(b.name ?? '');
       });
   }, [categories, activeType]);
+
+  /** Page of the sorted taxonomy the table renders.
+   *
+   *  The whole registry stays loaded: the tab counts, the empty state and the
+   *  parent-option list below all need every row, so this list pages in the
+   *  browser while the package list pages on the server. `page` is clamped
+   *  during render rather than in an effect, so a taxonomy that shrinks under
+   *  the operator (a reload after an update) can never slice past the end. */
+  const totalItems = visibleCategories.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const pagedCategories = visibleCategories.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
 
   /** Parent options exclude the record being edited so a category cannot be
    *  re-parented onto itself (which would orphan its subtree). */
@@ -195,6 +216,9 @@ export function SkillCategoriesPage() {
       });
       setCreateOpen(false);
       setActiveType(createForm.categoryType);
+      // Creating a category of another taxonomy switches the tab, so the table
+      // starts from that taxonomy's first page like a manual tab switch.
+      setPage(1);
       await reload();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -266,7 +290,12 @@ export function SkillCategoriesPage() {
                   type="button"
                   className="admin-segmented__item"
                   aria-pressed={activeType === type}
-                  onClick={() => setActiveType(type)}
+                  onClick={() => {
+                    setActiveType(type);
+                    // A taxonomy switch redefines the list, so start at its
+                    // first page.
+                    setPage(1);
+                  }}
                 >
                   {copy.categories.types[type]} ({counts[type]})
                 </button>
@@ -298,7 +327,7 @@ export function SkillCategoriesPage() {
                 </tr>
               </thead>
               <tbody>
-                {visibleCategories.map((item) => {
+                {pagedCategories.map((item) => {
                   const parent = item.parentId
                     ? categories.find((candidate) => candidate.id === item.parentId)
                     : undefined;
@@ -345,6 +374,22 @@ export function SkillCategoriesPage() {
             </table>
           )}
         </div>
+
+        {visibleCategories.length > 0 ? (
+          <AdminListPagination
+            page={currentPage}
+            pageSize={pageSize}
+            itemCount={pagedCategories.length}
+            totalItems={totalItems}
+            hasNextPage={currentPage < totalPages}
+            copy={copy.pagination}
+            onPageChange={setPage}
+            onPageSizeChange={(nextPageSize) => {
+              setPageSize(nextPageSize);
+              setPage(1);
+            }}
+          />
+        ) : null}
       </div>
 
       <SurfaceDrawer

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::{
-    routing::{get, post},
+    routing::{get, patch, post},
     Router,
 };
 use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService};
@@ -9,8 +9,8 @@ use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService};
 use crate::handlers::{
     create_installation, create_package, create_package_artifact, delete_package,
     list_owned_packages, list_package_artifacts, list_packages, list_skill_categories,
-    list_skill_installations, list_skills, retrieve_package, retrieve_skill, update_package,
-    AppState,
+    list_skill_installations, list_skills, retrieve_package, retrieve_skill, update_installation,
+    update_package, AppState,
 };
 use crate::paths;
 use crate::{DenyExternalInstallationTargets, SkillInstallationTargetAuthorizer};
@@ -39,6 +39,7 @@ where
         )
         .route(paths::SKILL_CATEGORIES, get(list_skill_categories::<R>))
         .route(paths::PACKAGE_INSTALLATIONS, post(create_installation::<R>))
+        .route(paths::SKILL_INSTALLATION, patch(update_installation::<R>))
         .route(
             paths::SKILL_INSTALLATIONS,
             get(list_skill_installations::<R>),

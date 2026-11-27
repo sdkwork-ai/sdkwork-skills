@@ -1,7 +1,7 @@
 import { appApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillCategoriesPageData, SkillInstallationRecord, SkillInstallationsPageData, SkillPackageRecord, SkillPackagesPageData, SkillRecord, SkillsPageData, UpdateOwnSkillPackageCommand } from '../types';
+import type { CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillCategoriesPageData, SkillInstallationRecord, SkillInstallationsPageData, SkillPackageRecord, SkillPackagesPageData, SkillRecord, SkillsPageData, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand } from '../types';
 
 
 export interface SkillsSkillInstallationsListParams {
@@ -32,6 +32,11 @@ export class SkillsSkillInstallationsApi {
       { name: 'subject_id', value: params?.subjectId, style: 'form', explode: true, allowReserved: false },
     ]);
     return this.client.request<SkillInstallationsPageData>(appendQueryString(appApiPath(`/skill_installations`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+  }
+
+/** skillInstallations.update */
+  async update(installationId: string, body: UpdateSkillInstallationCommand, requestOptions?: ApiRequestOptions): Promise<SkillInstallationRecord> {
+    return this.client.request<SkillInstallationRecord>(appApiPath(`/skill_installations/${serializePathParameter(installationId, { name: 'installationId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'PATCH' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
   }
 }
 

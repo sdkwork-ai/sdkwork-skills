@@ -290,7 +290,7 @@ const domainSchemas = {
       packageId: uint64StringProperty(),
       artifactId: uint64StringProperty(),
       installedByUserId: uint64StringProperty(),
-      installStatus: { type: "string" },
+      installStatus: { type: "string", enum: ["installed", "disabled", "removed"] },
       enabled: { type: "boolean" },
       config: jsonObject,
       version: uint64StringProperty(),
@@ -306,6 +306,13 @@ const domainSchemas = {
     artifactId: uint64StringProperty(),
     target: { $ref: "#/components/schemas/SkillInstallationTargetCommand" },
     config: { ...jsonObject, default: {} },
+  }),
+  UpdateSkillInstallationCommand: strictObject(["expectedVersion", "installStatus"], {
+    expectedVersion: uint64StringProperty(),
+    installStatus: { type: "string", enum: ["installed", "disabled", "removed"] },
+    artifactId: uint64StringProperty(),
+    config: jsonObject,
+    target: { $ref: "#/components/schemas/SkillInstallationTargetCommand" },
   }),
   CreateSkillArtifactCommand: strictObject(
     ["versionLabel", "source", "invocationKind", "entrypoint"],
@@ -489,6 +496,7 @@ const appSchemas = {
   SkillInstallationRecord: domainSchemas.SkillInstallationRecord,
   SkillInstallationTargetCommand: domainSchemas.SkillInstallationTargetCommand,
   CreateSkillInstallationCommand: domainSchemas.CreateSkillInstallationCommand,
+  UpdateSkillInstallationCommand: domainSchemas.UpdateSkillInstallationCommand,
   CreateSkillArtifactCommand: domainSchemas.CreateSkillArtifactCommand,
   CreateSkillPackageCommand: domainSchemas.CreateSkillPackageCommand,
   UpdateOwnSkillPackageCommand: domainSchemas.UpdateOwnSkillPackageCommand,
@@ -617,6 +625,7 @@ const appRoutes = [
   route("get", "/app/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), categoryListParameters(), null, "skills.marketplace.read"),
   route("post", "/app/v3/api/skill_packages/{packageId}/installations", "skillPackages.installations.create", resourceResponse("SkillInstallation"), [pathParam("packageId", uint64StringProperty())], "CreateSkillInstallationCommand", "skills.packages.install", { successStatus: 201 }),
   route("get", "/app/v3/api/skill_installations", "skillInstallations.list", listResponse("SkillInstallations"), installationListParameters(), null, "skills.installations.read"),
+  route("patch", "/app/v3/api/skill_installations/{installationId}", "skillInstallations.update", resourceResponse("SkillInstallation"), [pathParam("installationId", uint64StringProperty())], "UpdateSkillInstallationCommand", "skills.packages.install"),
 ];
 
 const backendRoutes = [

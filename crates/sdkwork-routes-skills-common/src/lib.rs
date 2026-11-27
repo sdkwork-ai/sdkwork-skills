@@ -8,7 +8,8 @@ pub use commands::{
     CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
     CreateSkillInstallationCommand, CreateSkillPackageCommand, NullablePatch,
     NullableSnowflakeIdPatch, SkillInstallationTargetCommand, UpdateOwnSkillPackageCommand,
-    UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand,
+    UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillInstallationCommand,
+    UpdateSkillPackageCommand,
 };
 pub use list_query::{SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery};
 pub use response::{
@@ -22,5 +23,5 @@ pub use service_ops::{
     list_capabilities, list_categories, list_hub_skills, list_installable_artifacts,
     list_installations, list_marketplace_skill_packages, list_owned_skill_packages,
     list_skill_packages, parse_resource_id, update_capability, update_category,
-    update_skill_package,
+    update_installation, update_skill_package,
 };

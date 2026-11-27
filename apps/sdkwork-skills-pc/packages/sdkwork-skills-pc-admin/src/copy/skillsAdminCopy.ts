@@ -171,6 +171,14 @@ const en = {
       cancel: 'Cancel',
     },
   },
+  pagination: {
+    previous: 'Previous page',
+    next: 'Next page',
+    pageSize: 'Rows per page',
+    page: (page: number, totalPages: number) => `Page ${page} / ${totalPages}`,
+    showing: (start: number, end: number, total: number) =>
+      `Showing ${start} - ${end} of ${total}`,
+  },
   categories: {
     title: 'Categories',
     description:
@@ -472,6 +480,13 @@ const zh: SkillsAdminCopy = {
       confirm: '删除',
       cancel: '取消',
     },
+  },
+  pagination: {
+    previous: '上一页',
+    next: '下一页',
+    pageSize: '每页行数',
+    page: (page, totalPages) => `第 ${page} / ${totalPages} 页`,
+    showing: (start, end, total) => `显示第 ${start} - ${end} 条，共 ${total} 条`,
   },
   categories: {
     title: '技能分类',

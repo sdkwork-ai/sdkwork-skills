@@ -20,7 +20,7 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 13,
+  "ownerOnlyOperationCount": 14,
   "operations": [
     {
       "method": "GET",
@@ -41,6 +41,11 @@
       "method": "GET",
       "operationId": "skillInstallations.list",
       "path": "/app/v3/api/skill_installations"
+    },
+    {
+      "method": "PATCH",
+      "operationId": "skillInstallations.update",
+      "path": "/app/v3/api/skill_installations/{installationId}"
     },
     {
       "method": "POST",

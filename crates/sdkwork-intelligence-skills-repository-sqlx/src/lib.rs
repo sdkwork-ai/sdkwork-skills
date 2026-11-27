@@ -255,6 +255,32 @@ impl SkillsRepository for SqlxSkillsRepository {
         postgres::install_skill(&self.pool, &self.id_generator, record).await
     }
 
+    async fn get_installation(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        subject_kind: &str,
+        subject_id: u64,
+        installation_id: u64,
+    ) -> SkillsResult<SkillInstallationRecord> {
+        postgres::get_scoped_installation(
+            &self.pool,
+            tenant_id,
+            organization_id,
+            subject_kind,
+            subject_id,
+            installation_id,
+        )
+        .await
+    }
+
+    async fn update_installation(
+        &self,
+        record: SkillInstallationRecord,
+    ) -> SkillsResult<SkillInstallationRecord> {
+        postgres::update_installation(&self.pool, record).await
+    }
+
     async fn list_installations_page(
         &self,
         tenant_id: u64,

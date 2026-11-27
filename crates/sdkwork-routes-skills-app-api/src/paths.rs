@@ -7,3 +7,4 @@ pub const PACKAGE_ARTIFACTS: &str = "/app/v3/api/skill_packages/{packageId}/arti
 pub const SKILL_CATEGORIES: &str = "/app/v3/api/skill_categories";
 pub const PACKAGE_INSTALLATIONS: &str = "/app/v3/api/skill_packages/{packageId}/installations";
 pub const SKILL_INSTALLATIONS: &str = "/app/v3/api/skill_installations";
+pub const SKILL_INSTALLATION: &str = "/app/v3/api/skill_installations/{installationId}";

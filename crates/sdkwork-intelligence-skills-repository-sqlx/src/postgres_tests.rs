@@ -835,6 +835,101 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
     assert_eq!(admin_categories.len(), 4);
 }
 
+async fn verify_installation_lifecycle(service: &SkillsService<SqlxSkillsRepository>) {
+    let tenant_id = 31;
+    service
+        .create_category(category(tenant_id))
+        .await
+        .expect("create lifecycle category");
+    service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create lifecycle capability");
+    let created = service
+        .create_skill_package(
+            package(tenant_id, "installation-lifecycle"),
+            artifact(tenant_id, 0, "1.0.0"),
+        )
+        .await
+        .expect("create lifecycle package");
+    let artifact_id = service
+        .list_artifacts_page(tenant_id, created.id, page(1, 10))
+        .await
+        .expect("list lifecycle artifacts")
+        .0[0]
+        .id;
+    let installed = service
+        .install_skill(installation(
+            tenant_id,
+            created.id,
+            artifact_id,
+            SkillInstallationSubjectKind::User,
+            23,
+        ))
+        .await
+        .expect("install lifecycle skill");
+
+    let mut disabled = installed.clone();
+    disabled.install_status = "disabled".to_string();
+    disabled.enabled = false;
+    let disabled = service
+        .update_installation(disabled)
+        .await
+        .expect("disable installed skill");
+    assert_eq!(2, disabled.version);
+    assert!(!disabled.enabled);
+
+    let mut stale = disabled.clone();
+    stale.install_status = "installed".to_string();
+    stale.enabled = true;
+    stale.version = 1;
+    let conflict = service
+        .update_installation(stale)
+        .await
+        .expect_err("stale lifecycle update must conflict");
+    assert!(matches!(conflict, SkillsServiceError::Conflict(_)));
+
+    let mut inconsistent = disabled.clone();
+    inconsistent.install_status = "installed".to_string();
+    let invalid = service
+        .update_installation(inconsistent)
+        .await
+        .expect_err("installed status requires enabled=true");
+    assert!(matches!(invalid, SkillsServiceError::InvalidArgument(_)));
+
+    let mut removed = disabled;
+    removed.install_status = "removed".to_string();
+    removed.enabled = false;
+    let removed = service
+        .update_installation(removed)
+        .await
+        .expect("remove installed skill");
+    assert_eq!(3, removed.version);
+    let missing = service
+        .get_installation(tenant_id, 17, "user", 23, removed.id)
+        .await
+        .expect_err("removed installation is not active");
+    assert!(matches!(missing, SkillsServiceError::NotFound(_)));
+
+    let reinstalled = service
+        .install_skill(installation(
+            tenant_id,
+            created.id,
+            artifact_id,
+            SkillInstallationSubjectKind::User,
+            23,
+        ))
+        .await
+        .expect("reinstall removed skill into a fresh active row");
+    assert_ne!(removed.id, reinstalled.id);
+    assert_eq!(1, reinstalled.version);
+    let wrong_scope = service
+        .get_installation(tenant_id, 17, "user", 24, reinstalled.id)
+        .await
+        .expect_err("installation reads are subject scoped");
+    assert!(matches!(wrong_scope, SkillsServiceError::NotFound(_)));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_enforces_skills_repository_contracts() {
     let Some(context) = PostgresTestContext::from_env().await else {
@@ -847,6 +942,7 @@ async fn postgres_enforces_skills_repository_contracts() {
     verify_database_integrity(&context.service, &context.pool).await;
     verify_concurrent_installation(&context.service, &context.pool).await;
     verify_catalog_view_filters(&context.service).await;
+    verify_installation_lifecycle(&context.service).await;
 
     context.cleanup().await;
 }

@@ -321,6 +321,45 @@ pub async fn install_skill<R: SkillsRepository>(
     Ok(item_data(service.install_skill(record).await?))
 }
 
+pub async fn update_installation<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    subject_kind: &str,
+    subject_id: u64,
+    mut record: SkillInstallationRecord,
+) -> ApiResult<SdkWorkResourceData<SkillInstallationRecord>> {
+    let current = service
+        .get_installation(
+            tenant_id,
+            organization_id,
+            subject_kind,
+            subject_id,
+            record.id,
+        )
+        .await?;
+    if current.version != record.version {
+        let unchanged = current.install_status == record.install_status
+            && current.enabled == record.enabled
+            && current.artifact_id == record.artifact_id
+            && current.config == record.config;
+        if unchanged {
+            return Ok(item_data(current));
+        }
+        return Err(ApiProblem::conflict(
+            "skill installation version changed; reload before retrying",
+        ));
+    }
+    record.tenant_id = current.tenant_id;
+    record.organization_id = current.organization_id;
+    record.subject_kind = current.subject_kind;
+    record.subject_id = current.subject_id;
+    record.package_id = current.package_id;
+    record.installed_by_user_id = current.installed_by_user_id;
+    record.installed_at = current.installed_at;
+    Ok(item_data(service.update_installation(record).await?))
+}
+
 pub async fn list_installations<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,

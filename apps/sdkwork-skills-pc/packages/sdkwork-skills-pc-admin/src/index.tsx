@@ -17,6 +17,10 @@ import {
 } from '@sdkwork/skills-pc-admin-core';
 import type { ManagedSkillPackagesListParams } from '@sdkwork/skills-pc-admin-core';
 
+import {
+  AdminListPagination,
+  DEFAULT_ADMIN_LIST_PAGE_SIZE,
+} from './components/AdminListPagination.tsx';
 import { ConfirmModal, SurfaceDrawer } from './components/SurfaceOverlay.tsx';
 import { ArtifactSourceField } from './components/ArtifactSourceField.tsx';
 import { CategoryMultiSelect } from './components/CategoryMultiSelect.tsx';
@@ -120,6 +124,10 @@ export function AdminSkillsPage({
   const [keyword, setKeyword] = useState('');
   const [categoryCode, setCategoryCode] = useState('');
   const [roleScope, setRoleScope] = useState<'all' | 'mine'>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_LIST_PAGE_SIZE);
+  const [totalItems, setTotalItems] = useState(0);
+  const [loading, setLoading] = useState(false);
   // The category chips, the keyword, and the role scope all travel to the list
   // endpoint: the backend filters and paginates, so the totals stay honest and
   // a role-scoped view is one request rather than a client-side judgement.
@@ -128,10 +136,10 @@ export function AdminSkillsPage({
     [roleCodes],
   );
   const listParams = useMemo<ManagedSkillPackagesListParams | undefined>(() => {
-    // The tables render the whole filtered list, so the request asks for the
-    // maximum page the backend serves (`MAX_LIST_PAGE_SIZE`); without it the
-    // default window would silently hide everything past the first 20 rows.
-    const params: NonNullable<ManagedSkillPackagesListParams> = { pageSize: 200 };
+    // The catalog is paged on the server: the request carries the current page
+    // and page size, and the footer bar under the table drives both, so the
+    // totals stay honest without loading the whole catalog into the table.
+    const params: NonNullable<ManagedSkillPackagesListParams> = { page, pageSize };
     if (keyword.trim().length > 0) {
       params.q = keyword.trim();
     }
@@ -142,7 +150,7 @@ export function AdminSkillsPage({
       params.roleCodes = [...usableRoleCodes].sort().join(',');
     }
     return params;
-  }, [keyword, categoryCode, roleScope, usableRoleCodes]);
+  }, [keyword, categoryCode, roleScope, usableRoleCodes, page, pageSize]);
   const [form, setForm] = useState<CreatePackageForm>({
     skillKey: 'skill.demo.sample',
     packageKey: 'demo-sample',
@@ -169,13 +177,30 @@ export function AdminSkillsPage({
   });
 
   async function reload() {
-    const [packagePage, categoryPage] = await Promise.all([
-      listManagedSkillPackages(clients, listParams),
-      // The category filter needs the full registry, not the default window.
-      listManagedSkillCategories(clients, { pageSize: 200 }),
-    ]);
-    setPackages(packagePage.items);
-    setCategories(categoryPage.items);
+    setLoading(true);
+    try {
+      const [packagePage, categoryPage] = await Promise.all([
+        listManagedSkillPackages(clients, listParams),
+        // The category filter needs the full registry, not the default window.
+        listManagedSkillCategories(clients, { pageSize: 200 }),
+      ]);
+      setPackages(packagePage.items);
+      setCategories(categoryPage.items);
+      // `pageInfo.totalItems` is an int64 wire field, so the generated SDK
+      // hands it over as a decimal string.
+      const nextTotalItems = Number(packagePage.pageInfo.totalItems ?? 0);
+      setTotalItems(nextTotalItems);
+      // Deleting rows or narrowing a filter can leave the operator on a page
+      // past the end of the result set; step back to the last page instead of
+      // rendering an empty table. The guard only fires while `page` is out of
+      // range, so the follow-up load lands on a page that no longer clamps.
+      const totalPages = Math.max(1, Math.ceil(nextTotalItems / pageSize));
+      if (page > totalPages) {
+        setPage(totalPages);
+      }
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -322,7 +347,12 @@ export function AdminSkillsPage({
               <input
                 className="admin-control"
                 value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
+                onChange={(event) => {
+                  setKeyword(event.target.value);
+                  // A filter change redefines the result set, so its first page
+                  // is the only meaningful page to land on.
+                  setPage(1);
+                }}
                 placeholder={copy.admin.filters.keywordPlaceholder}
               />
             </label>
@@ -331,7 +361,10 @@ export function AdminSkillsPage({
               <select
                 className="admin-control"
                 value={categoryCode}
-                onChange={(event) => setCategoryCode(event.target.value)}
+                onChange={(event) => {
+                  setCategoryCode(event.target.value);
+                  setPage(1);
+                }}
               >
                 <option value="">{copy.admin.filters.allCategories}</option>
                 {activeCategoryOptions(categories, categoryCode).map((category) => (
@@ -358,7 +391,10 @@ export function AdminSkillsPage({
                       aria-pressed={roleScope === scope}
                       disabled={disabled}
                       title={disabled ? copy.admin.filters.roleScopeUnavailable : undefined}
-                      onClick={() => setRoleScope(scope)}
+                      onClick={() => {
+                        setRoleScope(scope);
+                        setPage(1);
+                      }}
                     >
                       {scope === 'all'
                         ? copy.admin.filters.roleScopeAll
@@ -443,6 +479,23 @@ export function AdminSkillsPage({
             </table>
           )}
         </div>
+
+        {packages.length > 0 ? (
+          <AdminListPagination
+            page={page}
+            pageSize={pageSize}
+            itemCount={packages.length}
+            totalItems={totalItems}
+            hasNextPage={page < Math.max(1, Math.ceil(totalItems / pageSize))}
+            copy={copy.pagination}
+            disabled={loading}
+            onPageChange={setPage}
+            onPageSizeChange={(nextPageSize) => {
+              setPageSize(nextPageSize);
+              setPage(1);
+            }}
+          />
+        ) : null}
       </div>
 
       <SurfaceDrawer

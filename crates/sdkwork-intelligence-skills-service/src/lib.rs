@@ -6,7 +6,8 @@ mod validation_tests;
 use async_trait::async_trait;
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillArtifactStatus, SkillCapabilityRecord, SkillCategoryRecord,
-    SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord, SkillRecord,
+    SkillInstallationRecord, SkillInstallationStatus, SkillLifecycleStatus, SkillPackageRecord,
+    SkillRecord,
 };
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use thiserror::Error;
@@ -144,6 +145,18 @@ pub trait SkillsRepository: Send + Sync {
     ) -> SkillsResult<SkillArtifactRecord>;
 
     async fn install_skill(
+        &self,
+        record: SkillInstallationRecord,
+    ) -> SkillsResult<SkillInstallationRecord>;
+    async fn get_installation(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        subject_kind: &str,
+        subject_id: u64,
+        installation_id: u64,
+    ) -> SkillsResult<SkillInstallationRecord>;
+    async fn update_installation(
         &self,
         record: SkillInstallationRecord,
     ) -> SkillsResult<SkillInstallationRecord>;
@@ -452,6 +465,49 @@ impl<R: SkillsRepository> SkillsService<R> {
     ) -> SkillsResult<SkillInstallationRecord> {
         validation::validate_installation_record(&record)?;
         self.repository.install_skill(record).await
+    }
+
+    pub async fn get_installation(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        subject_kind: &str,
+        subject_id: u64,
+        installation_id: u64,
+    ) -> SkillsResult<SkillInstallationRecord> {
+        validation::validate_installation_subject(subject_kind, subject_id)?;
+        if installation_id == 0 {
+            return Err(SkillsServiceError::InvalidArgument(
+                "installation_id must be a positive Snowflake id".to_string(),
+            ));
+        }
+        self.repository
+            .get_installation(
+                tenant_id,
+                organization_id,
+                subject_kind,
+                subject_id,
+                installation_id,
+            )
+            .await
+    }
+
+    pub async fn update_installation(
+        &self,
+        record: SkillInstallationRecord,
+    ) -> SkillsResult<SkillInstallationRecord> {
+        validation::validate_installation_record(&record)?;
+        let status = SkillInstallationStatus::parse(&record.install_status).ok_or_else(|| {
+            SkillsServiceError::InvalidArgument(
+                "install_status must be installed, disabled, or removed".to_string(),
+            )
+        })?;
+        if record.enabled != status.enabled() {
+            return Err(SkillsServiceError::InvalidArgument(
+                "enabled must be true only for an installed skill".to_string(),
+            ));
+        }
+        self.repository.update_installation(record).await
     }
 
     pub async fn list_installations_page(

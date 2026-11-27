@@ -12,12 +12,14 @@ use sdkwork_routes_skills_common::{
     finish_api_json, finish_created_api_json, finish_no_content, get_marketplace_skill_package,
     get_skill, install_skill, list_categories, list_hub_skills, list_installable_artifacts,
     list_installations, list_marketplace_skill_packages, list_owned_skill_packages, ok_json,
-    parse_resource_id, update_skill_package, ApiProblem, CreateSkillArtifactCommand,
-    CreateSkillInstallationCommand, CreateSkillPackageCommand, SdkWorkListQuery,
-    SkillCategoryListQuery, SkillInstallationListQuery, UpdateOwnSkillPackageCommand,
+    parse_resource_id, update_installation as update_skill_installation, update_skill_package,
+    ApiProblem, CreateSkillArtifactCommand, CreateSkillInstallationCommand,
+    CreateSkillPackageCommand, SdkWorkListQuery, SkillCategoryListQuery,
+    SkillInstallationListQuery, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand,
 };
 use sdkwork_skills_contract::{
-    SkillCategoryType, SkillInstallationSubjectKind, SkillPackageRecord, PERM_INSTALLATIONS_MANAGE,
+    SkillCategoryType, SkillInstallationStatus, SkillInstallationSubjectKind, SkillPackageRecord,
+    PERM_INSTALLATIONS_MANAGE,
 };
 use sdkwork_web_core::WebRequestContext;
 
@@ -459,6 +461,74 @@ where
     )
 }
 
+pub(crate) async fn update_installation<R>(
+    ctx: WebRequestContext,
+    State(state): State<AppState<R>>,
+    Extension(context): Extension<SkillsAppRequestContext>,
+    Path(installation_id): Path<String>,
+    Json(body): Json<UpdateSkillInstallationCommand>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let installation_id = parse_resource_id(&installation_id, "installationId")?;
+            let (subject_kind, subject_id) = match body.target {
+                Some(target) => {
+                    authorize_target(
+                        &ctx,
+                        &context,
+                        state.target_authorizer.as_ref(),
+                        target.kind,
+                        target.id,
+                    )
+                    .await?
+                }
+                None => (SkillInstallationSubjectKind::User, context.actor_id),
+            };
+            let mut current = state
+                .service
+                .get_installation(
+                    context.tenant_id,
+                    context.organization_id,
+                    subject_kind.as_str(),
+                    subject_id,
+                    installation_id,
+                )
+                .await
+                .map_err(ApiProblem::from)?;
+            current.version = body.expected_version;
+            let removed = body.install_status == SkillInstallationStatus::Removed;
+            if !removed {
+                ensure_app_package_visible(
+                    state.service.as_ref(),
+                    context.tenant_id,
+                    context.organization_id,
+                    context.actor_id,
+                    current.package_id,
+                )
+                .await?;
+            }
+            current.artifact_id = body.artifact_id.unwrap_or(current.artifact_id);
+            current.config = body.config.unwrap_or(current.config);
+            current.install_status = body.install_status.as_str().to_string();
+            current.enabled = body.install_status.enabled();
+            update_skill_installation(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                subject_kind.as_str(),
+                subject_id,
+                current,
+            )
+            .await
+        }
+        .await,
+    )
+}
+
 pub(crate) async fn list_skill_installations<R>(
     ctx: WebRequestContext,
     State(state): State<AppState<R>>,
@@ -508,7 +578,10 @@ where
 
 #[cfg(test)]
 mod package_visibility_tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    };
 
     use async_trait::async_trait;
     use axum::http::StatusCode;
@@ -517,7 +590,7 @@ mod package_visibility_tests {
     };
     use sdkwork_skills_contract::{
         SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-        SkillLifecycleStatus, SkillRecord, SkillVisibility,
+        SkillInstallationStatus, SkillLifecycleStatus, SkillRecord, SkillVisibility,
     };
     use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
     use sdkwork_web_core::{
@@ -567,6 +640,27 @@ mod package_visibility_tests {
         }
     }
 
+    fn installation() -> SkillInstallationRecord {
+        SkillInstallationRecord {
+            id: 777,
+            uuid: "00000000-0000-0000-0000-000000000777".to_string(),
+            tenant_id: TENANT_ID,
+            organization_id: ORGANIZATION_ID,
+            subject_kind: SkillInstallationSubjectKind::User,
+            subject_id: ACTOR_ID,
+            skill_id: 888,
+            package_id: PACKAGE_ID,
+            artifact_id: ARTIFACT_ID,
+            installed_by_user_id: ACTOR_ID,
+            install_status: "installed".to_string(),
+            enabled: true,
+            config: serde_json::json!({"mode":"safe"}),
+            version: 1,
+            installed_at: "2026-01-01T00:00:00Z".to_string(),
+            updated_at: "2026-01-01T00:00:00Z".to_string(),
+        }
+    }
+
     /// Repository stub that answers only the operations the gated app handlers
     /// need and counts them, so a test can prove the visibility guard runs
     /// before the sub-resource read/write.
@@ -575,6 +669,8 @@ mod package_visibility_tests {
         marketplace_reads: Arc<AtomicUsize>,
         artifact_list_reads: Arc<AtomicUsize>,
         installation_writes: Arc<AtomicUsize>,
+        installation_updates: Arc<AtomicUsize>,
+        installation: Arc<Mutex<Option<SkillInstallationRecord>>>,
         visible_package: Option<SkillPackageRecord>,
     }
 
@@ -588,6 +684,22 @@ mod package_visibility_tests {
                 visible_package: Some(visible_package()),
                 ..Self::default()
             }
+        }
+
+        fn with_installation() -> Self {
+            Self {
+                visible_package: Some(visible_package()),
+                installation: Arc::new(Mutex::new(Some(installation()))),
+                ..Self::default()
+            }
+        }
+
+        fn installation(&self) -> SkillInstallationRecord {
+            self.installation
+                .lock()
+                .expect("read installation stub")
+                .clone()
+                .expect("installation exists")
         }
 
         fn marketplace_reads(&self) -> usize {
@@ -781,6 +893,44 @@ mod package_visibility_tests {
             unused()
         }
 
+        async fn get_installation(
+            &self,
+            tenant_id: u64,
+            organization_id: u64,
+            subject_kind: &str,
+            subject_id: u64,
+            installation_id: u64,
+        ) -> SkillsResult<SkillInstallationRecord> {
+            let record = self
+                .installation
+                .lock()
+                .expect("read installation stub")
+                .clone()
+                .ok_or_else(|| SkillsServiceError::NotFound("skill installation".to_string()))?;
+            if tenant_id == record.tenant_id
+                && organization_id == record.organization_id
+                && subject_kind == record.subject_kind.as_str()
+                && subject_id == record.subject_id
+                && installation_id == record.id
+            {
+                Ok(record)
+            } else {
+                Err(SkillsServiceError::NotFound(
+                    "skill installation".to_string(),
+                ))
+            }
+        }
+
+        async fn update_installation(
+            &self,
+            mut record: SkillInstallationRecord,
+        ) -> SkillsResult<SkillInstallationRecord> {
+            self.installation_updates.fetch_add(1, Ordering::SeqCst);
+            record.version += 1;
+            *self.installation.lock().expect("update installation stub") = Some(record.clone());
+            Ok(record)
+        }
+
         async fn install_skill(
             &self,
             _record: SkillInstallationRecord,
@@ -923,5 +1073,116 @@ mod package_visibility_tests {
         assert_eq!(StatusCode::NOT_FOUND, response.status());
         assert_eq!(1, stub.marketplace_reads());
         assert_eq!(0, stub.installation_writes());
+    }
+
+    #[tokio::test]
+    async fn installation_update_disables_without_changing_artifact_or_config() {
+        let stub = StubSkillsRepository::with_installation();
+        let body = UpdateSkillInstallationCommand {
+            expected_version: 1,
+            install_status: SkillInstallationStatus::Disabled,
+            artifact_id: None,
+            config: None,
+            target: None,
+        };
+
+        let response = update_installation(
+            request_context(),
+            State(state(&stub)),
+            Extension(app_context()),
+            Path("777".to_string()),
+            Json(body),
+        )
+        .await;
+
+        assert_eq!(StatusCode::OK, response.status());
+        let updated = stub.installation();
+        assert_eq!("disabled", updated.install_status);
+        assert!(!updated.enabled);
+        assert_eq!(ARTIFACT_ID, updated.artifact_id);
+        assert_eq!(serde_json::json!({"mode":"safe"}), updated.config);
+        assert_eq!(2, updated.version);
+        assert_eq!(1, stub.installation_updates.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn stale_installation_update_conflicts_without_writing() {
+        let stub = StubSkillsRepository::with_installation();
+        let body = UpdateSkillInstallationCommand {
+            expected_version: 0,
+            install_status: SkillInstallationStatus::Disabled,
+            artifact_id: None,
+            config: None,
+            target: None,
+        };
+
+        let response = update_installation(
+            request_context(),
+            State(state(&stub)),
+            Extension(app_context()),
+            Path("777".to_string()),
+            Json(body),
+        )
+        .await;
+
+        assert_eq!(StatusCode::CONFLICT, response.status());
+        assert_eq!(1, stub.installation().version);
+        assert_eq!(0, stub.installation_updates.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn installation_removal_does_not_require_catalog_visibility() {
+        let mut stub = StubSkillsRepository::with_installation();
+        stub.visible_package = None;
+        let body = UpdateSkillInstallationCommand {
+            expected_version: 1,
+            install_status: SkillInstallationStatus::Removed,
+            artifact_id: None,
+            config: None,
+            target: None,
+        };
+
+        let response = update_installation(
+            request_context(),
+            State(state(&stub)),
+            Extension(app_context()),
+            Path("777".to_string()),
+            Json(body),
+        )
+        .await;
+
+        assert_eq!(StatusCode::OK, response.status());
+        assert_eq!("removed", stub.installation().install_status);
+        assert!(!stub.installation().enabled);
+        assert_eq!(0, stub.marketplace_reads());
+    }
+
+    #[tokio::test]
+    async fn installation_update_rejects_another_users_target() {
+        let stub = StubSkillsRepository::with_installation();
+        let body = UpdateSkillInstallationCommand {
+            expected_version: 1,
+            install_status: SkillInstallationStatus::Disabled,
+            artifact_id: None,
+            config: None,
+            target: Some(
+                sdkwork_routes_skills_common::SkillInstallationTargetCommand {
+                    kind: SkillInstallationSubjectKind::User,
+                    id: ACTOR_ID + 1,
+                },
+            ),
+        };
+
+        let response = update_installation(
+            request_context(),
+            State(state(&stub)),
+            Extension(app_context()),
+            Path("777".to_string()),
+            Json(body),
+        )
+        .await;
+
+        assert_eq!(StatusCode::FORBIDDEN, response.status());
+        assert_eq!(0, stub.installation_updates.load(Ordering::SeqCst));
     }
 }
