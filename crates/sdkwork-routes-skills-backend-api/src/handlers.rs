@@ -7,14 +7,14 @@ use axum::{
 };
 use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService};
 use sdkwork_routes_skills_common::{
-    create_artifact, create_capability, create_category, create_skill_package,
+    create_artifact, create_capability, create_category, create_skill_package, delete_category,
     delete_skill_package, finish_api_json, finish_created_api_json, finish_no_content,
     get_capability, get_category, get_skill_package, list_artifacts, list_capabilities,
-    list_categories, list_hub_skills, list_skill_packages, parse_resource_id, update_capability,
-    update_category, update_skill_package, ApiProblem, CreateSkillArtifactCommand,
-    CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand,
-    SdkWorkListQuery, SkillCategoryListQuery, UpdateSkillCapabilityCommand,
-    UpdateSkillCategoryCommand, UpdateSkillPackageCommand,
+    list_categories, list_hub_skills, list_skill_packages, move_category, parse_resource_id,
+    update_capability, update_category, update_skill_package, ApiProblem,
+    CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
+    CreateSkillPackageCommand, MoveSkillCategoryCommand, SdkWorkListQuery, SkillCategoryListQuery,
+    UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand,
 };
 use sdkwork_skills_contract::{normalize_allowed_role_codes, SkillCategoryType};
 use sdkwork_web_core::WebRequestContext;
@@ -367,6 +367,13 @@ where
             }
             body.description.apply_to(&mut record.description);
             body.parent_id.apply_to(&mut record.parent_id);
+            body.icon_ref.apply_to(&mut record.icon_ref);
+            if let Some(value) = body.tags {
+                record.tags = value;
+            }
+            if let Some(value) = body.attributes {
+                record.attributes = value;
+            }
             if let Some(value) = body.sort_weight {
                 record.sort_weight = value;
             }
@@ -380,6 +387,74 @@ where
                 record.status = value;
             }
             update_category(state.service.as_ref(), record).await
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn delete_skill_category<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path(category_id): Path<String>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_no_content(
+        &ctx,
+        async {
+            let category_id = parse_resource_id(&category_id, "categoryId")?;
+            let record = state
+                .service
+                .get_category(context.tenant_id, category_id)
+                .await
+                .map_err(ApiProblem::from)?;
+            ensure_owned_definition(
+                &context,
+                record.tenant_id,
+                record.organization_id,
+                "skill category",
+            )?;
+            delete_category(state.service.as_ref(), context.tenant_id, category_id).await?;
+            Ok(())
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn move_skill_category<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path(category_id): Path<String>,
+    Json(body): Json<MoveSkillCategoryCommand>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let category_id = parse_resource_id(&category_id, "categoryId")?;
+            let record = state
+                .service
+                .get_category(context.tenant_id, category_id)
+                .await
+                .map_err(ApiProblem::from)?;
+            ensure_owned_definition(
+                &context,
+                record.tenant_id,
+                record.organization_id,
+                "skill category",
+            )?;
+            move_category(
+                state.service.as_ref(),
+                context.tenant_id,
+                category_id,
+                body.direction,
+            )
+            .await
         }
         .await,
     )

@@ -5,6 +5,9 @@ export interface CreateSkillCategoryCommand {
   description?: string | null;
   parentId?: string | null;
   sortWeight?: number;
+  iconRef?: string;
+  tags?: string[];
+  attributes?: Record<string, string>;
   permissionCode?: string;
   visible?: boolean;
   status?: 0 | 1;

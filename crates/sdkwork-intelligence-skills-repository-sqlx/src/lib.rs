@@ -8,12 +8,12 @@ mod json_util_tests;
 mod postgres_tests;
 
 use async_trait::async_trait;
+use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
 use sdkwork_database_id::SnowflakeIdGenerator;
 use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsResult};
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillRecord,
-};
+    SkillPackageRecord, SkillRecord,};
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use sqlx::PgPool;
 
@@ -39,6 +39,14 @@ impl SkillsRepository for SqlxSkillsRepository {
         filter: &CatalogViewFilter,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
         postgres::list_skill_packages_page(&self.pool, tenant_id, params, keyword, filter).await
+    }
+
+    async fn list_featured_shelves(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
+        postgres::list_featured_shelves(&self.pool, tenant_id, scope).await
     }
 
     async fn list_owned_skill_packages_page(
@@ -187,6 +195,30 @@ impl SkillsRepository for SqlxSkillsRepository {
         record: SkillCategoryRecord,
     ) -> SkillsResult<SkillCategoryRecord> {
         postgres::upsert_category(&self.pool, &self.id_generator, record).await
+    }
+
+    async fn delete_category(
+        &self,
+        tenant_id: u64,
+        category_id: u64,
+    ) -> SkillsResult<SkillCategoryRecord> {
+        postgres::delete_category(&self.pool, tenant_id, category_id).await
+    }
+
+    async fn apply_category_order(
+        &self,
+        tenant_id: u64,
+        orders: &[(u64, i32)],
+    ) -> SkillsResult<()> {
+        postgres::apply_category_order(&self.pool, tenant_id, orders).await
+    }
+
+    async fn count_skills_in_category(
+        &self,
+        tenant_id: u64,
+        category_id: u64,
+    ) -> SkillsResult<i64> {
+        postgres::count_skills_in_category(&self.pool, tenant_id, category_id).await
     }
 
     async fn list_capabilities_page(

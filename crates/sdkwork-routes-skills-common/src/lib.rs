@@ -6,10 +6,10 @@ mod service_ops;
 
 pub use commands::{
     CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
-    CreateSkillInstallationCommand, CreateSkillPackageCommand, NullablePatch,
-    NullableSnowflakeIdPatch, SkillInstallationTargetCommand, UpdateOwnSkillPackageCommand,
-    UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillInstallationCommand,
-    UpdateSkillPackageCommand,
+    CreateSkillInstallationCommand, CreateSkillPackageCommand, MoveSkillCategoryCommand,
+    NullablePatch, NullableSnowflakeIdPatch, SkillCategoryMoveDirection,
+    SkillInstallationTargetCommand, UpdateOwnSkillPackageCommand, UpdateSkillCapabilityCommand,
+    UpdateSkillCategoryCommand, UpdateSkillInstallationCommand, UpdateSkillPackageCommand,
 };
 pub use list_query::{SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery};
 pub use response::{
@@ -17,11 +17,12 @@ pub use response::{
     ApiResult,
 };
 pub use service_ops::{
-    create_artifact, create_capability, create_category, create_skill_package,
+    create_artifact, create_capability, create_category, create_skill_package, delete_category,
     delete_skill_package, ensure_app_package_visible, get_capability, get_category,
     get_marketplace_skill_package, get_skill, get_skill_package, install_skill, list_artifacts,
-    list_capabilities, list_categories, list_hub_skills, list_installable_artifacts,
+    list_capabilities, list_categories, list_featured_shelves, list_hub_skills,
+    list_installable_artifacts,
     list_installations, list_marketplace_skill_packages, list_owned_skill_packages,
-    list_skill_packages, parse_resource_id, update_capability, update_category,
+    list_skill_packages, move_category, parse_resource_id, update_capability, update_category,
     update_installation, update_skill_package,
 };

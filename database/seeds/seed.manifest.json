@@ -45,7 +45,8 @@
       "common": [
         "common/001_bootstrap.sql",
         "common/001_categories.sql",
-        "common/002_marketplace.sql"
+        "common/002_marketplace.sql",
+        "common/004_featured_shelves.sql"
       ],
       "locales": {
         "zh-CN": []

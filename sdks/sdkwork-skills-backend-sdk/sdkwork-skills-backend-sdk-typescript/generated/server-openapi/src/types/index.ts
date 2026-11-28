@@ -24,6 +24,7 @@ export type { CreateSkillPackageCommand } from './create-skill-package-command';
 export type { UpdateSkillPackageCommand } from './update-skill-package-command';
 export type { CreateSkillCategoryCommand } from './create-skill-category-command';
 export type { UpdateSkillCategoryCommand } from './update-skill-category-command';
+export type { MoveSkillCategoryCommand } from './move-skill-category-command';
 export type { CreateSkillCapabilityCommand } from './create-skill-capability-command';
 export type { UpdateSkillCapabilityCommand } from './update-skill-capability-command';
 export type { SkillsPageData } from './skills-page-data';

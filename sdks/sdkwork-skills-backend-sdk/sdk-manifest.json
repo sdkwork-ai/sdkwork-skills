@@ -20,7 +20,7 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 16,
+  "ownerOnlyOperationCount": 18,
   "operations": [
     {
       "method": "GET",
@@ -53,9 +53,19 @@
       "path": "/backend/v3/api/skill_categories"
     },
     {
+      "method": "DELETE",
+      "operationId": "skillCategories.delete",
+      "path": "/backend/v3/api/skill_categories/{categoryId}"
+    },
+    {
       "method": "GET",
       "operationId": "skillCategories.list",
       "path": "/backend/v3/api/skill_categories"
+    },
+    {
+      "method": "POST",
+      "operationId": "skillCategories.move",
+      "path": "/backend/v3/api/skill_categories/{categoryId}/move"
     },
     {
       "method": "GET",

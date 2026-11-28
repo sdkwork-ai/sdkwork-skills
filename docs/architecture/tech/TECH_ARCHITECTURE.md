@@ -38,6 +38,8 @@ on one ingress, not separate business servers.
 | PC UI | React and Vite |
 | Contracts | OpenAPI 3.1.2 with the `sdkwork-v3` profile |
 
+See [TECH-featured-curation.md](TECH-featured-curation.md) for the featured-shelf contract a catalog serves and renders.
+
 ## 3. Component Boundaries
 
 | Component | Responsibility |

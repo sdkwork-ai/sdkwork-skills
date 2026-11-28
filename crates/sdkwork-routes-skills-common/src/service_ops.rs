@@ -1,9 +1,13 @@
 use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService, SkillsServiceError};
+use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillRecord,
+    SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord,
+    SkillInstallationRecord, SkillPackageRecord, SkillRecord,
 };
-use sdkwork_utils_rust::{offset_list_page_data, SdkWorkPageData, SdkWorkResourceData};
+use sdkwork_utils_rust::{
+    offset_list_page_data, PageInfo, PageMode, SdkWorkCommandData, SdkWorkPageData,
+    SdkWorkResourceData,
+};
 
 use crate::list_query::SdkWorkListQuery;
 use crate::response::{item_data, ApiProblem, ApiResult};
@@ -195,6 +199,32 @@ pub async fn delete_skill_package<R: SkillsRepository>(
     Ok(())
 }
 
+/// Curated shelves of one catalog scope.
+///
+/// A shelf is a single placement or a collection, and its members are package
+/// keys this catalog resolves, so the payload carries curation only.
+pub async fn list_featured_shelves<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    scope: &str,
+) -> ApiResult<SdkWorkPageData<FeaturedShelfRecord>> {
+    let shelves = service.list_featured_shelves(tenant_id, scope).await?;
+    let total = shelves.len() as i64;
+    let page_size = i32::try_from(total.max(1)).unwrap_or(i32::MAX);
+    Ok(SdkWorkPageData {
+        items: shelves,
+        page_info: PageInfo {
+            mode: PageMode::Offset,
+            page: Some(1),
+            page_size: Some(page_size),
+            total_items: Some(total.to_string()),
+            total_pages: Some(if total == 0 { 0 } else { 1 }),
+            next_cursor: None,
+            has_more: Some(false),
+        },
+    })
+}
+
 pub async fn list_categories<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
@@ -238,6 +268,35 @@ pub async fn update_category<R: SkillsRepository>(
     record: SkillCategoryRecord,
 ) -> ApiResult<SdkWorkResourceData<SkillCategoryRecord>> {
     Ok(item_data(service.update_category(record).await?))
+}
+
+pub async fn delete_category<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    category_id: u64,
+) -> ApiResult<SdkWorkCommandData> {
+    service.delete_category(tenant_id, category_id).await?;
+    Ok(SdkWorkCommandData::accepted())
+}
+
+pub async fn move_category<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    category_id: u64,
+    direction: crate::commands::SkillCategoryMoveDirection,
+) -> ApiResult<SdkWorkCommandData> {
+    let direction = match direction {
+        crate::commands::SkillCategoryMoveDirection::Up => {
+            sdkwork_intelligence_skills_service::SkillCategoryMoveDirection::Up
+        }
+        crate::commands::SkillCategoryMoveDirection::Down => {
+            sdkwork_intelligence_skills_service::SkillCategoryMoveDirection::Down
+        }
+    };
+    service
+        .move_category(tenant_id, category_id, direction)
+        .await?;
+    Ok(SdkWorkCommandData::accepted())
 }
 
 pub async fn list_capabilities<R: SkillsRepository>(

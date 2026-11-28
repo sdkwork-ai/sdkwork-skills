@@ -59,7 +59,13 @@
     "build:pc:staging:cloud": "node ../sdkwork-specs/tools/build-browser-client.mjs --root . --architecture pc --environment staging --deployment-profile cloud",
     "build:pc:demo:cloud": "node ../sdkwork-specs/tools/build-browser-client.mjs --root . --architecture pc --environment demo --deployment-profile cloud",
     "build:pc:prod:cloud": "node ../sdkwork-specs/tools/build-browser-client.mjs --root . --architecture pc --environment prod --deployment-profile cloud",
-    "check:release-access-token:require-anchor": "node ../sdkwork-specs/tools/check-release-access-token-env.mjs --root . --require-anchor"
+    "check:release-access-token:require-anchor": "node ../sdkwork-specs/tools/check-release-access-token-env.mjs --root . --require-anchor",
+    "catalog:fetch": "node scripts/skillhub/fetch-catalog.mjs",
+    "catalog:load": "cargo run -p sdkwork-skills-catalog-sync -- load --dir var/skillhub-catalog",
+    "catalog:verify": "cargo run -p sdkwork-skills-catalog-sync -- verify --dir var/skillhub-catalog",
+    "catalog:sync": "node scripts/skillhub/sync.mjs",
+    "catalog:init": "node scripts/skillhub/sync.mjs --init",
+    "catalog:check": "cargo run -q -p sdkwork-skills-catalog-sync -- check --dir var/skillhub-catalog"
   },
   "exports": {
     ".": {

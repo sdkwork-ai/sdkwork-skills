@@ -10,6 +10,8 @@ pub const OP_LIST_CATEGORIES: &str = "skillCategories.list";
 pub const OP_GET_CATEGORY: &str = "skillCategories.retrieve";
 pub const OP_CREATE_CATEGORY: &str = "skillCategories.create";
 pub const OP_UPDATE_CATEGORY: &str = "skillCategories.update";
+pub const OP_DELETE_CATEGORY: &str = "skillCategories.delete";
+pub const OP_MOVE_CATEGORY: &str = "skillCategories.move";
 pub const OP_LIST_ARTIFACTS: &str = "skillPackages.artifacts.list";
 pub const OP_CREATE_ARTIFACT: &str = "skillPackages.artifacts.create";
 pub const OP_LIST_CAPABILITIES: &str = "skillCapabilities.list";
@@ -19,3 +21,6 @@ pub const OP_UPDATE_CAPABILITY: &str = "skillCapabilities.update";
 pub const OP_CREATE_INSTALLATION: &str = "skillPackages.installations.create";
 pub const OP_UPDATE_INSTALLATION: &str = "skillInstallations.update";
 pub const OP_LIST_INSTALLATIONS: &str = "skillInstallations.list";
+
+/// Curated shelves of one catalog scope.
+pub const OP_LIST_FEATURED_SHELVES: &str = "featuredShelves.list";

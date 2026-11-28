@@ -29,6 +29,14 @@ pub(crate) fn category_record(
         description: command.description,
         parent_id: command.parent_id,
         sort_weight: command.sort_weight,
+        icon_ref: command
+            .icon_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
+        tags: command.tags,
+        attributes: command.attributes,
         permission_code,
         visible: command.visible.unwrap_or(true),
         status: command.status.unwrap_or(1),

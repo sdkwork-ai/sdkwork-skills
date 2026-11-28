@@ -96,3 +96,7 @@ temp/
 !.env.cloud.staging
 !.env.cloud.demo
 !.env.cloud.production
+
+# Local catalog mirror stages (scripts/skillhub) — fetched data, never committed.
+var/
+

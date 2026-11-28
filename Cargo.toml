@@ -9,6 +9,7 @@ members = [
     "crates/sdkwork-routes-skills-backend-api",
     "crates/sdkwork-api-skills-standalone-gateway",
     "crates/sdkwork-skills-database-host",
+    "crates/sdkwork-skills-catalog-sync",
 ]
 resolver = "2"
 
@@ -46,6 +47,7 @@ tracing = "0.1"
 sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "json"] }
 
 sdkwork-skills-contract = { path = "crates/sdkwork-skills-contract" }
+sdkwork-featured-contract = { path = "../sdkwork-appbase/crates/sdkwork-featured-contract" }
 sdkwork-api-skills-assembly = { path = "crates/sdkwork-api-skills-assembly" }
 sdkwork-intelligence-skills-service = { path = "crates/sdkwork-intelligence-skills-service" }
 sdkwork-intelligence-skills-repository-sqlx = { path = "crates/sdkwork-intelligence-skills-repository-sqlx" }

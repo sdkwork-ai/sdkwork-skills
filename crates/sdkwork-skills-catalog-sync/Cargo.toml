@@ -1,0 +1,21 @@
+[package]
+name = "sdkwork-skills-catalog-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Mirror the SkillHub marketplace catalog into the SDKWork skills database."
+
+[[bin]]
+name = "skillhub-catalog-sync"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }

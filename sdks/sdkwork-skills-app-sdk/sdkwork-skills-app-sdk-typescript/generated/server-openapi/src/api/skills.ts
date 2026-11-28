@@ -1,8 +1,29 @@
 import { appApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillCategoriesPageData, SkillInstallationRecord, SkillInstallationsPageData, SkillPackageRecord, SkillPackagesPageData, SkillRecord, SkillsPageData, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand } from '../types';
+import type { CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand, FeaturedShelfRecord, PageInfo, SkillArtifactRecord, SkillArtifactsPageData, SkillCategoriesPageData, SkillInstallationRecord, SkillInstallationsPageData, SkillPackageRecord, SkillPackagesPageData, SkillRecord, SkillsPageData, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand } from '../types';
 
+
+export interface SkillsFeaturedShelvesListParams {
+  scope?: 'plugin' | 'skill' | 'mcp' | 'expert';
+}
+
+export class SkillsFeaturedShelvesApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** Skills featuredShelves.list */
+  async list(params?: SkillsFeaturedShelvesListParams, requestOptions?: ApiRequestOptions): Promise<{ items?: FeaturedShelfRecord[]; pageInfo?: PageInfo; }> {
+    const query = buildQueryString([
+      { name: 'scope', value: params?.scope, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<{ items?: FeaturedShelfRecord[]; pageInfo?: PageInfo; }>(appendQueryString(appApiPath(`/featured_shelves`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'data' });
+  }
+}
 
 export interface SkillsSkillInstallationsListParams {
   page?: number;
@@ -240,12 +261,14 @@ export class SkillsApi {
   public readonly skillPackages: SkillsSkillPackagesApi;
   public readonly skillCategories: SkillsSkillCategoriesApi;
   public readonly skillInstallations: SkillsSkillInstallationsApi;
+  public readonly featuredShelves: SkillsFeaturedShelvesApi;
 
   constructor(client: HttpClient) {
     this.marketplace = new SkillsMarketplaceApi(client);
     this.skillPackages = new SkillsSkillPackagesApi(client);
     this.skillCategories = new SkillsSkillCategoriesApi(client);
     this.skillInstallations = new SkillsSkillInstallationsApi(client);
+    this.featuredShelves = new SkillsFeaturedShelvesApi(client);
   }
 
 }

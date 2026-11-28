@@ -10,6 +10,15 @@
       "uploadProfileCode": "archive",
       "retention": "long_term",
       "purpose": "Skill package archive uploaded by an author from the self-service surface so the skill can be installed."
+    },
+    {
+      "appResourceType": "skill.category_icon",
+      "appResourceIdKind": "entity",
+      "scene": "skill-category-icon",
+      "source": "sdkwork-skills-pc",
+      "uploadProfileCode": "image",
+      "retention": "long_term",
+      "purpose": "Skill category logo shown in the admin taxonomy and the console category picker."
     }
   ]
 }

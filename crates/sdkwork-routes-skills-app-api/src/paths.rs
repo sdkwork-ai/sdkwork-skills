@@ -8,3 +8,6 @@ pub const SKILL_CATEGORIES: &str = "/app/v3/api/skill_categories";
 pub const PACKAGE_INSTALLATIONS: &str = "/app/v3/api/skill_packages/{packageId}/installations";
 pub const SKILL_INSTALLATIONS: &str = "/app/v3/api/skill_installations";
 pub const SKILL_INSTALLATION: &str = "/app/v3/api/skill_installations/{installationId}";
+
+/// Curated shelves, addressed by `?scope=plugin|skill|mcp|expert`.
+pub const FEATURED_SHELVES: &str = "/app/v3/api/featured_shelves";

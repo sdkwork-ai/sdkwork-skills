@@ -138,3 +138,24 @@ export async function updateSkillCategory(
 ): Promise<SkillCategoryRecord> {
   return clients.backend.skills.skillCategories.update(categoryId, input);
 }
+
+/**
+ * Soft-deletes one category. The backend refuses a category that still owns a
+ * subtree or that skills are filed under, and surfaces the reason as a problem
+ * detail the caller displays verbatim.
+ */
+export async function deleteSkillCategory(
+  clients: SkillsBackendClients,
+  categoryId: string,
+): Promise<void> {
+  await clients.backend.skills.skillCategories.delete(categoryId);
+}
+
+/** Moves one category one position up or down among its siblings. */
+export async function moveSkillCategory(
+  clients: SkillsBackendClients,
+  categoryId: string,
+  direction: 'up' | 'down',
+): Promise<void> {
+  await clients.backend.skills.skillCategories.move(categoryId, { direction });
+}

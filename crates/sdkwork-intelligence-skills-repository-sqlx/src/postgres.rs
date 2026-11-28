@@ -1,15 +1,18 @@
+use std::collections::BTreeMap;
+use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
 use sdkwork_database_id::SnowflakeIdGenerator;
 use sdkwork_intelligence_skills_service::{SkillsResult, SkillsServiceError};
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillLifecycleStatus, SkillPackageRecord, SkillRecord,
+    SkillArtifactRecord, SkillCapabilityRecord,
+    SkillCategoryRecord, SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord,
+    SkillRecord,
 };
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams, LIST_TOTAL_SQL_COLUMN};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::json_util::{
     json_value_from_text, json_value_to_text, string_list_from_json, string_list_to_json,
-    timestamp_to_rfc3339,
+    string_map_from_json, string_map_to_json, timestamp_to_rfc3339,
 };
 use crate::support::{
     artifact_status, capability_risk, int64_to_uint64, invocation, lifecycle, map_sqlx, new_uuid,
@@ -129,6 +132,21 @@ fn row_to_category(row: &sqlx::postgres::PgRow) -> SkillsResult<SkillCategoryRec
             "parent_id",
         )?,
         sort_weight: row.try_get("sort_weight").map_err(map_sqlx)?,
+        icon_ref: row.try_get("icon_ref").map_err(map_sqlx)?,
+        tags: string_list_from_json(
+            row.try_get::<serde_json::Value, _>("tags_json")
+                .map_err(map_sqlx)?
+                .to_string()
+                .as_str(),
+            "tags_json",
+        )?,
+        attributes: string_map_from_json(
+            row.try_get::<serde_json::Value, _>("attributes_json")
+                .map_err(map_sqlx)?
+                .to_string()
+                .as_str(),
+            "attributes_json",
+        )?,
         permission_code: row.try_get("permission_code").map_err(map_sqlx)?,
         visible: row.try_get::<i16, _>("visible").map_err(map_sqlx)? != 0,
         status: row.try_get("status").map_err(map_sqlx)?,
@@ -356,6 +374,103 @@ fn skill_packages_page_sql() -> String {
          ) package_rows
          ORDER BY featured DESC, sort_weight DESC, updated_at DESC, code ASC LIMIT $3 OFFSET $4"
     )
+}
+
+/// Curated shelves of one scope, each with its members in curation order.
+///
+/// The shelf rows carry the copy and the presentation kind; the member rows carry
+/// the package keys. Two queries and one grouping keep a catalog from loading
+/// records it did not ask for.
+pub async fn list_featured_shelves(
+    pool: &PgPool,
+    tenant_id: u64,
+    scope: &str,
+) -> SkillsResult<Vec<FeaturedShelfRecord>> {
+    let shelf_rows = sqlx::query(
+        r#"
+        SELECT id, uuid, shelf_code, scope, kind, title, description,
+               title_locales_json::text AS title_locales_json,
+               description_locales_json::text AS description_locales_json,
+               artwork_url, sort_order
+        FROM skills_featured_shelf
+        WHERE tenant_id = $1 AND scope = $2 AND lifecycle_status = 1
+        ORDER BY sort_order ASC, shelf_code ASC
+        "#,
+    )
+    .bind(tenant_id as i64)
+    .bind(scope)
+    .fetch_all(pool)
+    .await
+    .map_err(map_sqlx)?;
+
+    if shelf_rows.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let item_rows = sqlx::query(
+        r#"
+        SELECT item.featured_id, item.item_key, item.sort_order,
+               item.install_with_collection, item.display_name, item.display_description
+        FROM skills_featured_shelf_item AS item
+        JOIN skills_featured_shelf AS shelf ON shelf.id = item.featured_id
+        WHERE shelf.tenant_id = $1 AND shelf.scope = $2
+          AND shelf.lifecycle_status = 1 AND item.lifecycle_status = 1
+        ORDER BY item.sort_order ASC, item.item_key ASC
+        "#,
+    )
+    .bind(tenant_id as i64)
+    .bind(scope)
+    .fetch_all(pool)
+    .await
+    .map_err(map_sqlx)?;
+
+    let mut items_by_shelf: BTreeMap<i64, Vec<FeaturedShelfItemRecord>> = BTreeMap::new();
+    for row in item_rows.iter() {
+        let featured_id: i64 = row.try_get("featured_id").map_err(map_sqlx)?;
+        items_by_shelf.entry(featured_id).or_default().push(FeaturedShelfItemRecord {
+            item_key: row.try_get("item_key").map_err(map_sqlx)?,
+            sort_order: row.try_get("sort_order").map_err(map_sqlx)?,
+            install_with_collection: row
+                .try_get("install_with_collection")
+                .map_err(map_sqlx)?,
+            display_name: row.try_get("display_name").map_err(map_sqlx)?,
+            display_description: row
+                .try_get("display_description")
+                .map_err(map_sqlx)?,
+        });
+    }
+
+    let mut shelves = Vec::with_capacity(shelf_rows.len());
+    for row in shelf_rows.iter() {
+        let id: i64 = row.try_get("id").map_err(map_sqlx)?;
+        let title_locales: String = row.try_get("title_locales_json").map_err(map_sqlx)?;
+        let description_locales: String =
+            row.try_get("description_locales_json").map_err(map_sqlx)?;
+        shelves.push(FeaturedShelfRecord {
+            id: id.to_string(),
+            uuid: row.try_get("uuid").map_err(map_sqlx)?,
+            shelf_code: row.try_get("shelf_code").map_err(map_sqlx)?,
+            scope: row.try_get("scope").map_err(map_sqlx)?,
+            kind: row.try_get("kind").map_err(map_sqlx)?,
+            title: row.try_get("title").map_err(map_sqlx)?,
+            description: row.try_get("description").map_err(map_sqlx)?,
+            title_locales: json_from_text(&title_locales, "featured title locales")?,
+            description_locales: json_from_text(
+                &description_locales,
+                "featured description locales",
+            )?,
+            artwork_url: row.try_get("artwork_url").map_err(map_sqlx)?,
+            sort_order: row.try_get("sort_order").map_err(map_sqlx)?,
+            items: items_by_shelf.remove(&id).unwrap_or_default(),
+        });
+    }
+    Ok(shelves)
+}
+
+/// Parse a JSON column into a value, naming the field in the error.
+fn json_from_text(input: &str, field: &str) -> SkillsResult<serde_json::Value> {
+    serde_json::from_str(input)
+        .map_err(|error| SkillsServiceError::Repository(format!("invalid {field} json: {error}")))
 }
 
 pub async fn list_skill_packages_page(
@@ -678,7 +793,8 @@ pub async fn get_category(
 ) -> SkillsResult<SkillCategoryRecord> {
     let row = sqlx::query(
         "SELECT id, uuid, tenant_id, organization_id, category_type, code, name, description,
-                parent_id, sort_weight, permission_code, visible, status, version,
+                parent_id, sort_weight, icon_ref, tags_json, attributes_json,
+                permission_code, visible, status, version,
                 created_at, updated_at
          FROM skills_category
          WHERE id=$1 AND tenant_id IN (0,$2) AND deleted_at IS NULL LIMIT 1",
@@ -698,7 +814,8 @@ pub async fn get_category(
 fn categories_page_sql() -> String {
     format!(
         "SELECT id, uuid, tenant_id, organization_id, category_type, code, name, description,
-                parent_id, sort_weight, permission_code, visible, status, version,
+                parent_id, sort_weight, icon_ref, tags_json, attributes_json,
+                permission_code, visible, status, version,
                 created_at, updated_at,
                 COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
          FROM skills_category
@@ -750,15 +867,21 @@ pub async fn upsert_category(
     id_generator: &SnowflakeIdGenerator,
     record: SkillCategoryRecord,
 ) -> SkillsResult<SkillCategoryRecord> {
+    let tags_json = serde_json::to_value(&record.tags)
+        .map_err(|error| SkillsServiceError::Repository(format!("encode tags failed: {error}")))?;
+    let attributes_json = serde_json::to_value(&record.attributes).map_err(|error| {
+        SkillsServiceError::Repository(format!("encode attributes failed: {error}"))
+    })?;
     let row = if record.id == 0 {
         sqlx::query(
             "INSERT INTO skills_category (
                  id, uuid, tenant_id, organization_id, category_type, code, name, description,
-                 parent_id, sort_weight, permission_code, visible, status, version
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,1)
+                 parent_id, sort_weight, icon_ref, tags_json, attributes_json,
+                 permission_code, visible, status, version
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,1)
              RETURNING id, uuid, tenant_id, organization_id, category_type, code, name,
-                       description, parent_id, sort_weight, permission_code, visible, status,
-                       version, created_at, updated_at",
+                       description, parent_id, sort_weight, icon_ref, tags_json, attributes_json,
+                       permission_code, visible, status, version, created_at, updated_at",
         )
         .bind(next_id(id_generator)?)
         .bind(new_uuid())
@@ -770,6 +893,9 @@ pub async fn upsert_category(
         .bind(&record.description)
         .bind(optional_uint64_to_int64(record.parent_id, "parent_id")?)
         .bind(record.sort_weight)
+        .bind(&record.icon_ref)
+        .bind(tags_json)
+        .bind(attributes_json)
         .bind(&record.permission_code)
         .bind(i16::from(record.visible))
         .bind(record.status)
@@ -779,12 +905,13 @@ pub async fn upsert_category(
     } else {
         sqlx::query(
             "UPDATE skills_category SET name=$4, description=$5, parent_id=$6,
-                    sort_weight=$7, permission_code=$8, visible=$9, status=$10,
+                    sort_weight=$7, icon_ref=$8, tags_json=$9, attributes_json=$10,
+                    permission_code=$11, visible=$12, status=$13,
                     version=version+1, updated_at=CURRENT_TIMESTAMP
              WHERE id=$1 AND tenant_id IN (0,$2) AND version=$3 AND deleted_at IS NULL
              RETURNING id, uuid, tenant_id, organization_id, category_type, code, name,
-                       description, parent_id, sort_weight, permission_code, visible, status,
-                       version, created_at, updated_at",
+                       description, parent_id, sort_weight, icon_ref, tags_json, attributes_json,
+                       permission_code, visible, status, version, created_at, updated_at",
         )
         .bind(uint64_to_int64(record.id, "id")?)
         .bind(uint64_to_int64(record.tenant_id, "tenant_id")?)
@@ -793,6 +920,9 @@ pub async fn upsert_category(
         .bind(&record.description)
         .bind(optional_uint64_to_int64(record.parent_id, "parent_id")?)
         .bind(record.sort_weight)
+        .bind(&record.icon_ref)
+        .bind(tags_json)
+        .bind(attributes_json)
         .bind(&record.permission_code)
         .bind(i16::from(record.visible))
         .bind(record.status)
@@ -802,6 +932,95 @@ pub async fn upsert_category(
         .ok_or_else(|| SkillsServiceError::Conflict("category version changed".to_string()))?
     };
     row_to_category(&row)
+}
+
+/// Soft-deletes one live category and returns the tombstoned record.
+pub async fn delete_category(
+    pool: &PgPool,
+    tenant_id: u64,
+    category_id: u64,
+) -> SkillsResult<SkillCategoryRecord> {
+    let row = sqlx::query(
+        "UPDATE skills_category
+         SET status=2, deleted_at=CURRENT_TIMESTAMP, version=version+1,
+             updated_at=CURRENT_TIMESTAMP
+         WHERE id=$1 AND tenant_id IN (0,$2) AND deleted_at IS NULL
+         RETURNING id, uuid, tenant_id, organization_id, category_type, code, name,
+                   description, parent_id, sort_weight, icon_ref, tags_json, attributes_json,
+                   permission_code, visible, status, version, created_at, updated_at",
+    )
+    .bind(uint64_to_int64(category_id, "category_id")?)
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .fetch_optional(pool)
+    .await
+    .map_err(map_sqlx)?;
+    row.as_ref()
+        .map(row_to_category)
+        .transpose()?
+        .ok_or_else(|| SkillsServiceError::NotFound(format!("skill category {category_id}")))
+}
+
+/// Number of live skills filed under one category.
+pub async fn count_skills_in_category(
+    pool: &PgPool,
+    tenant_id: u64,
+    category_id: u64,
+) -> SkillsResult<i64> {
+    let row = sqlx::query(
+        "SELECT COUNT(*) AS skill_count
+         FROM skills_category_binding b
+         JOIN skills_definition d ON d.id = b.skill_id AND d.deleted_at IS NULL
+         WHERE b.tenant_id = $1 AND b.category_id = $2",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(category_id, "category_id")?)
+    .fetch_one(pool)
+    .await
+    .map_err(map_sqlx)?;
+    row.try_get::<i64, _>("skill_count").map_err(map_sqlx)
+}
+
+/// Rewrites one sibling group's order in one statement.
+pub async fn apply_category_order(
+    pool: &PgPool,
+    tenant_id: u64,
+    orders: &[(u64, i32)],
+) -> SkillsResult<()> {
+    if orders.is_empty() {
+        return Ok(());
+    }
+    let ids = orders
+        .iter()
+        .map(|(id, _)| uint64_to_int64(*id, "category_id"))
+        .collect::<SkillsResult<Vec<_>>>()?;
+    let sort_weights = orders.iter().map(|(_, order)| *order).collect::<Vec<_>>();
+    let result = sqlx::query(
+        "WITH ordered AS (
+             SELECT *
+             FROM unnest($2::bigint[], $3::integer[]) AS entries(category_id, sort_weight)
+         )
+         UPDATE skills_category AS category
+         SET sort_weight = ordered.sort_weight,
+             version = category.version + 1,
+             updated_at = CURRENT_TIMESTAMP
+         FROM ordered
+         WHERE category.tenant_id IN (0, $1)
+           AND category.id = ordered.category_id
+           AND category.deleted_at IS NULL",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(ids)
+    .bind(sort_weights)
+    .execute(pool)
+    .await
+    .map_err(map_sqlx)?;
+    let expected = u64::try_from(orders.len()).unwrap_or(u64::MAX);
+    if result.rows_affected() != expected {
+        return Err(SkillsServiceError::NotFound(
+            "one or more skill categories no longer exist".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// Paged skill capability listing.

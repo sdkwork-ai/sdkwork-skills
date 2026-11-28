@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+
 use regex_lite::Regex;
 use sdkwork_drive_contract::DriveUri;
 use sdkwork_skills_contract::{
@@ -217,7 +219,161 @@ pub fn validate_category_record(record: &SkillCategoryRecord) -> SkillsResult<()
     if trim(&record.permission_code).is_empty() {
         return Err(invalid("category permission_code is required"));
     }
+    if let Some(icon_ref) = record.icon_ref.as_deref() {
+        validate_drive_uri(icon_ref)?;
+    }
+    validate_category_taxonomy(&record.tags, &record.attributes)
+}
+
+/// Deepest supported category level (a root category is level 1).
+pub const MAX_CATEGORY_DEPTH: usize = 5;
+const MAX_CATEGORY_TAGS: usize = 20;
+const MAX_CATEGORY_TAG_LENGTH: usize = 64;
+const MAX_CATEGORY_ATTRIBUTES: usize = 50;
+const MAX_ATTRIBUTE_KEY_LENGTH: usize = 64;
+const MAX_ATTRIBUTE_VALUE_LENGTH: usize = 512;
+
+fn validate_category_taxonomy(
+    tags: &[String],
+    attributes: &BTreeMap<String, String>,
+) -> SkillsResult<()> {
+    if tags.len() > MAX_CATEGORY_TAGS {
+        return Err(invalid(format!(
+            "category tags cannot contain more than {MAX_CATEGORY_TAGS} entries"
+        )));
+    }
+    for tag in tags {
+        let normalized = trim(tag);
+        if normalized.is_empty() {
+            return Err(invalid("category tags must not contain empty entries"));
+        }
+        if normalized.chars().count() > MAX_CATEGORY_TAG_LENGTH {
+            return Err(invalid(format!(
+                "category tag must be at most {MAX_CATEGORY_TAG_LENGTH} characters: {tag}"
+            )));
+        }
+    }
+    if attributes.len() > MAX_CATEGORY_ATTRIBUTES {
+        return Err(invalid(format!(
+            "category attributes cannot contain more than {MAX_CATEGORY_ATTRIBUTES} entries"
+        )));
+    }
+    for (key, value) in attributes {
+        let normalized_key = trim(key);
+        if normalized_key.is_empty() {
+            return Err(invalid("category attribute keys must not be empty"));
+        }
+        if normalized_key.chars().count() > MAX_ATTRIBUTE_KEY_LENGTH {
+            return Err(invalid(format!(
+                "category attribute key must be at most {MAX_ATTRIBUTE_KEY_LENGTH} characters: {key}"
+            )));
+        }
+        if value.chars().count() > MAX_ATTRIBUTE_VALUE_LENGTH {
+            return Err(invalid(format!(
+                "category attribute {key} must be at most {MAX_ATTRIBUTE_VALUE_LENGTH} characters"
+            )));
+        }
+    }
     Ok(())
+}
+
+/// Trims tags, drops empty entries and removes case-insensitive duplicates
+/// while keeping the operator's original spelling and order.
+pub fn normalize_category_tags(tags: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut normalized = Vec::new();
+    for tag in tags {
+        let value = trim(tag);
+        if value.is_empty() {
+            continue;
+        }
+        if seen.insert(value.to_lowercase()) {
+            normalized.push(value);
+        }
+    }
+    normalized
+}
+
+/// Trims attribute keys and values and drops rows without a key.
+pub fn normalize_category_attributes(
+    attributes: BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    attributes
+        .into_iter()
+        .map(|(key, value)| (trim(&key), trim(&value)))
+        .filter(|(key, _)| !key.is_empty())
+        .collect()
+}
+
+/// Validates one placement decision against the loaded category tree of the
+/// same `category_type`. `category_id` is `0` for a create.
+pub fn validate_category_placement(
+    categories: &[SkillCategoryRecord],
+    category_id: u64,
+    parent_id: Option<u64>,
+) -> SkillsResult<()> {
+    let Some(parent_id) = parent_id else {
+        return Ok(());
+    };
+    if category_id != 0 && parent_id == category_id {
+        return Err(invalid("a category cannot be its own parent"));
+    }
+    let by_id = categories
+        .iter()
+        .map(|record| (record.id, record))
+        .collect::<HashMap<_, _>>();
+    let Some(parent) = by_id.get(&parent_id) else {
+        return Err(invalid(format!(
+            "parent category {parent_id} does not exist"
+        )));
+    };
+    if category_id != 0 && parent.id == category_id {
+        return Err(invalid("a category cannot be its own parent"));
+    }
+
+    let mut depth = 1usize;
+    let mut cursor = Some(parent_id);
+    let mut visited = HashSet::new();
+    while let Some(current) = cursor {
+        if !visited.insert(current) {
+            return Err(invalid("the category hierarchy contains a cycle"));
+        }
+        if category_id != 0 && current == category_id {
+            return Err(invalid(
+                "a category cannot be moved under its own descendant",
+            ));
+        }
+        let node = by_id
+            .get(&current)
+            .ok_or_else(|| invalid(format!("parent category {current} does not exist")))?;
+        let Some(next) = node.parent_id else {
+            break;
+        };
+        depth += 1;
+        cursor = Some(next);
+    }
+    if depth + 1 > MAX_CATEGORY_DEPTH {
+        return Err(invalid(format!(
+            "category hierarchy cannot be deeper than {MAX_CATEGORY_DEPTH} levels"
+        )));
+    }
+    Ok(())
+}
+
+/// Returns every descendant id of `category_id`, breadth-first.
+pub fn descendant_category_ids(categories: &[SkillCategoryRecord], category_id: u64) -> Vec<u64> {
+    let mut descendants = Vec::new();
+    let mut frontier = vec![category_id];
+    while let Some(parent) = frontier.pop() {
+        for record in categories
+            .iter()
+            .filter(|record| record.parent_id == Some(parent))
+        {
+            descendants.push(record.id);
+            frontier.push(record.id);
+        }
+    }
+    descendants
 }
 
 pub fn validate_capability_record(record: &SkillCapabilityRecord) -> SkillsResult<()> {

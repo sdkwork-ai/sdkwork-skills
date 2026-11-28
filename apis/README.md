@@ -38,3 +38,13 @@ query so `pageInfo.totalItems` matches the filtered set.
 accept `category_type` (`skill_market` default). The app-api list returns only
 visible, active categories; the backend-api admin list keeps returning hidden and
 inactive ones.
+
+Skill categories form a tree through `parentId` (absent is the top level).
+Create/update validate self-parenting, cycles and a maximum depth of five
+levels. `tags` (up to 20, each up to 64 characters, case-insensitively
+de-duplicated) and `attributes` (up to 50 key/value pairs) are free-form
+taxonomy metadata; `iconRef` stores a `drive://` image reference used as the
+category logo. The backend exposes `DELETE /backend/v3/api/skill_categories/{categoryId}`
+(204, refused while the category owns a subtree or filed skills) and
+`POST /backend/v3/api/skill_categories/{categoryId}/move` (`{direction: up|down}`)
+which renumbers only the category's sibling group.

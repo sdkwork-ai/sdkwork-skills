@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS skills_category (
     parent_id BIGINT REFERENCES skills_category(id),
     path TEXT,
     sort_weight INTEGER NOT NULL DEFAULT 0,
+    icon_ref VARCHAR(512),
+    tags_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    attributes_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     permission_code VARCHAR(255) NOT NULL,
     visible SMALLINT NOT NULL DEFAULT 1,
     status SMALLINT NOT NULL DEFAULT 1,
@@ -29,6 +32,8 @@ CREATE TABLE IF NOT EXISTS skills_category (
     CONSTRAINT ck_skills_category_type CHECK (category_type IN ('skill_market', 'skills_collection')),
     CONSTRAINT ck_skills_category_visible CHECK (visible IN (0, 1)),
     CONSTRAINT ck_skills_category_status CHECK (status IN (0, 1, 2)),
+    CONSTRAINT ck_skills_category_tags CHECK (jsonb_typeof(tags_json) = 'array'),
+    CONSTRAINT ck_skills_category_attributes CHECK (jsonb_typeof(attributes_json) = 'object'),
     CONSTRAINT ck_skills_category_version CHECK (version > 0)
 );
 

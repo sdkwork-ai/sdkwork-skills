@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
 
 use axum::{
     extract::{Extension, Path, Query, State},
@@ -10,7 +11,8 @@ use sdkwork_routes_skills_common::mapper::{artifact_record, self_service_package
 use sdkwork_routes_skills_common::{
     create_artifact, create_skill_package, delete_skill_package, ensure_app_package_visible,
     finish_api_json, finish_created_api_json, finish_no_content, get_marketplace_skill_package,
-    get_skill, install_skill, list_categories, list_hub_skills, list_installable_artifacts,
+    get_skill, install_skill, list_categories, list_featured_shelves, list_hub_skills,
+    list_installable_artifacts,
     list_installations, list_marketplace_skill_packages, list_owned_skill_packages, ok_json,
     parse_resource_id, update_installation as update_skill_installation, update_skill_package,
     ApiProblem, CreateSkillArtifactCommand, CreateSkillInstallationCommand,
@@ -315,6 +317,35 @@ where
             .await
         }
         .await,
+    )
+}
+
+/// Query of the featured-shelves route: which catalog's curation to return.
+#[derive(Debug, Default, serde::Deserialize)]
+pub(crate) struct FeaturedScopeQuery {
+    /// A curated catalog scope; the skills catalog is the default.
+    scope: Option<String>,
+}
+
+/// The curated catalog a featured request asks for: skills unless the caller
+/// names another scope.
+fn featured_scope(query: &FeaturedScopeQuery) -> &str {
+    query.scope.as_deref().unwrap_or("skill")
+}
+
+pub(crate) async fn list_catalog_featured_shelves<R>(
+    ctx: WebRequestContext,
+    State(state): State<AppState<R>>,
+    Extension(context): Extension<SkillsAppRequestContext>,
+    Query(query): Query<FeaturedScopeQuery>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    let scope = featured_scope(&query);
+    finish_api_json(
+        &ctx,
+        list_featured_shelves(state.service.as_ref(), context.tenant_id, scope).await,
     )
 }
 
@@ -823,6 +854,14 @@ mod package_visibility_tests {
             unused()
         }
 
+        async fn list_featured_shelves(
+            &self,
+            _tenant_id: u64,
+            _scope: &str,
+        ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
+            unused()
+        }
+
         async fn list_categories_page(
             &self,
             _tenant_id: u64,
@@ -838,6 +877,30 @@ mod package_visibility_tests {
             &self,
             _record: SkillCategoryRecord,
         ) -> SkillsResult<SkillCategoryRecord> {
+            unused()
+        }
+
+        async fn delete_category(
+            &self,
+            _tenant_id: u64,
+            _category_id: u64,
+        ) -> SkillsResult<SkillCategoryRecord> {
+            unused()
+        }
+
+        async fn apply_category_order(
+            &self,
+            _tenant_id: u64,
+            _orders: &[(u64, i32)],
+        ) -> SkillsResult<()> {
+            unused()
+        }
+
+        async fn count_skills_in_category(
+            &self,
+            _tenant_id: u64,
+            _category_id: u64,
+        ) -> SkillsResult<i64> {
             unused()
         }
 
@@ -1184,5 +1247,19 @@ mod package_visibility_tests {
 
         assert_eq!(StatusCode::FORBIDDEN, response.status());
         assert_eq!(0, stub.installation_updates.load(Ordering::SeqCst));
+    }
+}
+
+#[cfg(test)]
+mod featured_scope_tests {
+    use super::*;
+
+    #[test]
+    fn featured_shelves_default_to_the_skills_catalog() {
+        assert_eq!(featured_scope(&FeaturedScopeQuery::default()), "skill");
+        assert_eq!(
+            featured_scope(&FeaturedScopeQuery { scope: Some("expert".to_string()) }),
+            "expert"
+        );
     }
 }

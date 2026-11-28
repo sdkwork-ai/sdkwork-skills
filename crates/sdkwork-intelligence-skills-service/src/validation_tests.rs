@@ -1,10 +1,12 @@
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus, SkillInvocationKind,
-    SkillLifecycleStatus, SkillPackageRecord, SkillVisibility,
+    SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus, SkillCategoryRecord,
+    SkillInvocationKind, SkillLifecycleStatus, SkillPackageRecord, SkillVisibility,
 };
 
 use super::validation::{
-    validate_artifact_record, validate_installation_subject, validate_skill_package_record,
+    descendant_category_ids, normalize_category_attributes, normalize_category_tags,
+    validate_artifact_record, validate_category_placement, validate_installation_subject,
+    validate_skill_package_record, MAX_CATEGORY_DEPTH,
 };
 
 const SHA256: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -221,4 +223,79 @@ fn validates_allowed_role_codes() {
 
     record.allowed_role_codes = (0..65).map(|index| format!("role_{index}")).collect();
     assert!(validate_skill_package_record(&record).is_err());
+}
+
+fn category(id: u64, parent_id: Option<u64>) -> SkillCategoryRecord {
+    SkillCategoryRecord {
+        id,
+        uuid: String::new(),
+        tenant_id: 1,
+        organization_id: 0,
+        category_type: "skill_market".to_string(),
+        code: format!("category-{id}"),
+        name: format!("Category {id}"),
+        description: None,
+        parent_id,
+        sort_weight: 0,
+        icon_ref: None,
+        tags: Vec::new(),
+        attributes: std::collections::BTreeMap::new(),
+        permission_code: "skills.market.read".to_string(),
+        visible: true,
+        status: 1,
+        version: 1,
+        created_at: String::new(),
+        updated_at: String::new(),
+    }
+}
+
+#[test]
+fn category_tags_and_attributes_are_normalized() {
+    let tags = vec![
+        " Tools ".to_string(),
+        "tools".to_string(),
+        "Data".to_string(),
+        String::new(),
+    ];
+    assert_eq!(
+        vec!["Tools".to_string(), "Data".to_string()],
+        normalize_category_tags(&tags)
+    );
+
+    let mut attributes = std::collections::BTreeMap::new();
+    attributes.insert(" Owner ".to_string(), " Platform ".to_string());
+    attributes.insert("  ".to_string(), "ignored".to_string());
+    let normalized = normalize_category_attributes(attributes);
+    assert_eq!(1, normalized.len());
+    assert_eq!(
+        Some("Platform"),
+        normalized.get("Owner").map(String::as_str)
+    );
+}
+
+#[test]
+fn category_placement_rejects_cycles_and_excessive_depth() {
+    let mut categories = vec![category(1, None)];
+    for id in 2..=u64::try_from(MAX_CATEGORY_DEPTH).expect("depth fits") {
+        categories.push(category(id, Some(id - 1)));
+    }
+
+    let deepest = u64::try_from(MAX_CATEGORY_DEPTH).expect("depth fits");
+    let level_before_deepest = deepest - 1;
+    // A child of the deepest allowed level would exceed the cap.
+    assert!(validate_category_placement(&categories, 0, Some(deepest)).is_err());
+    // A child of the level before it is still allowed.
+    assert!(validate_category_placement(&categories, 0, Some(level_before_deepest)).is_ok());
+
+    // Moving a root under its own descendant is a cycle.
+    assert!(validate_category_placement(&categories, 1, Some(deepest)).is_err());
+    // Self-parenting is rejected for an existing category.
+    assert!(validate_category_placement(&categories, 2, Some(2)).is_err());
+
+    let mut descendants = descendant_category_ids(&categories, 1);
+    descendants.sort_unstable();
+    assert_eq!(
+        (2..=u64::try_from(MAX_CATEGORY_DEPTH).expect("depth fits")).collect::<Vec<_>>(),
+        descendants
+    );
 }

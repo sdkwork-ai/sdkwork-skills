@@ -9,6 +9,7 @@ license.workspace = true
 [lints]
 workspace = true
 [dependencies]
+sdkwork-featured-contract = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 sdkwork-utils-rust.workspace = true

@@ -232,7 +232,8 @@ const domainSchemas = {
   SkillCategoryRecord: strictObject(
     [
       "id", "uuid", "tenantId", "organizationId", "categoryType", "code", "name",
-      "sortWeight", "permissionCode", "visible", "status", "version", "createdAt", "updatedAt",
+      "sortWeight", "iconRef", "tags", "attributes", "permissionCode", "visible", "status",
+      "version", "createdAt", "updatedAt",
     ],
     {
       id: uint64StringProperty(),
@@ -245,6 +246,12 @@ const domainSchemas = {
       description: nullable({ type: "string" }),
       parentId: nullable(uint64StringProperty()),
       sortWeight: { type: "integer", format: "int32" },
+      iconRef: nullable({
+        type: "string",
+        pattern: "^drive://spaces/[^/]+/nodes/[^/]+$",
+      }),
+      tags: { type: "array", items: { type: "string" } },
+      attributes: { type: "object", additionalProperties: { type: "string" } },
       permissionCode: { type: "string", minLength: 1 },
       visible: { type: "boolean" },
       status: { type: "integer", format: "int16", enum: [0, 1] },
@@ -377,6 +384,12 @@ const domainSchemas = {
     description: nullable({ type: "string" }),
     parentId: nullable(uint64StringProperty()),
     sortWeight: { type: "integer", format: "int32", default: 0 },
+    iconRef: {
+      type: "string",
+      pattern: "^drive://spaces/[^/]+/nodes/[^/]+$",
+    },
+    tags: { type: "array", items: { type: "string" } },
+    attributes: { type: "object", additionalProperties: { type: "string" } },
     permissionCode: { type: "string" },
     visible: { type: "boolean", default: true },
     status: { type: "integer", format: "int16", enum: [0, 1], default: 1 },
@@ -387,9 +400,18 @@ const domainSchemas = {
     description: nullable({ type: "string" }),
     parentId: nullable(uint64StringProperty()),
     sortWeight: { type: "integer", format: "int32" },
+    iconRef: nullable({
+      type: "string",
+      pattern: "^drive://spaces/[^/]+/nodes/[^/]+$",
+    }),
+    tags: { type: "array", items: { type: "string" } },
+    attributes: { type: "object", additionalProperties: { type: "string" } },
     permissionCode: { type: "string", minLength: 1 },
     visible: { type: "boolean" },
     status: { type: "integer", format: "int16", enum: [0, 1] },
+  }),
+  MoveSkillCategoryCommand: strictObject(["direction"], {
+    direction: { type: "string", enum: ["up", "down"] },
   }),
   CreateSkillCapabilityCommand: strictObject(["capabilityKey", "displayName"], {
     capabilityKey: { type: "string", pattern: "^[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+$" },
@@ -524,6 +546,7 @@ const backendSchemas = {
   UpdateSkillPackageCommand: domainSchemas.UpdateSkillPackageCommand,
   CreateSkillCategoryCommand: domainSchemas.CreateSkillCategoryCommand,
   UpdateSkillCategoryCommand: domainSchemas.UpdateSkillCategoryCommand,
+  MoveSkillCategoryCommand: domainSchemas.MoveSkillCategoryCommand,
   CreateSkillCapabilityCommand: domainSchemas.CreateSkillCapabilityCommand,
   UpdateSkillCapabilityCommand: domainSchemas.UpdateSkillCapabilityCommand,
   ...registerListSchemas("Skills", "SkillRecord"),
@@ -645,6 +668,8 @@ const backendRoutes = [
   route("post", "/backend/v3/api/skill_categories", "skillCategories.create", resourceResponse("SkillCategory"), [], "CreateSkillCategoryCommand", "skills.categories.manage", { successStatus: 201 }),
   route("get", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.retrieve", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage"),
   route("patch", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.update", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], "UpdateSkillCategoryCommand", "skills.categories.manage"),
+  route("delete", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.delete", null, [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage", { successStatus: 204, rateLimitTier: "auth_critical" }),
+  route("post", "/backend/v3/api/skill_categories/{categoryId}/move", "skillCategories.move", { $ref: "#/components/schemas/SdkWorkCommandResponse" }, [pathParam("categoryId", uint64StringProperty())], "MoveSkillCategoryCommand", "skills.categories.manage"),
 ];
 
 function documentFor({ authority, componentSchemas, routes, serverUrl, title, surface }) {

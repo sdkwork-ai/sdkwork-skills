@@ -1,0 +1,173 @@
+# SkillHub catalog mirror
+
+The SDKWork skills catalog is seeded from SkillHub, the upstream marketplace the
+DSH `skill-market` plugin browses. Two pieces build that mirror and prove it is
+complete:
+
+| Piece | Role |
+| --- | --- |
+| `fetch-catalog.mjs` | Fetches the whole upstream catalog (categories, every skill) into staged NDJSON. |
+| `crates/sdkwork-skills-catalog-sync` | Loads the stage into `skills_category`, `skills_package`, `skills_definition`, `skills_category_binding` and verifies the row counts. |
+
+## Why a mirror instead of a live proxy
+
+SkillHub has no CORS headers, so no browser can query it directly, and the
+SDKWork Skills API is the single source its clients read. Mirroring the catalog
+gives the SDKWork store the same shelf as SkillHub without depending on a
+per-request proxy, and it lets the catalog be copied to staging or an offline
+environment. Install still downloads the skill's real files from SkillHub; the
+mirror carries metadata only.
+
+## Database initialization
+
+A fresh SDKWork Skills database is initialized in two layers, and the mirror is
+the second one:
+
+```sh
+# 1 + 2 + 3 in one command: schema baseline, repository seeds, the SkillHub
+# mirror, then the dataset audit. Reuses staged pages, so only the missing
+# pages are fetched.
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:init
+```
+
+That is the regression path for "a fresh database holds the aligned market
+data": `init` applies `database/ddl/baseline/postgres/0001_skills_baseline.sql`,
+then the `standard` seed profile (`database/seeds/seed.manifest.json`), then
+loads the staged catalog, then runs `check`. A database that the service
+initializes itself (migrations + seeds on boot) only needs the mirror layer:
+
+```sh
+# Rebuild the mirror after a reset, keeping the existing schema and seeds
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:sync -- --skip-fetch
+
+# Audit every mirrored dataset and the integrity rules
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:check
+```
+
+`catalog:sync` runs fetch → load → check and is idempotent; `--reset` replaces
+the mirror rows (needed when keys or ids change), and `--init` runs the full
+initialization above. Seeds never truncate (the seed security gate forbids it)
+and the mirror owns its own id range, so the two layers coexist in either order.
+
+### Dataset coverage
+
+`catalog:check` prints the dataset matrix it audits:
+
+| Dataset | Upstream | Storage | Check |
+| --- | --- | --- | --- |
+| categories (level 1 / level 2) | `/api/v1/categories`, `subCategories[]` | mirrored | exact count, every staged code present |
+| skills (list records) | `/api/skills` (all pages) | mirrored | exact count vs staged rows |
+| skill packages | list records | mirrored | 1:1 with skills |
+| category bindings | `category` + `subCategories[].key` | mirrored | exact link count |
+| install coordinates | `namespace.handle` + `slug` | mirrored tag `skillhub:<handle>/<slug>` | exact count of installable records |
+| featured shelf | top downloads | mirrored | exact count |
+| uncategorized records | list `category` field | faithful | DB rows without a binding equal staged records |
+| orphan bindings | — | integrity | must be 0 |
+| versions / files / security / file content | per-skill endpoints | on demand (Host routes) | not bulk-copied: 244k skills × N requests |
+| installed ledger | local machine | Host ledger | runtime |
+| favorites / panel state | local machine | not mirrored | client-local feature |
+
+Per-skill datasets are intentionally not bulk-copied: fetching versions, files
+and security reports for ~244k records would take hundreds of thousands of
+requests. The Host half
+(`@deepseek-ai/dsh-sdkwork-skillhub`) reads them on demand for the detail drawer
+and verifies every installed file against the upstream manifest.
+
+## Run
+
+```sh
+# Initialization (schema baseline + seeds + mirror) and its audit
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:init
+
+# Sync only the mirror layer (fetch missing pages, load, audit)
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:sync
+
+# Re-run the audit against the staged counts
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:check
+
+# Layer by layer
+pnpm catalog:fetch -- --out var/skillhub-catalog --pass p1 --rps 3
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:load
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:verify
+```
+
+`SDKWORK_DATABASE_SCHEMA` (default `public`) selects the schema; `SDKWORK_SKILLS_TENANT_ID`
+(default `100001`) sets the tenant every mirrored row belongs to. The loader's
+`init` command applies the baseline, the `standard` seed profile, the mirror and
+the audit in that order; `load --init` applies only the baseline before loading;
+`seed` applies only the profile; `drop --confirm` removes a disposable schema
+used for initialization regression tests.
+
+### Fetching the whole catalog
+
+SkillHub reports ~244k published skills and rate-limits bursts with `429` plus
+`Retry-After`. The crawler therefore paces requests (default 3/s) and stages
+**one file per page** under `raw-pages/<pass>/page-NNNNNN.ndjson`:
+
+- A re-run skips pages it already has, so an interrupted crawl continues where
+  it stopped; `--refresh` clears the pass directory first.
+- A second pass (`--pass p2 --refresh`) merges with the first when the transform
+  reads `raw-pages/**`. Passes exist because the list is sorted by a live score:
+  a long crawl sees records drift between pages, so one pass can miss a record
+  at a page edge. The transform dedupes by `namespace/slug`, so repeated records
+  collapse and only genuinely missing ones are added.
+- A page is written atomically (`.tmp` + rename), so a crash never leaves a
+  partial page the resume would trust.
+
+The staged counts and the upstream totals are printed at every stage.
+`--verify-live` compares the staged snapshot with the current upstream totals
+and reports how much the live catalog moved.
+
+### Completeness
+
+`counts.json` records what the crawl promised (`apiTotal`), what it staged
+(`recordsWritten`), and the totals the audit needs (`installable`,
+`categoryLinks`, `uncategorized`, per-category counts). Two gates use them:
+
+- `load` compares the database with the staged rows and fails when they differ,
+  so a broken or partial load cannot pass for a complete mirror.
+- `check` prints the dataset matrix above and fails when any mirrored dataset
+  or integrity rule does not match.
+
+```
+[sync] dataset audit passed: 109 categories, 244563 skills, 672156 bindings, 243981 installable coordinates, 24 featured
+```
+
+The upstream total moves while a crawl is running (a few rows per minute) and
+records without an owner or slug cannot be represented, so the fetch stage
+reports the unique-row count against the start/end totals instead of demanding
+an exact match; the drift window is `--tolerance` (default 400). Run another
+pass when the unique count falls short of it. `skipped` counts records the
+upstream list returned without a slug; `uncategorized` counts records whose
+`category` is empty or unknown — both are reported, not hidden.
+
+## What is mirrored
+
+| Upstream | Row |
+| --- | --- |
+| `/api/v1/categories` level 1 | `skills_category` (`category_type = 'skill_market'`, `sort_weight = sortOrder`, `visible/status` from `active`) |
+| `subCategories[]` seen in skill records | `skills_category` level 2 (`parent_id` = its level-1 category) |
+| skill record | `skills_package` (display copy, tags, status 1, visibility 3) + `skills_definition` (`install_count = downloads`, `rating_count = stars`, `recommend_weight = downloads`, top 24 by downloads `featured = 1`) |
+| upstream install coordinate | one internal tag `skillhub:<handle>/<slug>` on installable records; the Skills page reads it back to install the record locally |
+| `category` + `subCategories[].key` | `skills_category_binding` |
+
+Ids are deterministic hashes of the upstream identity, so re-running the load
+updates rows instead of duplicating them. Mirrored packages carry the
+`skillhub.` key prefix and definitions the `skill.` key prefix; `--prune`
+soft-deletes mirror rows a later crawl no longer lists and never touches seeded
+or user-authored records.
+
+The staged `/api/skills` page size is capped by upstream at 100; the crawler
+requests 100 per page.
+
+## Notes
+
+- `var/` is ignored by git: raw pages, transformed rows and counts are build
+  artefacts, not source.
+- The transform sanitises every upstream identity into the module's `skill_key`
+  grammar (`^skill\.[a-z0-9_-]+(\.[a-z0-9_-]+)*$`); case-folding collisions get
+  a stable hash suffix, decided for the whole group so it cannot depend on page
+  order.
+- `upstreamVersion` is staged for the install path but the current schema has no
+  column for it; the installed-skill ledger records the real version at install
+  time.

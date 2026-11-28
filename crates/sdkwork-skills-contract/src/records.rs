@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -150,6 +152,15 @@ pub struct SkillCategoryRecord {
     #[serde(with = "sdkwork_utils_rust::serde_uint64::option")]
     pub parent_id: Option<u64>,
     pub sort_weight: i32,
+    /// Drive image reference used as the category logo.
+    #[serde(default)]
+    pub icon_ref: Option<String>,
+    /// Free-form taxonomy tags used for filtering and display.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Free-form category attributes keyed by operator-defined names.
+    #[serde(default)]
+    pub attributes: BTreeMap<String, String>,
     pub permission_code: String,
     pub visible: bool,
     pub status: i16,

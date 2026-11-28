@@ -9,6 +9,7 @@ license.workspace = true
 [lints]
 workspace = true
 [dependencies]
+sdkwork-featured-contract = { workspace = true }
 async-trait.workspace = true
 axum.workspace = true
 sdkwork-intelligence-skills-service.workspace = true

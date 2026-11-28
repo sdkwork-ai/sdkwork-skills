@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use sdkwork_skills_contract::{
     SkillArtifactSource, SkillArtifactStatus, SkillCapabilityRiskLevel, SkillCategoryType,
     SkillInstallationStatus, SkillInstallationSubjectKind, SkillInvocationKind,
@@ -239,6 +241,12 @@ pub struct CreateSkillCategoryCommand {
     #[serde(default)]
     pub sort_weight: i32,
     #[serde(default)]
+    pub icon_ref: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub attributes: BTreeMap<String, String>,
+    #[serde(default)]
     pub permission_code: Option<String>,
     #[serde(default)]
     pub visible: Option<bool>,
@@ -261,11 +269,32 @@ pub struct UpdateSkillCategoryCommand {
     #[serde(default)]
     pub sort_weight: Option<i32>,
     #[serde(default)]
+    pub icon_ref: NullablePatch<String>,
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    #[serde(default)]
+    pub attributes: Option<BTreeMap<String, String>>,
+    #[serde(default)]
     pub permission_code: Option<String>,
     #[serde(default)]
     pub visible: Option<bool>,
     #[serde(default)]
     pub status: Option<i16>,
+}
+
+/// Which sibling a category move swaps the category with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SkillCategoryMoveDirection {
+    Up,
+    Down,
+}
+
+/// Backend-api sibling-move command for a skill category.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveSkillCategoryCommand {
+    pub direction: SkillCategoryMoveDirection,
 }
 
 #[derive(Debug, Deserialize)]

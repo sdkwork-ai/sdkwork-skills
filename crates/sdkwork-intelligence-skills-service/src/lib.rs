@@ -4,10 +4,11 @@ mod validation;
 mod validation_tests;
 
 use async_trait::async_trait;
+use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillArtifactStatus, SkillCapabilityRecord, SkillCategoryRecord,
-    SkillInstallationRecord, SkillInstallationStatus, SkillLifecycleStatus, SkillPackageRecord,
-    SkillRecord,
+    SkillArtifactRecord, SkillArtifactStatus, SkillCapabilityRecord,
+    SkillCategoryRecord, SkillInstallationRecord, SkillInstallationStatus, SkillLifecycleStatus,
+    SkillPackageRecord, SkillRecord,
 };
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use thiserror::Error;
@@ -96,6 +97,17 @@ pub trait SkillsRepository: Send + Sync {
         tenant_id: u64,
         category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord>;
+    /// Curated shelves of one scope, in curation order, each with its members.
+    ///
+    /// Curation is its own model: a shelf is a single placement or a collection,
+    /// and its members are package keys this catalog resolves. A deployment with
+    /// no curation rows answers an empty list.
+    async fn list_featured_shelves(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfRecord>>;
+
     async fn list_categories_page(
         &self,
         tenant_id: u64,
@@ -108,6 +120,17 @@ pub trait SkillsRepository: Send + Sync {
         &self,
         record: SkillCategoryRecord,
     ) -> SkillsResult<SkillCategoryRecord>;
+    async fn delete_category(
+        &self,
+        tenant_id: u64,
+        category_id: u64,
+    ) -> SkillsResult<SkillCategoryRecord>;
+    /// Rewrites one sibling group's order from the caller-computed set.
+    async fn apply_category_order(&self, tenant_id: u64, orders: &[(u64, i32)])
+        -> SkillsResult<()>;
+    /// Number of live skills filed under one category.
+    async fn count_skills_in_category(&self, tenant_id: u64, category_id: u64)
+        -> SkillsResult<i64>;
 
     async fn list_capabilities_page(
         &self,
@@ -168,6 +191,13 @@ pub trait SkillsRepository: Send + Sync {
         subject_id: u64,
         params: OffsetListPageParams,
     ) -> SkillsResult<(Vec<SkillInstallationRecord>, i64)>;
+}
+
+/// Which sibling a category move swaps the category with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillCategoryMoveDirection {
+    Up,
+    Down,
 }
 
 #[derive(Clone)]
@@ -239,6 +269,24 @@ impl<R: SkillsRepository> SkillsService<R> {
         self.repository
             .get_skill_package(tenant_id, package_id)
             .await
+    }
+
+    /// Curated shelves of one scope.
+    ///
+    /// The scope is validated here because it selects a catalog: an unknown scope
+    /// is a caller mistake, not an empty shelf.
+    pub async fn list_featured_shelves(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
+        const SCOPES: [&str; 4] = ["plugin", "skill", "mcp", "expert"];
+        if !SCOPES.contains(&scope) {
+            return Err(SkillsServiceError::InvalidArgument(format!(
+                "unsupported featured scope: {scope}"
+            )));
+        }
+        self.repository.list_featured_shelves(tenant_id, scope).await
     }
 
     pub async fn list_marketplace_skill_packages_page(
@@ -358,6 +406,13 @@ impl<R: SkillsRepository> SkillsService<R> {
                 "new category id must be zero".to_string(),
             ));
         }
+        let categories = self
+            .categories_for_type(record.tenant_id, record.category_type.as_str())
+            .await?;
+        validation::validate_category_placement(&categories, 0, record.parent_id)?;
+        let mut record = record;
+        record.tags = validation::normalize_category_tags(&record.tags);
+        record.attributes = validation::normalize_category_attributes(record.attributes);
         self.repository.upsert_category(record).await
     }
 
@@ -371,7 +426,120 @@ impl<R: SkillsRepository> SkillsService<R> {
                 "existing category id and version are required".to_string(),
             ));
         }
+        let categories = self
+            .categories_for_type(record.tenant_id, record.category_type.as_str())
+            .await?;
+        validation::validate_category_placement(&categories, record.id, record.parent_id)?;
+        let mut record = record;
+        record.tags = validation::normalize_category_tags(&record.tags);
+        record.attributes = validation::normalize_category_attributes(record.attributes);
         self.repository.upsert_category(record).await
+    }
+
+    /// Soft-deletes one category.
+    ///
+    /// A category that still owns a subtree or that skills reference is
+    /// refused so no skill is left filed under a code the admin can no longer
+    /// resolve.
+    pub async fn delete_category(
+        &self,
+        tenant_id: u64,
+        category_id: u64,
+    ) -> SkillsResult<SkillCategoryRecord> {
+        let record = self.repository.get_category(tenant_id, category_id).await?;
+        let categories = self
+            .categories_for_type(tenant_id, record.category_type.as_str())
+            .await?;
+        let descendants = validation::descendant_category_ids(&categories, category_id);
+        let referenced = self
+            .repository
+            .count_skills_in_category(tenant_id, category_id)
+            .await?;
+        if referenced > 0 || !descendants.is_empty() {
+            return Err(SkillsServiceError::InvalidArgument(format!(
+                "category {category_id} is still referenced by {referenced} skill(s) and {} descendant categor(ies)",
+                descendants.len()
+            )));
+        }
+        self.repository
+            .delete_category(tenant_id, category_id)
+            .await
+    }
+
+    /// Moves one category one position up or down among its siblings.
+    pub async fn move_category(
+        &self,
+        tenant_id: u64,
+        category_id: u64,
+        direction: SkillCategoryMoveDirection,
+    ) -> SkillsResult<()> {
+        let record = self.repository.get_category(tenant_id, category_id).await?;
+        let categories = self
+            .categories_for_type(tenant_id, record.category_type.as_str())
+            .await?;
+        let mut siblings = categories
+            .iter()
+            .filter(|candidate| candidate.parent_id == record.parent_id)
+            .cloned()
+            .collect::<Vec<_>>();
+        siblings.sort_by(|left, right| {
+            left.sort_weight
+                .cmp(&right.sort_weight)
+                .then_with(|| left.code.cmp(&right.code))
+        });
+        let index = siblings
+            .iter()
+            .position(|candidate| candidate.id == category_id)
+            .ok_or_else(|| SkillsServiceError::NotFound(format!("skill category {category_id}")))?;
+        let target = match direction {
+            SkillCategoryMoveDirection::Up => index.checked_sub(1).ok_or_else(|| {
+                SkillsServiceError::InvalidArgument(format!(
+                    "category {category_id} is already first among its siblings"
+                ))
+            })?,
+            SkillCategoryMoveDirection::Down => {
+                if index + 1 >= siblings.len() {
+                    return Err(SkillsServiceError::InvalidArgument(format!(
+                        "category {category_id} is already last among its siblings"
+                    )));
+                }
+                index + 1
+            }
+        };
+        siblings.swap(index, target);
+        let orders = siblings
+            .iter()
+            .enumerate()
+            .map(|(position, sibling)| {
+                (
+                    sibling.id,
+                    i32::try_from(position)
+                        .unwrap_or(i32::MAX)
+                        .saturating_mul(10),
+                )
+            })
+            .collect::<Vec<_>>();
+        self.repository
+            .apply_category_order(tenant_id, &orders)
+            .await
+    }
+
+    /// Loads every category of one taxonomy type, including hidden rows.
+    async fn categories_for_type(
+        &self,
+        tenant_id: u64,
+        category_type: &str,
+    ) -> SkillsResult<Vec<SkillCategoryRecord>> {
+        let params = OffsetListPageParams {
+            page: 1,
+            page_size: 10_000,
+            offset: 0,
+        };
+        let (categories, _) = self
+            .repository
+            .list_categories_page(tenant_id, category_type, params, None, false)
+            .await?;
+        Ok(categories)
     }
 
     pub async fn list_capabilities_page(

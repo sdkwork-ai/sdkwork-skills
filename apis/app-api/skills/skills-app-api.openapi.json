@@ -1981,6 +1981,123 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-permission": "skills.packages.install"
       }
+    },
+    "/app/v3/api/featured_shelves": {
+      "get": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "Skills featuredShelves.list",
+        "description": "Curated shelves of one catalog scope. A shelf is either a single placement (`kind` = `item`) or a collection (`kind` = `collection`); its members are logical package keys the caller resolves against the records it loaded, so curation never duplicates catalog records. The same shelf model serves the plugin, skill, MCP and expert catalogs.",
+        "operationId": "featuredShelves.list",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "Catalog scope whose shelves to return. Default `skill`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "plugin",
+                "skill",
+                "mcp",
+                "expert"
+              ],
+              "default": "skill"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Curated shelves of the scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SdkWorkApiResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/FeaturedShelfRecord"
+                              }
+                            },
+                            "pageInfo": {
+                              "$ref": "#/components/schemas/PageInfo"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AuthToken": [],
+            "AccessToken": []
+          }
+        ],
+        "x-sdkwork-owner": "sdkwork-skills",
+        "x-sdkwork-api-authority": "sdkwork-skills-app-api",
+        "x-sdkwork-domain": "skills",
+        "x-sdkwork-resource": "skillCategories",
+        "x-sdkwork-public": false,
+        "x-sdkwork-api-surface": "app-api",
+        "x-sdkwork-request-context": "WebRequestContext",
+        "x-sdkwork-permission": "skills.marketplace.read"
+      }
     }
   },
   "components": {
@@ -2841,6 +2958,9 @@
           "code",
           "name",
           "sortWeight",
+          "iconRef",
+          "tags",
+          "attributes",
           "permissionCode",
           "visible",
           "status",
@@ -2909,6 +3029,23 @@
           "sortWeight": {
             "type": "integer",
             "format": "int32"
+          },
+          "iconRef": {
+            "type": "string",
+            "pattern": "^drive://spaces/[^/]+/nodes/[^/]+$",
+            "nullable": true
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attributes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           },
           "permissionCode": {
             "type": "string",
@@ -3684,6 +3821,122 @@
             }
           }
         ]
+      },
+      "FeaturedShelfItemRecord": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "itemKey",
+          "sortOrder",
+          "installWithCollection"
+        ],
+        "properties": {
+          "itemKey": {
+            "type": "string",
+            "description": "The owning catalog's key for the record, such as a skill package key."
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "installWithCollection": {
+            "type": "boolean",
+            "description": "Whether a one-click collection install includes this member."
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "displayDescription": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "FeaturedShelfRecord": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "uuid",
+          "shelfCode",
+          "scope",
+          "kind",
+          "title",
+          "sortOrder",
+          "items"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "int64",
+            "x-sdkwork-int64-string": true
+          },
+          "uuid": {
+            "type": "string"
+          },
+          "shelfCode": {
+            "type": "string",
+            "description": "Stable handle, unique per scope."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "plugin",
+              "skill",
+              "mcp",
+              "expert"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "item",
+              "collection"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "titleLocales": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "descriptionLocales": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "artworkUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeaturedShelfItemRecord"
+            }
+          }
+        }
       }
     }
   },

@@ -43,3 +43,6 @@ export type { SkillInstallationsPageData } from './skill-installations-page-data
 export type { SkillInstallationsListResponse } from './skill-installations-list-response';
 export type { SkillInstallationResourceData } from './skill-installation-resource-data';
 export type { SkillInstallationResponse } from './skill-installation-response';
+export type { FeaturedShelfItemRecord } from './featured-shelf-item-record';
+export type { FeaturedShelfRecord } from './featured-shelf-record';
+export type { FeaturedShelvesListResponse } from './featured-shelves-list-response';

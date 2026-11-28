@@ -1,17 +1,26 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   createSkillCategory,
+  deleteSkillCategory,
   listManagedSkillCategories,
+  moveSkillCategory,
   packageManagePermissionForCategory,
   updateSkillCategory,
 } from '@sdkwork/skills-pc-admin-core';
 import { useSkillsClients, type SkillCategoryRecord } from '@sdkwork/skills-pc-core';
 import { useSkillsAdminCopy } from '@sdkwork/skills-pc-admin';
 import {
+  DriveUploadImage,
+  type DriveUploadImageProps,
+} from 'sdkwork-drive-pc-upload-image';
+import {
   AdminListPagination,
   DEFAULT_ADMIN_LIST_PAGE_SIZE,
 } from '../components/AdminListPagination.tsx';
-import { SurfaceDrawer } from '../components/SurfaceOverlay.tsx';
+import { ConfirmModal, SurfaceDrawer } from '../components/SurfaceOverlay.tsx';
+import { createSkillCategoryIconService } from '../uploadDeclaration.ts';
+
+type UploadValue = NonNullable<DriveUploadImageProps['value']>;
 
 /**
  * Skill category taxonomy, as declared by the backend write contract
@@ -44,6 +53,12 @@ const LABEL_TEXT_CLASS = 'text-xs font-medium text-zinc-400';
  */
 const defaultPermissionCode = packageManagePermissionForCategory;
 
+interface AttributeRow {
+  id: number;
+  key: string;
+  value: string;
+}
+
 interface CreateFormState {
   categoryType: CategoryType;
   code: string;
@@ -54,6 +69,9 @@ interface CreateFormState {
   permissionCode: string;
   visible: boolean;
   status: 0 | 1;
+  iconRef: string;
+  tags: string[];
+  attributes: AttributeRow[];
 }
 
 interface EditFormState {
@@ -64,6 +82,9 @@ interface EditFormState {
   permissionCode: string;
   visible: boolean;
   status: 0 | 1;
+  iconRef: string;
+  tags: string[];
+  attributes: AttributeRow[];
 }
 
 const EMPTY_CREATE: CreateFormState = {
@@ -76,6 +97,9 @@ const EMPTY_CREATE: CreateFormState = {
   permissionCode: '',
   visible: true,
   status: 1,
+  iconRef: '',
+  tags: [],
+  attributes: [],
 };
 
 /**
@@ -107,8 +131,13 @@ export function SkillCategoriesPage() {
   const [activeType, setActiveType] = useState<CategoryType>('skill_market');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_LIST_PAGE_SIZE);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<SkillCategoryRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SkillCategoryRecord | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createForm, setCreateForm] = useState<CreateFormState>(EMPTY_CREATE);
   const [editForm, setEditForm] = useState<EditFormState>({
@@ -119,7 +148,15 @@ export function SkillCategoriesPage() {
     permissionCode: '',
     visible: true,
     status: 1,
+    iconRef: '',
+    tags: [],
+    attributes: [],
   });
+
+  const logoService = useMemo(
+    () => createSkillCategoryIconService(clients.drive),
+    [clients.drive],
+  );
 
   async function reload() {
     const page = await listManagedSkillCategories(clients);
@@ -134,36 +171,91 @@ export function SkillCategoriesPage() {
    *  console orders them (sortWeight ascending, then name) so the admin list and
    *  the console picker never disagree on order. */
   const visibleCategories = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
     return categories
       .filter((item) => (item.categoryType ?? 'skill_market') === activeType)
+      .filter((item) => {
+        if (statusFilter === 'active' && item.status !== 1) return false;
+        if (statusFilter === 'disabled' && item.status === 1) return false;
+        if (!keyword) return true;
+        const parentName = item.parentId
+          ? categories.find((candidate) => candidate.id === item.parentId)?.name ?? ''
+          : '';
+        const attributeText = Object.entries(item.attributes ?? {})
+          .map(([key, value]) => `${key} ${value}`)
+          .join(' ');
+        return [
+          item.name ?? '',
+          item.code ?? '',
+          item.description ?? '',
+          parentName,
+          (item.tags ?? []).join(' '),
+          attributeText,
+        ].some((value) => value.toLowerCase().includes(keyword));
+      })
       .slice()
       .sort((a, b) => {
         const byWeight = (a.sortWeight ?? 0) - (b.sortWeight ?? 0);
         if (byWeight !== 0) return byWeight;
         return (a.name ?? '').localeCompare(b.name ?? '');
       });
-  }, [categories, activeType]);
+  }, [categories, activeType, query, statusFilter]);
 
-  /** Page of the sorted taxonomy the table renders.
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string, SkillCategoryRecord[]>();
+    for (const item of visibleCategories) {
+      const parent = item.parentId ?? '0';
+      const siblings = map.get(parent) ?? [];
+      siblings.push(item);
+      map.set(parent, siblings);
+    }
+    return map;
+  }, [visibleCategories]);
+
+  const treeRows = useMemo(() => {
+    const rows: { item: SkillCategoryRecord; depth: number; hasChildren: boolean }[] = [];
+    const visit = (item: SkillCategoryRecord, depth: number) => {
+      const children = childrenByParent.get(item.id) ?? [];
+      rows.push({ item, depth, hasChildren: children.length > 0 });
+      if (collapsed.has(item.id)) return;
+      for (const child of children) visit(child, depth + 1);
+    };
+    const roots = visibleCategories.filter(
+      (item) => !item.parentId || !visibleCategories.some((candidate) => candidate.id === item.parentId),
+    );
+    for (const root of roots) visit(root, 0);
+    return rows;
+  }, [childrenByParent, collapsed, visibleCategories]);
+
+  /** Page of the flattened tree the table renders.
    *
    *  The whole registry stays loaded: the tab counts, the empty state and the
    *  parent-option list below all need every row, so this list pages in the
    *  browser while the package list pages on the server. `page` is clamped
    *  during render rather than in an effect, so a taxonomy that shrinks under
    *  the operator (a reload after an update) can never slice past the end. */
-  const totalItems = visibleCategories.length;
+  const totalItems = treeRows.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const currentPage = Math.min(Math.max(1, page), totalPages);
-  const pagedCategories = visibleCategories.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize,
-  );
+  const pagedRows = treeRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-  /** Parent options exclude the record being edited so a category cannot be
-   *  re-parented onto itself (which would orphan its subtree). */
+  /** Parent options exclude the record being edited and its descendants so a
+   *  category cannot be re-parented onto itself or below itself. */
   const parentOptions = useMemo(() => {
-    return visibleCategories.filter((item) => item.id !== editTarget?.id);
-  }, [visibleCategories, editTarget]);
+    if (!editTarget) return visibleCategories;
+    const excluded = new Set<string>([editTarget.id]);
+    const frontier = [editTarget.id];
+    while (frontier.length > 0) {
+      const current = frontier.pop();
+      if (!current) continue;
+      for (const child of childrenByParent.get(current) ?? []) {
+        if (excluded.has(child.id)) continue;
+        excluded.add(child.id);
+        frontier.push(child.id);
+      }
+    }
+    return visibleCategories.filter((item) => !excluded.has(item.id));
+  }, [childrenByParent, editTarget, visibleCategories]);
 
   const counts = useMemo(() => {
     const next: Record<CategoryType, number> = { skill_market: 0, skills_collection: 0 };
@@ -189,7 +281,23 @@ export function SkillCategoriesPage() {
       permissionCode: category.permissionCode ?? '',
       visible: category.visible ?? true,
       status: category.status === 0 ? 0 : 1,
+      iconRef: category.iconRef ?? '',
+      tags: [...(category.tags ?? [])],
+      attributes: Object.entries(category.attributes ?? {}).map(([key, value], index) => ({
+        id: index + 1,
+        key,
+        value,
+      })),
     });
+  }
+
+  function attributesRecord(rows: AttributeRow[]): Record<string, string> {
+    const record: Record<string, string> = {};
+    for (const row of rows) {
+      const key = row.key.trim();
+      if (key) record[key] = row.value.trim();
+    }
+    return record;
   }
 
   async function onCreate(event: FormEvent) {
@@ -213,6 +321,8 @@ export function SkillCategoriesPage() {
             : undefined,
         visible: createForm.visible,
         status: createForm.status,
+        tags: createForm.tags,
+        attributes: attributesRecord(createForm.attributes),
       });
       setCreateOpen(false);
       setActiveType(createForm.categoryType);
@@ -246,6 +356,9 @@ export function SkillCategoriesPage() {
         permissionCode: editForm.permissionCode.trim() || undefined,
         visible: editForm.visible,
         status: editForm.status,
+        iconRef: editForm.iconRef.trim() || null,
+        tags: editForm.tags,
+        attributes: attributesRecord(editForm.attributes),
       });
       setEditTarget(null);
       await reload();
@@ -254,6 +367,56 @@ export function SkillCategoriesPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function runAction(action: () => Promise<unknown>, message: string) {
+    setError(null);
+    setNotice(null);
+    setSubmitting(true);
+    try {
+      await action();
+      setNotice(message);
+      await reload();
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      return false;
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function toggleStatus(item: SkillCategoryRecord) {
+    const next = item.status === 1 ? 0 : 1;
+    void runAction(
+      () =>
+        updateSkillCategory(clients, item.id, {
+          version: item.version,
+          status: next,
+        }),
+      copy.categories.notices.status(
+        item.name,
+        next === 1 ? copy.categories.table.enabled : copy.categories.table.disabled,
+      ),
+    );
+  }
+
+  function move(item: SkillCategoryRecord, direction: 'up' | 'down') {
+    void runAction(
+      () => moveSkillCategory(clients, item.id, direction),
+      copy.categories.notices.moved(item.name),
+    );
+  }
+
+  function confirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    void runAction(
+      () => deleteSkillCategory(clients, target.id),
+      copy.categories.notices.deleted(target.name),
+    ).then((succeeded) => {
+      if (succeeded) setDeleteTarget(null);
+    });
   }
 
   return (
@@ -273,6 +436,11 @@ export function SkillCategoriesPage() {
       {error ? (
         <div role="alert" className="admin-alert admin-alert--error">
           {error}
+        </div>
+      ) : null}
+      {notice ? (
+        <div role="status" className="admin-alert admin-alert--success">
+          {notice}
         </div>
       ) : null}
 
@@ -301,17 +469,71 @@ export function SkillCategoriesPage() {
                 </button>
               ))}
             </div>
+            <label className="admin-field admin-field--search">
+              <span className="admin-field__label">{copy.categories.search}</span>
+              <input
+                className="admin-control"
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPage(1);
+                }}
+                placeholder={copy.categories.searchPlaceholder}
+                value={query}
+              />
+            </label>
+            <div className="admin-field">
+              <span className="admin-field__label">{copy.categories.table.state}</span>
+              <div className="admin-segmented" role="group" aria-label={copy.categories.table.state}>
+                {(['all', 'active', 'disabled'] as const).map((value) => (
+                  <button
+                    aria-pressed={statusFilter === value}
+                    className="admin-segmented__item"
+                    key={value}
+                    onClick={() => {
+                      setStatusFilter(value);
+                      setPage(1);
+                    }}
+                    type="button"
+                  >
+                    {value === 'all'
+                      ? copy.categories.statusAll
+                      : value === 'active'
+                        ? copy.categories.statusActive
+                        : copy.categories.statusDisabled}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
         <div className="table-frame">
           {visibleCategories.length === 0 ? (
             <div className="empty-state">
-              <h3>{copy.categories.empty.title(copy.categories.types[activeType])}</h3>
-              <p>{copy.categories.empty.description}</p>
-              <button type="button" className="admin-button admin-button--primary" onClick={openCreate}>
-                {copy.categories.empty.create}
-              </button>
+              {categories.some((item) => (item.categoryType ?? 'skill_market') === activeType) ? (
+                <>
+                  <h3>{copy.categories.noResults}</h3>
+                  <button
+                    type="button"
+                    className="admin-button admin-button--secondary"
+                    onClick={() => {
+                      setQuery('');
+                      setStatusFilter('all');
+                      setPage(1);
+                    }}
+                  >
+                    {copy.categories.clearFilters}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h3>{copy.categories.empty.title(copy.categories.types[activeType])}</h3>
+                  <p>{copy.categories.empty.description}</p>
+                  <button type="button" className="admin-button admin-button--primary" onClick={openCreate}>
+                    {copy.categories.empty.create}
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <table className="admin-list-table">
@@ -327,13 +549,48 @@ export function SkillCategoriesPage() {
                 </tr>
               </thead>
               <tbody>
-                {pagedCategories.map((item) => {
+                {pagedRows.map(({ item, depth, hasChildren }) => {
                   const parent = item.parentId
                     ? categories.find((candidate) => candidate.id === item.parentId)
                     : undefined;
+                  const siblings =
+                    childrenByParent.get(item.parentId ?? '0') ?? visibleCategories;
+                  const siblingIndex = siblings.findIndex(
+                    (candidate) => candidate.id === item.id,
+                  );
                   return (
                     <tr key={item.id}>
-                      <td className="font-medium">{item.name}</td>
+                      <td className="font-medium">
+                        <div
+                          className="flex items-center gap-1.5"
+                          style={{ paddingLeft: depth > 0 ? `${depth * 1.25}rem` : undefined }}
+                        >
+                          {hasChildren ? (
+                            <button
+                              type="button"
+                              className="admin-button admin-button--ghost h-6 w-6 p-0"
+                              aria-label={
+                                collapsed.has(item.id)
+                                  ? copy.categories.table.expand
+                                  : copy.categories.table.collapse
+                              }
+                              onClick={() =>
+                                setCollapsed((current) => {
+                                  const next = new Set(current);
+                                  if (next.has(item.id)) next.delete(item.id);
+                                  else next.add(item.id);
+                                  return next;
+                                })
+                              }
+                            >
+                              {collapsed.has(item.id) ? '▸' : '▾'}
+                            </button>
+                          ) : (
+                            <span className="inline-block h-6 w-6" aria-hidden="true" />
+                          )}
+                          <span>{item.name}</span>
+                        </div>
+                      </td>
                       <td>
                         <code className="font-mono text-xs">{item.code}</code>
                       </td>
@@ -363,9 +620,57 @@ export function SkillCategoriesPage() {
                         ) : null}
                       </td>
                       <td>
-                        <button type="button" className="admin-button admin-button--secondary" onClick={() => openEdit(item)}>
-                          {copy.categories.table.edit}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <button
+                            type="button"
+                            className="admin-button admin-button--secondary"
+                            onClick={() => openEdit(item)}
+                          >
+                            {copy.categories.table.edit}
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-button admin-button--secondary"
+                            disabled={submitting}
+                            onClick={() => toggleStatus(item)}
+                          >
+                            {item.status === 1
+                              ? copy.categories.table.disable
+                              : copy.categories.table.enable}
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-button admin-button--ghost"
+                            aria-label={copy.categories.table.moveUp}
+                            title={copy.categories.table.moveUp}
+                            disabled={submitting || siblingIndex <= 0}
+                            onClick={() => move(item, 'up')}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-button admin-button--ghost"
+                            aria-label={copy.categories.table.moveDown}
+                            title={copy.categories.table.moveDown}
+                            disabled={
+                              submitting ||
+                              siblingIndex < 0 ||
+                              siblingIndex >= siblings.length - 1
+                            }
+                            onClick={() => move(item, 'down')}
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-button admin-button--danger"
+                            disabled={submitting}
+                            onClick={() => setDeleteTarget(item)}
+                          >
+                            {copy.categories.table.delete}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -379,7 +684,7 @@ export function SkillCategoriesPage() {
           <AdminListPagination
             page={currentPage}
             pageSize={pageSize}
-            itemCount={pagedCategories.length}
+            itemCount={pagedRows.length}
             totalItems={totalItems}
             hasNextPage={currentPage < totalPages}
             copy={copy.pagination}
@@ -529,6 +834,13 @@ export function SkillCategoriesPage() {
               onChange={(event) => setCreateForm({ ...createForm, visible: event.target.checked })}
             />
           </label>
+          <p className="text-xs text-zinc-500">{copy.categories.drawer.logoNotPersisted}</p>
+          <TaxonomyFields
+            attributes={createForm.attributes}
+            copy={copy}
+            onChange={(tags, attributes) => setCreateForm((current) => ({ ...current, tags, attributes }))}
+            tags={createForm.tags}
+          />
           <div className="sdkwork-surface-drawer-form-actions mt-2 flex justify-end gap-2">
             <button type="button" onClick={() => setCreateOpen(false)} disabled={submitting}>
               {copy.categories.drawer.cancel}
@@ -646,6 +958,34 @@ export function SkillCategoriesPage() {
                 onChange={(event) => setEditForm({ ...editForm, visible: event.target.checked })}
               />
             </label>
+            <div className="grid gap-1.5 text-sm">
+              <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.logo}</span>
+              <DriveUploadImage
+                accept={['image/']}
+                appResourceId={editTarget?.id ?? ''}
+                copy={copy.categories.logoCopy}
+                onChange={(value) =>
+                  setEditForm((current) => ({ ...current, iconRef: value?.uri ?? '' }))
+                }
+                service={logoService}
+                shape="rounded"
+                sizePx={56}
+                value={
+                  editForm.iconRef
+                    ? { source: 'drive', uri: editForm.iconRef, metadata: {} }
+                    : null
+                }
+              />
+              <small className="text-xs text-zinc-500">{copy.categories.drawer.logoHint}</small>
+            </div>
+            <TaxonomyFields
+              attributes={editForm.attributes}
+              copy={copy}
+              onChange={(tags, attributes) =>
+                setEditForm((current) => ({ ...current, tags, attributes }))
+              }
+              tags={editForm.tags}
+            />
             <div className="sdkwork-surface-drawer-form-actions mt-2 flex justify-end gap-2">
               <button type="button" onClick={() => setEditTarget(null)} disabled={submitting}>
                 {copy.categories.drawer.cancel}
@@ -657,6 +997,148 @@ export function SkillCategoriesPage() {
           </form>
         ) : null}
       </SurfaceDrawer>
+
+      <ConfirmModal
+        open={deleteTarget !== null}
+        title={copy.categories.table.delete}
+        description={
+          deleteTarget ? copy.categories.confirmDelete(deleteTarget.name) : ''
+        }
+        confirmLabel={copy.categories.table.delete}
+        cancelLabel={copy.categories.drawer.cancel}
+        busy={submitting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+      />
     </section>
+  );
+}
+
+function TaxonomyFields({
+  tags,
+  attributes,
+  onChange,
+  copy,
+}: {
+  tags: string[];
+  attributes: AttributeRow[];
+  onChange: (tags: string[], attributes: AttributeRow[]) => void;
+  copy: ReturnType<typeof useSkillsAdminCopy>;
+}) {
+  const [draft, setDraft] = useState('');
+
+  const addTag = () => {
+    const value = draft.trim();
+    if (!value) return;
+    if (!tags.some((tag) => tag.toLowerCase() === value.toLowerCase())) {
+      onChange([...tags, value], attributes);
+    }
+    setDraft('');
+  };
+
+  const addAttribute = () => {
+    const id = attributes.reduce((max, row) => Math.max(max, row.id), 0) + 1;
+    onChange(tags, [...attributes, { id, key: '', value: '' }]);
+  };
+
+  return (
+    <>
+      <div className="grid gap-2 text-sm">
+        <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.tags}</span>
+        <div className="flex flex-wrap gap-1.5">
+          {tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200"
+            >
+              {tag}
+              <button
+                type="button"
+                aria-label={`${copy.categories.drawer.removeTag}: ${tag}`}
+                className="text-zinc-500 hover:text-zinc-200"
+                onClick={() => onChange(tags.filter((item) => item !== tag), attributes)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <input
+            className={INPUT_CLASS}
+            value={draft}
+            placeholder={copy.categories.drawer.tagPlaceholder}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                addTag();
+              }
+            }}
+          />
+          <button type="button" className="admin-button admin-button--secondary" onClick={addTag}>
+            {copy.categories.drawer.addTag}
+          </button>
+        </div>
+        <small className="text-xs text-zinc-500">{copy.categories.drawer.tagsHint}</small>
+      </div>
+
+      <div className="grid gap-2 text-sm">
+        <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.attributes}</span>
+        {attributes.length === 0 ? (
+          <small className="text-xs text-zinc-500">
+            {copy.categories.drawer.emptyAttributes}
+          </small>
+        ) : null}
+        {attributes.map((row) => (
+          <div className="flex items-center gap-2" key={row.id}>
+            <input
+              className={INPUT_CLASS}
+              value={row.key}
+              placeholder={copy.categories.drawer.attributeKey}
+              onChange={(event) =>
+                onChange(
+                  tags,
+                  attributes.map((item) =>
+                    item.id === row.id ? { ...item, key: event.target.value } : item,
+                  ),
+                )
+              }
+            />
+            <input
+              className={INPUT_CLASS}
+              value={row.value}
+              placeholder={copy.categories.drawer.attributeValue}
+              onChange={(event) =>
+                onChange(
+                  tags,
+                  attributes.map((item) =>
+                    item.id === row.id ? { ...item, value: event.target.value } : item,
+                  ),
+                )
+              }
+            />
+            <button
+              type="button"
+              className="admin-button admin-button--ghost"
+              aria-label={copy.categories.drawer.removeAttribute}
+              onClick={() => onChange(tags, attributes.filter((item) => item.id !== row.id))}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="admin-button admin-button--secondary justify-self-start"
+          onClick={addAttribute}
+        >
+          {copy.categories.drawer.addAttribute}
+        </button>
+        <small className="text-xs text-zinc-500">
+          {copy.categories.drawer.attributesHint}
+        </small>
+      </div>
+    </>
   );
 }
