@@ -333,6 +333,12 @@ fn featured_scope(query: &FeaturedScopeQuery) -> &str {
     query.scope.as_deref().unwrap_or("skill")
 }
 
+/// Curated shelf reads are served by the platform featured-surface owner
+/// (`sdkwork-plugins`) at `GET /app/v3/api/featured_shelves`; the skills App API
+/// must not register the same path or the composed gateway router rejects the
+/// duplicate handler. The helper below stays so a skill-scoped facade can reuse
+/// it without re-deriving the default.
+#[allow(dead_code)]
 pub(crate) async fn list_catalog_featured_shelves<R>(
     ctx: WebRequestContext,
     State(state): State<AppState<R>>,

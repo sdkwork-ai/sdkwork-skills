@@ -8,8 +8,7 @@ use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService};
 
 use crate::handlers::{
     create_installation, create_package, create_package_artifact, delete_package,
-    list_catalog_featured_shelves, list_owned_packages, list_package_artifacts, list_packages,
-    list_skill_categories,
+    list_owned_packages, list_package_artifacts, list_packages, list_skill_categories,
     list_skill_installations, list_skills, retrieve_package, retrieve_skill, update_installation,
     update_package, AppState,
 };
@@ -39,10 +38,6 @@ where
             get(list_package_artifacts::<R>).post(create_package_artifact::<R>),
         )
         .route(paths::SKILL_CATEGORIES, get(list_skill_categories::<R>))
-        .route(
-            paths::FEATURED_SHELVES,
-            get(list_catalog_featured_shelves::<R>),
-        )
         .route(paths::PACKAGE_INSTALLATIONS, post(create_installation::<R>))
         .route(paths::SKILL_INSTALLATION, patch(update_installation::<R>))
         .route(

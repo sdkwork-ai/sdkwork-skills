@@ -20,13 +20,8 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 15,
+  "ownerOnlyOperationCount": 14,
   "operations": [
-    {
-      "method": "GET",
-      "operationId": "featuredShelves.list",
-      "path": "/app/v3/api/featured_shelves"
-    },
     {
       "method": "GET",
       "operationId": "marketplace.list",
