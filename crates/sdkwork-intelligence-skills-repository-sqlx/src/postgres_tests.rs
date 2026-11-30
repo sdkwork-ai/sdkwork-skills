@@ -1,7 +1,9 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sdkwork_database_id::SnowflakeIdGenerator;
-use sdkwork_intelligence_skills_service::{SkillsService, SkillsServiceError};
+use sdkwork_intelligence_skills_service::{
+    FeaturedShelfMemberCommand, SkillsService, SkillsServiceError, UpsertFeaturedShelfCommand,
+};
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus, SkillCapabilityRecord,
     SkillCapabilityRiskLevel, SkillCategoryRecord, SkillInstallationRecord,
@@ -17,9 +19,10 @@ use crate::SqlxSkillsRepository;
 
 const POSTGRES_BASELINE: &str =
     include_str!("../../../database/ddl/baseline/postgres/0001_skills_baseline.sql");
-const POSTGRES_VISIBILITY_MIGRATION: &str = include_str!(
-    "../../../database/migrations/postgres/0005_skills_role_visibility_policy.up.sql"
-);
+const POSTGRES_VISIBILITY_MIGRATION: &str =
+    include_str!("../../../database/migrations/postgres/0005_skills_role_visibility_policy.up.sql");
+const POSTGRES_FEATURED_MIGRATION: &str =
+    include_str!("../../../database/migrations/postgres/0002_skills_featured_curation.up.sql");
 const POSTGRES_TEST_URL_ENV: &str = "SDKWORK_SKILLS_POSTGRES_URL";
 
 struct PostgresTestContext {
@@ -82,6 +85,10 @@ impl PostgresTestContext {
             .execute(&pool)
             .await
             .expect("apply Skills role visibility migration");
+        sqlx::raw_sql(POSTGRES_FEATURED_MIGRATION)
+            .execute(&pool)
+            .await
+            .expect("apply Skills featured curation migration");
 
         let generator = SnowflakeIdGenerator::new(731).expect("create test Snowflake generator");
         let service = SkillsService::new(SqlxSkillsRepository::new(pool.clone(), generator));
@@ -114,6 +121,13 @@ impl PostgresTestContext {
 
 fn all_roles_visibility() -> VisibilityFilter {
     VisibilityFilter::new(&VisibilityPolicy::all_roles(), VisibilityViewer::default())
+}
+
+fn role_restricted_visibility(roles: &[&str]) -> VisibilityFilter {
+    VisibilityFilter::new(
+        &VisibilityPolicy::role_restricted(),
+        VisibilityViewer::new(roles.iter().map(|role| (*role).to_string())),
+    )
 }
 
 fn page(page: i64, page_size: i64) -> OffsetListPageParams {
@@ -827,8 +841,8 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
             user_id,
             page(1, 10),
             None,
-            &operations_scope,
-            &all_roles_visibility(),
+            &CatalogViewFilter::all_data(),
+            &role_restricted_visibility(&["org_operations"]),
         )
         .await
         .expect("list skills inside the operations role scope");
@@ -949,6 +963,149 @@ async fn verify_installation_lifecycle(service: &SkillsService<SqlxSkillsReposit
     assert!(matches!(wrong_scope, SkillsServiceError::NotFound(_)));
 }
 
+fn featured_member(
+    item_key: &str,
+    sort_order: i32,
+    display_name: Option<&str>,
+) -> FeaturedShelfMemberCommand {
+    FeaturedShelfMemberCommand {
+        item_key: item_key.to_string(),
+        sort_order,
+        install_with_collection: true,
+        display_name: display_name.map(str::to_string),
+        display_description: None,
+    }
+}
+
+fn featured_command(
+    kind: &str,
+    members: Vec<FeaturedShelfMemberCommand>,
+) -> UpsertFeaturedShelfCommand {
+    UpsertFeaturedShelfCommand {
+        scope: "skill".to_string(),
+        shelf_code: "editor-picks".to_string(),
+        kind: kind.to_string(),
+        title: "Editor picks".to_string(),
+        description: Some("Curated by the operator".to_string()),
+        title_locales: serde_json::json!({ "zh-CN": "编辑精选" }),
+        description_locales: serde_json::json!({ "zh-CN": "运营精选" }),
+        artwork_url: Some("https://cdn.example.test/editor-picks.png".to_string()),
+        sort_order: 10,
+        visibility: Some("organization".to_string()),
+        allowed_role_codes: vec![
+            "org_operations".to_string(),
+            " Org_Admin ".to_string(),
+            "org_admin".to_string(),
+        ],
+        members,
+    }
+}
+
+/// Curation is a replace-the-set write: the stored shelf and its member order
+/// survive a repeated PUT, and a delete takes the members with the shelf.
+async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>) {
+    let tenant_id = 41;
+    let stored = service
+        .upsert_featured_shelf(
+            tenant_id,
+            7,
+            &featured_command(
+                "collection",
+                vec![
+                    featured_member("gamma", 30, Some("Gamma on this shelf")),
+                    featured_member("alpha", 10, Some("Alpha on this shelf")),
+                    featured_member("beta", 20, None),
+                ],
+            ),
+        )
+        .await
+        .expect("store a curated collection");
+    assert_eq!(stored.shelf.scope, "skill");
+    assert_eq!(stored.shelf.kind, "collection");
+    assert_eq!(stored.visibility, "organization");
+    assert_eq!(
+        stored.allowed_role_codes,
+        ["org_admin".to_string(), "org_operations".to_string()]
+    );
+    assert_eq!(
+        stored
+            .shelf
+            .items
+            .iter()
+            .map(|item| item.item_key.as_str())
+            .collect::<Vec<_>>(),
+        ["alpha", "beta", "gamma"]
+    );
+    assert_eq!(
+        stored.shelf.items[0].display_name.as_deref(),
+        Some("Alpha on this shelf")
+    );
+
+    // The same shelf_code replaces the whole member set and keeps its identity.
+    let replaced = service
+        .upsert_featured_shelf(
+            tenant_id,
+            7,
+            &featured_command(
+                "collection",
+                vec![
+                    featured_member("beta", 10, None),
+                    featured_member("delta", 20, Some("Delta")),
+                ],
+            ),
+        )
+        .await
+        .expect("replace the curated collection");
+    assert_eq!(stored.shelf.id, replaced.shelf.id);
+    assert_eq!(stored.shelf.uuid, replaced.shelf.uuid);
+
+    let admin = service
+        .list_featured_shelves_admin(tenant_id, "skill")
+        .await
+        .expect("read the admin projection");
+    assert_eq!(1, admin.len(), "a repeated put never duplicates a shelf");
+    assert_eq!(admin[0].visibility, "organization");
+    assert_eq!(
+        admin[0]
+            .shelf
+            .items
+            .iter()
+            .map(|item| item.item_key.as_str())
+            .collect::<Vec<_>>(),
+        ["beta", "delta"]
+    );
+
+    let consumer = service
+        .list_featured_shelves(tenant_id, "skill")
+        .await
+        .expect("read the consumer projection");
+    assert_eq!(1, consumer.len());
+    assert!(service
+        .list_featured_shelves(tenant_id + 1, "skill")
+        .await
+        .expect("another tenant reads its own scope")
+        .is_empty());
+
+    // An item shelf must hold exactly one member.
+    let item_without_member = service
+        .upsert_featured_shelf(tenant_id, 7, &featured_command("item", Vec::new()))
+        .await;
+    assert!(matches!(
+        item_without_member,
+        Err(SkillsServiceError::InvalidArgument(_))
+    ));
+
+    service
+        .delete_featured_shelf(tenant_id, "skill", "editor-picks")
+        .await
+        .expect("delete the curated shelf");
+    assert!(service
+        .list_featured_shelves_admin(tenant_id, "skill")
+        .await
+        .expect("read the shelves after delete")
+        .is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_enforces_skills_repository_contracts() {
     let Some(context) = PostgresTestContext::from_env().await else {
@@ -962,6 +1119,7 @@ async fn postgres_enforces_skills_repository_contracts() {
     verify_concurrent_installation(&context.service, &context.pool).await;
     verify_catalog_view_filters(&context.service).await;
     verify_installation_lifecycle(&context.service).await;
+    verify_featured_curation(&context.service).await;
 
     context.cleanup().await;
 }

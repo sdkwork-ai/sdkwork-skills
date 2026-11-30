@@ -4,6 +4,7 @@ const links = [
   { to: '/skills-hub', label: 'Skills Hub' },
   { to: '/console/skills', label: 'Console' },
   { to: '/admin/skills', label: 'Admin Skills' },
+  { to: '/admin/featured', label: 'Featured' },
   { to: '/admin/categories', label: 'Admin Categories' },
 ];
 

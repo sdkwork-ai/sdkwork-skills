@@ -17,6 +17,8 @@ const artifactStatus = ["draft", "published", "yanked"];
 const subjectKind = ["user", "organization", "project", "agent"];
 const capabilityRisk = ["standard", "sensitive", "privileged"];
 const categoryType = ["skill_market", "skills_collection"];
+const featuredScope = ["plugin", "skill", "mcp", "expert"];
+const featuredKind = ["item", "collection"];
 
 function uint64StringProperty() {
   return {
@@ -429,6 +431,111 @@ const domainSchemas = {
   }),
 };
 
+const featuredShelfItemProperties = {
+  itemKey: {
+    type: "string",
+    minLength: 1,
+    maxLength: 128,
+    description: "The owning catalog's key for one member: a Skill packageKey here.",
+  },
+  sortOrder: { type: "integer", format: "int32" },
+  installWithCollection: { type: "boolean" },
+  displayName: nullable({ type: "string", maxLength: 255 }),
+  displayDescription: nullable({ type: "string" }),
+};
+
+const featuredShelfProperties = {
+  // The shared Rust record carries the Snowflake id as a decimal string, so the
+  // wire type is string without asserting a Rust numeric type.
+  id: {
+    type: "string",
+    format: "int64",
+    pattern: "^[0-9]+$",
+    minLength: 1,
+    "x-sdkwork-int64-string": true,
+  },
+  uuid: { type: "string" },
+  shelfCode: { type: "string", minLength: 1, maxLength: 128 },
+  scope: { type: "string", enum: featuredScope },
+  kind: { type: "string", enum: featuredKind },
+  title: { type: "string", minLength: 1, maxLength: 255 },
+  description: nullable({ type: "string" }),
+  titleLocales: { type: "object", additionalProperties: { type: "string" }, default: {} },
+  descriptionLocales: { type: "object", additionalProperties: { type: "string" }, default: {} },
+  artworkUrl: nullable({ type: "string", maxLength: 1024 }),
+  sortOrder: { type: "integer", format: "int32" },
+  items: {
+    type: "array",
+    items: { $ref: "#/components/schemas/FeaturedShelfItemRecord" },
+  },
+};
+
+const featuredSchemas = {
+  FeaturedShelfItemRecord: strictObject(
+    ["itemKey", "sortOrder", "installWithCollection"],
+    featuredShelfItemProperties,
+  ),
+  FeaturedShelfRecord: strictObject(
+    [
+      "id", "uuid", "shelfCode", "scope", "kind", "title", "titleLocales",
+      "descriptionLocales", "sortOrder", "items",
+    ],
+    featuredShelfProperties,
+  ),
+  // The admin surface also round-trips the two governance columns stored on the
+  // shelf; the consuming surface reads the shared record above.
+  FeaturedShelfAdminRecord: strictObject(
+    [
+      "id", "uuid", "shelfCode", "scope", "kind", "title", "titleLocales",
+      "descriptionLocales", "sortOrder", "items", "visibility", "allowedRoleCodes",
+    ],
+    {
+      ...featuredShelfProperties,
+      visibility: { type: "string", enum: visibility },
+      allowedRoleCodes: roleCodeArray,
+    },
+  ),
+  FeaturedShelfMemberCommand: strictObject(["itemKey"], {
+    itemKey: {
+      type: "string",
+      minLength: 1,
+      maxLength: 128,
+      description: "The owning catalog's key for one member: a Skill packageKey here.",
+    },
+    sortOrder: { type: "integer", format: "int32", default: 0 },
+    installWithCollection: { type: "boolean", default: true },
+    displayName: nullable({ type: "string", maxLength: 255 }),
+    displayDescription: nullable({ type: "string" }),
+  }),
+  UpsertFeaturedShelfCommand: strictObject(["kind", "title", "members"], {
+    scope: {
+      type: "string",
+      enum: ["skill"],
+      description: "Optional when the route carries the scope; the two must agree.",
+    },
+    shelfCode: {
+      type: "string",
+      minLength: 1,
+      maxLength: 128,
+      description: "Optional when the route carries the code; the two must agree.",
+    },
+    kind: { type: "string", enum: featuredKind },
+    title: { type: "string", minLength: 1, maxLength: 255 },
+    description: nullable({ type: "string" }),
+    titleLocales: { type: "object", additionalProperties: { type: "string" }, default: {} },
+    descriptionLocales: { type: "object", additionalProperties: { type: "string" }, default: {} },
+    artworkUrl: nullable({ type: "string", maxLength: 1024 }),
+    sortOrder: { type: "integer", format: "int32", default: 0 },
+    visibility: { type: "string", enum: visibility },
+    allowedRoleCodes: roleCodeArray,
+    members: {
+      type: "array",
+      minItems: 1,
+      items: { $ref: "#/components/schemas/FeaturedShelfMemberCommand" },
+    },
+  }),
+};
+
 function listQueryParameters() {
   return [
     { name: "page", in: "query", required: false, schema: { type: "integer", format: "int32", minimum: 1, default: 1 } },
@@ -536,6 +643,7 @@ const appSchemas = {
 const backendSchemas = {
   ...structuredClone(sdkWorkEnvelopeComponentSchemas),
   ...artifactSourceSchemas,
+  ...featuredSchemas,
   VisibilityPolicyRecord: strictObject(
     ["roleRestrictionEnabled", "version", "updatedAt", "updatedBy"],
     {
@@ -580,6 +688,8 @@ const backendSchemas = {
   ...registerListSchemas("SkillCapabilities", "SkillCapabilityRecord"),
   ...registerResourceSchemas("SkillCapability", "SkillCapabilityRecord"),
   ...registerResourceSchemas("SkillVisibilityPolicy", "VisibilityPolicyRecord"),
+  ...registerListSchemas("FeaturedShelves", "FeaturedShelfAdminRecord"),
+  ...registerResourceSchemas("FeaturedShelf", "FeaturedShelfAdminRecord"),
 };
 
 function listResponse(name) {
@@ -693,6 +803,50 @@ const backendRoutes = [
   route("post", "/backend/v3/api/skill_categories/{categoryId}/move", "skillCategories.move", { $ref: "#/components/schemas/SdkWorkCommandResponse" }, [pathParam("categoryId", uint64StringProperty())], "MoveSkillCategoryCommand", "skills.categories.manage"),
   route("get", "/backend/v3/api/skills/visibility_policy", "visibilityPolicy.retrieve", resourceResponse("SkillVisibilityPolicy"), [], null, "skills.packages.manage"),
   route("put", "/backend/v3/api/skills/visibility_policy", "visibilityPolicy.update", resourceResponse("SkillVisibilityPolicy"), [], "UpdateVisibilityPolicyCommand", "skills.packages.manage"),
+  route(
+    "get",
+    "/backend/v3/api/featured_shelves",
+    "featuredShelves.list",
+    listResponse("FeaturedShelves"),
+    [
+      {
+        name: "scope",
+        in: "query",
+        required: false,
+        description: "Catalog scope of the shelves. This service owns the Skill store, so the value is fixed to skill.",
+        schema: { type: "string", enum: ["skill"], default: "skill" },
+      },
+      ...listQueryParameters(),
+    ],
+    null,
+    "skills.packages.manage",
+  ),
+  route(
+    "put",
+    "/backend/v3/api/featured_shelves/{scope}/{shelfCode}",
+    "featuredShelves.update",
+    resourceResponse("FeaturedShelf"),
+    [
+      pathParam("scope", { type: "string", enum: ["skill"] }),
+      pathParam("shelfCode", { type: "string", minLength: 1, maxLength: 128 }),
+    ],
+    "UpsertFeaturedShelfCommand",
+    "skills.packages.manage",
+    { rateLimitTier: "auth_critical" },
+  ),
+  route(
+    "delete",
+    "/backend/v3/api/featured_shelves/{scope}/{shelfCode}",
+    "featuredShelves.delete",
+    null,
+    [
+      pathParam("scope", { type: "string", enum: ["skill"] }),
+      pathParam("shelfCode", { type: "string", minLength: 1, maxLength: 128 }),
+    ],
+    null,
+    "skills.packages.manage",
+    { successStatus: 204, rateLimitTier: "auth_critical" },
+  ),
 ];
 
 function documentFor({ authority, componentSchemas, routes, serverUrl, title, surface }) {

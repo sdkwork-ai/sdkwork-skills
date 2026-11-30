@@ -55,7 +55,7 @@ A mirrored release is an immutable `skills_artifact` row whose
 `published_at` the upstream update instant. Packages still store no latest
 version: readers select the artifact row they mean. These columns and the
 `skillhub` source kind are introduced by
-`database/migrations/postgres/0004_skills_market_snapshot.up.sql` and are part
+`database/migrations/postgres/0006_skills_market_snapshot.up.sql` and are part
 of the baseline for fresh installations.
 
 ## Role assignment
@@ -131,6 +131,12 @@ This module is in initialization state for greenfield deployments:
    changes only.
 3. No legacy Skills schema is bootstrapped or copied into this module.
 4. Run `pnpm db:drift:check` before release.
+
+The SkillHub marketplace catalog is not seed data: after migrations and seeds,
+load it with the catalog sync tool described in `scripts/skillhub/README.md`.
+`pnpm catalog:init` builds it into a fresh database, `pnpm catalog:update`
+refreshes an existing one in a new crawl pass, and `pnpm catalog:status` reports
+whether the mirror still matches the live market (exit `2` when it drifted).
 
 ## Initialization state
 

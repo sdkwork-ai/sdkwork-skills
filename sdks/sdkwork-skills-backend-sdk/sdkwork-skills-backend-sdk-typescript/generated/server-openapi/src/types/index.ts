@@ -14,6 +14,11 @@ export type { SkillArtifactDriveFileSource } from './skill-artifact-drive-file-s
 export type { SkillArtifactDriveDirectorySource } from './skill-artifact-drive-directory-source';
 export type { SkillArtifactGitSource } from './skill-artifact-git-source';
 export type { SkillArtifactSource } from './skill-artifact-source';
+export type { FeaturedShelfItemRecord } from './featured-shelf-item-record';
+export type { FeaturedShelfRecord } from './featured-shelf-record';
+export type { FeaturedShelfAdminRecord } from './featured-shelf-admin-record';
+export type { FeaturedShelfMemberCommand } from './featured-shelf-member-command';
+export type { UpsertFeaturedShelfCommand } from './upsert-featured-shelf-command';
 export type { VisibilityPolicyRecord } from './visibility-policy-record';
 export type { UpdateVisibilityPolicyCommand } from './update-visibility-policy-command';
 export type { SkillRecord } from './skill-record';
@@ -51,3 +56,7 @@ export type { SkillCapabilityResourceData } from './skill-capability-resource-da
 export type { SkillCapabilityResponse } from './skill-capability-response';
 export type { SkillVisibilityPolicyResourceData } from './skill-visibility-policy-resource-data';
 export type { SkillVisibilityPolicyResponse } from './skill-visibility-policy-response';
+export type { FeaturedShelvesPageData } from './featured-shelves-page-data';
+export type { FeaturedShelvesListResponse } from './featured-shelves-list-response';
+export type { FeaturedShelfResourceData } from './featured-shelf-resource-data';
+export type { FeaturedShelfResponse } from './featured-shelf-response';

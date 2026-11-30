@@ -50,6 +50,8 @@ export function UpdateSkillPackageForm({
         ...(record.description ? { description: record.description } : {}),
         ...(record.categories.length > 0 ? { categories: record.categories } : {}),
         ...(record.tags.length > 0 ? { tags: record.tags } : {}),
+        featured: record.featured,
+        sortWeight: record.sortWeight,
       });
       setSaved(true);
       await onSuccess?.();
@@ -112,6 +114,25 @@ export function UpdateSkillPackageForm({
         }
         placeholder={copy.updatePackage.tagsPlaceholder}
       />
+      {/* 精选技能 curation: the catalog reads `featured` for single-skill
+          placements and `sortWeight` for their order. Collections are shelves in
+          `skills_featured_shelf` and stay a server-side curation for now. */}
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <input
+          type="checkbox"
+          checked={record.featured}
+          onChange={(event) => setRecord({ ...record, featured: event.target.checked })}
+        />
+        {copy.updatePackage.featured}
+      </label>
+      <label style={{ display: 'grid', gap: 4 }}>
+        {copy.updatePackage.sortWeight}
+        <input
+          type="number"
+          value={record.sortWeight}
+          onChange={(event) => setRecord({ ...record, sortWeight: Number(event.target.value) || 0 })}
+        />
+      </label>
       <div className="sdkwork-surface-drawer-form-actions">
         {onCancel ? (
           <button type="button" onClick={onCancel}>

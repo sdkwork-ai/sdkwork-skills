@@ -8,3 +8,5 @@ pub const SKILL_CATEGORIES: &str = "/backend/v3/api/skill_categories";
 pub const SKILL_CATEGORY: &str = "/backend/v3/api/skill_categories/{categoryId}";
 pub const SKILL_CATEGORY_MOVE: &str = "/backend/v3/api/skill_categories/{categoryId}/move";
 pub const VISIBILITY_POLICY: &str = "/backend/v3/api/skills/visibility_policy";
+pub const FEATURED_SHELVES: &str = "/backend/v3/api/featured_shelves";
+pub const FEATURED_SHELF: &str = "/backend/v3/api/featured_shelves/{scope}/{shelfCode}";

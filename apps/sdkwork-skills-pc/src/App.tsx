@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { SkillsClientsProvider } from '@sdkwork/skills-pc-core';
 import { SKILLS_ADMIN_PERMISSIONS } from '@sdkwork/skills-pc-admin-core';
-import { AdminSkillsPage } from '@sdkwork/skills-pc-admin';
+import { AdminSkillsPage, SkillsFeaturedPage } from '@sdkwork/skills-pc-admin';
 import { ConsoleSkillsPage } from '@sdkwork/skills-pc-console';
 import { CreateSkillPage, MySkillsPage } from '@sdkwork/skills-pc-console-skills';
 import {
@@ -86,6 +86,17 @@ export function App() {
                   runtime={runtime}
                 >
                   <SkillCapabilitiesPage />
+                </AdminPermissionGate>
+              }
+            />
+            <Route
+              path="/admin/featured"
+              element={
+                <AdminPermissionGate
+                  permission={SKILLS_ADMIN_PERMISSIONS.packageManage}
+                  runtime={runtime}
+                >
+                  <SkillsFeaturedPage />
                 </AdminPermissionGate>
               }
             />

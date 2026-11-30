@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
 use sdkwork_database_id::SnowflakeIdGenerator;
-use sdkwork_intelligence_skills_service::{SkillsResult, SkillsServiceError};
+use sdkwork_intelligence_skills_service::{
+    FeaturedShelfAdminRecord, SkillsResult, SkillsServiceError, UpsertFeaturedShelfCommand,
+};
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord,
     SkillCategoryRecord, SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord,
@@ -13,7 +15,7 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::json_util::{
     json_value_from_text, json_value_to_text, string_list_from_json, string_list_to_json,
-    string_map_from_json, string_map_to_json, timestamp_to_rfc3339,
+    string_map_from_json, timestamp_to_rfc3339,
 };
 use crate::support::{
     artifact_status, capability_risk, int64_to_uint64, invocation, lifecycle, map_sqlx, new_uuid,
@@ -400,18 +402,37 @@ pub async fn list_featured_shelves(
     tenant_id: u64,
     scope: &str,
 ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
+    Ok(list_featured_shelves_admin(pool, tenant_id, scope)
+        .await?
+        .into_iter()
+        .map(|record| record.shelf)
+        .collect())
+}
+
+/// Curated shelves of one scope including the governance columns Admin edits.
+///
+/// The consuming surface reads [`list_featured_shelves`]; the admin surface needs
+/// the shelf's visibility and granted roles as well, so the same two queries
+/// project those two stored columns next to the shared record.
+pub async fn list_featured_shelves_admin(
+    pool: &PgPool,
+    tenant_id: u64,
+    scope: &str,
+) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
+    let tenant_id = uint64_to_int64(tenant_id, "tenant_id")?;
     let shelf_rows = sqlx::query(
         r#"
         SELECT id, uuid, shelf_code, scope, kind, title, description,
                title_locales_json::text AS title_locales_json,
                description_locales_json::text AS description_locales_json,
-               artwork_url, sort_order
+               artwork_url, sort_order, visibility,
+               allowed_role_codes_json::text AS allowed_role_codes_json
         FROM skills_featured_shelf
         WHERE tenant_id = $1 AND scope = $2 AND lifecycle_status = 1
         ORDER BY sort_order ASC, shelf_code ASC
         "#,
     )
-    .bind(tenant_id as i64)
+    .bind(tenant_id)
     .bind(scope)
     .fetch_all(pool)
     .await
@@ -432,7 +453,7 @@ pub async fn list_featured_shelves(
         ORDER BY item.sort_order ASC, item.item_key ASC
         "#,
     )
-    .bind(tenant_id as i64)
+    .bind(tenant_id)
     .bind(scope)
     .fetch_all(pool)
     .await
@@ -441,17 +462,18 @@ pub async fn list_featured_shelves(
     let mut items_by_shelf: BTreeMap<i64, Vec<FeaturedShelfItemRecord>> = BTreeMap::new();
     for row in item_rows.iter() {
         let featured_id: i64 = row.try_get("featured_id").map_err(map_sqlx)?;
-        items_by_shelf.entry(featured_id).or_default().push(FeaturedShelfItemRecord {
-            item_key: row.try_get("item_key").map_err(map_sqlx)?,
-            sort_order: row.try_get("sort_order").map_err(map_sqlx)?,
-            install_with_collection: row
-                .try_get("install_with_collection")
-                .map_err(map_sqlx)?,
-            display_name: row.try_get("display_name").map_err(map_sqlx)?,
-            display_description: row
-                .try_get("display_description")
-                .map_err(map_sqlx)?,
-        });
+        items_by_shelf
+            .entry(featured_id)
+            .or_default()
+            .push(FeaturedShelfItemRecord {
+                item_key: row.try_get("item_key").map_err(map_sqlx)?,
+                sort_order: row.try_get("sort_order").map_err(map_sqlx)?,
+                install_with_collection: row
+                    .try_get("install_with_collection")
+                    .map_err(map_sqlx)?,
+                display_name: row.try_get("display_name").map_err(map_sqlx)?,
+                display_description: row.try_get("display_description").map_err(map_sqlx)?,
+            });
     }
 
     let mut shelves = Vec::with_capacity(shelf_rows.len());
@@ -460,8 +482,192 @@ pub async fn list_featured_shelves(
         let title_locales: String = row.try_get("title_locales_json").map_err(map_sqlx)?;
         let description_locales: String =
             row.try_get("description_locales_json").map_err(map_sqlx)?;
-        shelves.push(FeaturedShelfRecord {
-            id: id.to_string(),
+        let allowed_role_codes: String =
+            row.try_get("allowed_role_codes_json").map_err(map_sqlx)?;
+        shelves.push(FeaturedShelfAdminRecord {
+            shelf: FeaturedShelfRecord {
+                id: id.to_string(),
+                uuid: row.try_get("uuid").map_err(map_sqlx)?,
+                shelf_code: row.try_get("shelf_code").map_err(map_sqlx)?,
+                scope: row.try_get("scope").map_err(map_sqlx)?,
+                kind: row.try_get("kind").map_err(map_sqlx)?,
+                title: row.try_get("title").map_err(map_sqlx)?,
+                description: row.try_get("description").map_err(map_sqlx)?,
+                title_locales: json_from_text(&title_locales, "featured title locales")?,
+                description_locales: json_from_text(
+                    &description_locales,
+                    "featured description locales",
+                )?,
+                artwork_url: row.try_get("artwork_url").map_err(map_sqlx)?,
+                sort_order: row.try_get("sort_order").map_err(map_sqlx)?,
+                items: items_by_shelf.remove(&id).unwrap_or_default(),
+            },
+            visibility: row.try_get("visibility").map_err(map_sqlx)?,
+            allowed_role_codes: string_list_from_json(
+                &allowed_role_codes,
+                "featured allowed role codes",
+            )?,
+        });
+    }
+    Ok(shelves)
+}
+
+/// Place or replace one shelf and its whole member set.
+///
+/// The shelf row is upserted on its natural key, then the member set is replaced:
+/// members still listed are updated, members no longer listed are removed, and a
+/// removal is the same request as an edit. Everything runs in one transaction so
+/// a reader never sees a shelf with half of its members.
+pub async fn upsert_featured_shelf(
+    pool: &PgPool,
+    id_generator: &SnowflakeIdGenerator,
+    tenant_id: u64,
+    operator_id: u64,
+    command: &UpsertFeaturedShelfCommand,
+) -> SkillsResult<FeaturedShelfAdminRecord> {
+    let tenant_id = uint64_to_int64(tenant_id, "tenant_id")?;
+    let operator_id = uint64_to_int64(operator_id, "operator_id")?;
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    let visibility = command.visibility.as_deref().unwrap_or("public");
+    let roles = string_list_to_json(
+        &normalize_allowed_role_codes(&command.allowed_role_codes),
+        "featured shelf roles",
+    )?;
+    let title_locales = json_value_to_text(&command.title_locales, "featured title locales")?;
+    let description_locales =
+        json_value_to_text(&command.description_locales, "featured description locales")?;
+
+    let row = sqlx::query(
+        r#"
+        INSERT INTO skills_featured_shelf (
+            id, uuid, tenant_id, organization_id, shelf_code, scope, kind, title, description,
+            title_locales_json, description_locales_json, artwork_url, sort_order, visibility,
+            allowed_role_codes_json, version, created_by, updated_by
+        )
+        VALUES ($1, $2, $3, 0, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12, $13,
+                $14::jsonb, 1, $15, $15)
+        ON CONFLICT (tenant_id, scope, shelf_code) DO UPDATE SET
+            kind = EXCLUDED.kind,
+            title = EXCLUDED.title,
+            description = EXCLUDED.description,
+            title_locales_json = EXCLUDED.title_locales_json,
+            description_locales_json = EXCLUDED.description_locales_json,
+            artwork_url = EXCLUDED.artwork_url,
+            sort_order = EXCLUDED.sort_order,
+            visibility = EXCLUDED.visibility,
+            allowed_role_codes_json = EXCLUDED.allowed_role_codes_json,
+            lifecycle_status = 1,
+            deleted_at = NULL,
+            version = skills_featured_shelf.version + 1,
+            updated_at = CURRENT_TIMESTAMP,
+            updated_by = EXCLUDED.updated_by
+        RETURNING id, uuid, shelf_code, scope, kind, title, description,
+                  title_locales_json::text AS title_locales_json,
+                  description_locales_json::text AS description_locales_json,
+                  artwork_url, sort_order, visibility,
+                  allowed_role_codes_json::text AS allowed_role_codes_json
+        "#,
+    )
+    .bind(next_id(id_generator)?)
+    .bind(new_uuid())
+    .bind(tenant_id)
+    .bind(command.shelf_code.trim())
+    .bind(command.scope.as_str())
+    .bind(command.kind.as_str())
+    .bind(command.title.trim())
+    .bind(command.description.as_deref())
+    .bind(title_locales)
+    .bind(description_locales)
+    .bind(command.artwork_url.as_deref())
+    .bind(command.sort_order)
+    .bind(visibility)
+    .bind(roles)
+    .bind(operator_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+
+    let shelf_id: i64 = row.try_get("id").map_err(map_sqlx)?;
+
+    // Replace the member set: delete what the command no longer lists, then
+    // upsert the rest in its own order.
+    let keys: Vec<String> = command
+        .members
+        .iter()
+        .map(|member| member.item_key.trim().to_string())
+        .collect();
+    sqlx::query(
+        r#"
+        DELETE FROM skills_featured_shelf_item
+        WHERE featured_id = $1 AND item_key <> ALL($2::text[])
+        "#,
+    )
+    .bind(shelf_id)
+    .bind(keys.as_slice())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+
+    for member in &command.members {
+        sqlx::query(
+            r#"
+            INSERT INTO skills_featured_shelf_item (
+                id, uuid, tenant_id, featured_id, item_key, display_name,
+                display_description, sort_order, install_with_collection, version,
+                created_by, updated_by
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $10)
+            ON CONFLICT (featured_id, item_key) DO UPDATE SET
+                display_name = EXCLUDED.display_name,
+                display_description = EXCLUDED.display_description,
+                sort_order = EXCLUDED.sort_order,
+                install_with_collection = EXCLUDED.install_with_collection,
+                lifecycle_status = 1,
+                deleted_at = NULL,
+                version = skills_featured_shelf_item.version + 1,
+                updated_at = CURRENT_TIMESTAMP,
+                updated_by = EXCLUDED.updated_by
+            "#,
+        )
+        .bind(next_id(id_generator)?)
+        .bind(new_uuid())
+        .bind(tenant_id)
+        .bind(shelf_id)
+        .bind(member.item_key.trim())
+        .bind(member.display_name.as_deref())
+        .bind(member.display_description.as_deref())
+        .bind(member.sort_order)
+        .bind(member.install_with_collection)
+        .bind(operator_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+    }
+
+    tx.commit().await.map_err(map_sqlx)?;
+
+    let title_locales: String = row.try_get("title_locales_json").map_err(map_sqlx)?;
+    let description_locales: String = row.try_get("description_locales_json").map_err(map_sqlx)?;
+    let allowed_role_codes: String = row.try_get("allowed_role_codes_json").map_err(map_sqlx)?;
+    let mut items: Vec<FeaturedShelfItemRecord> = command
+        .members
+        .iter()
+        .map(|member| FeaturedShelfItemRecord {
+            item_key: member.item_key.trim().to_string(),
+            sort_order: member.sort_order,
+            install_with_collection: member.install_with_collection,
+            display_name: member.display_name.clone(),
+            display_description: member.display_description.clone(),
+        })
+        .collect();
+    items.sort_by(|left, right| {
+        left.sort_order
+            .cmp(&right.sort_order)
+            .then_with(|| left.item_key.cmp(&right.item_key))
+    });
+    Ok(FeaturedShelfAdminRecord {
+        shelf: FeaturedShelfRecord {
+            id: shelf_id.to_string(),
             uuid: row.try_get("uuid").map_err(map_sqlx)?,
             shelf_code: row.try_get("shelf_code").map_err(map_sqlx)?,
             scope: row.try_get("scope").map_err(map_sqlx)?,
@@ -475,10 +681,51 @@ pub async fn list_featured_shelves(
             )?,
             artwork_url: row.try_get("artwork_url").map_err(map_sqlx)?,
             sort_order: row.try_get("sort_order").map_err(map_sqlx)?,
-            items: items_by_shelf.remove(&id).unwrap_or_default(),
-        });
-    }
-    Ok(shelves)
+            items,
+        },
+        visibility: row.try_get("visibility").map_err(map_sqlx)?,
+        allowed_role_codes: string_list_from_json(
+            &allowed_role_codes,
+            "featured allowed role codes",
+        )?,
+    })
+}
+
+/// Remove one shelf and its members in one transaction.
+pub async fn delete_featured_shelf(
+    pool: &PgPool,
+    tenant_id: u64,
+    scope: &str,
+    shelf_code: &str,
+) -> SkillsResult<()> {
+    let tenant_id = uint64_to_int64(tenant_id, "tenant_id")?;
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    sqlx::query(
+        r#"
+        DELETE FROM skills_featured_shelf_item
+        WHERE featured_id IN (
+            SELECT id FROM skills_featured_shelf
+            WHERE tenant_id = $1 AND scope = $2 AND shelf_code = $3
+        )
+        "#,
+    )
+    .bind(tenant_id)
+    .bind(scope)
+    .bind(shelf_code)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    sqlx::query(
+        "DELETE FROM skills_featured_shelf WHERE tenant_id = $1 AND scope = $2 AND shelf_code = $3",
+    )
+    .bind(tenant_id)
+    .bind(scope)
+    .bind(shelf_code)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    tx.commit().await.map_err(map_sqlx)?;
+    Ok(())
 }
 
 /// Parse a JSON column into a value, naming the field in the error.
@@ -1988,7 +2235,7 @@ pub async fn update_installation(
     .bind(uint64_to_int64(record.package_id, "package_id")?)
     .bind(uint64_to_int64(record.artifact_id, "artifact_id")?)
     .bind(record.install_status.as_str())
-    .bind(record.enabled)
+    .bind(i16::from(record.enabled))
     .bind(config_json)
     .bind(uint64_to_int64(record.version, "version")?)
     .fetch_optional(&mut *tx)

@@ -578,25 +578,25 @@ async fn flush_batch(
     let package_rows: Vec<String> = (0..pending.len())
         .map(|_| {
             let mut row = String::from("(");
-            for column in 1..=29 {
+            for column in 1..=28 {
                 if column > 1 {
                     row.push_str(", ");
                 }
-                if matches!(column, 5 | 12 | 23 | 24 | 27 | 28) {
-                    // owner_user_id, allowed_role_codes, status, visibility,
-                    // entity version, created_at: fixed literals.
+                if matches!(column, 5 | 22 | 23 | 26 | 27) {
+                    // owner_user_id, status, visibility, entity version, created_at:
+                    // fixed literals. Role restriction is a separate grant table
+                    // (migration 0005), so a mirrored package is public.
                     row.push_str(match column {
                         5 => "0",
-                        12 => "'[]'",
-                        23 => "1",
-                        24 => "3",
-                        27 => "1",
+                        22 => "1",
+                        23 => "3",
+                        26 => "1",
                         _ => "now()",
                     });
                 } else {
                     next_parameter += 1;
                     // Timestamp columns receive ISO strings from the staged rows.
-                    let cast = if matches!(column, 21 | 22 | 29) { "::timestamptz" } else { "" };
+                    let cast = if matches!(column, 20 | 21 | 28) { "::timestamptz" } else { "" };
                     row.push_str(&format!("${next_parameter}{cast}"));
                 }
             }
@@ -626,7 +626,7 @@ async fn flush_batch(
     let package_sql = format!(
         "INSERT INTO skills_package \
          (id, uuid, tenant_id, organization_id, owner_user_id, package_key, code, display_name, summary, description, \
-          tags_json, allowed_role_codes, icon_url, homepage_url, publisher_handle, publisher_name, publisher_verified, \
+          tags_json, icon_url, homepage_url, publisher_handle, publisher_name, publisher_verified, \
           upstream_verified, serviceized, labels_json, upstream_created_at, upstream_updated_at, status, visibility, \
           featured, sort_weight, version, created_at, updated_at) \
          VALUES {} \
@@ -738,6 +738,17 @@ async fn flush_batch(
     definition_query.execute(&mut **transaction).await?;
 
     if !artifact_candidates.is_empty() {
+        // Replace each package's mirrored release: publishing a new version
+        // must not leave the previous version's artifact behind, or the
+        // artifact dataset grows without bound and stops matching the crawl.
+        let artifact_packages: Vec<i64> = artifact_candidates.iter().map(|row| row.package_id).collect();
+        sqlx::query(
+            "DELETE FROM skills_artifact WHERE package_id = ANY($1) \
+               AND source_json::jsonb ->> 'kind' = 'skillhub'",
+        )
+        .bind(&artifact_packages)
+        .execute(&mut **transaction)
+        .await?;
         let mut artifact_query = sqlx::query(sqlx::AssertSqlSafe(artifact_sql));
         for row in artifact_candidates.iter() {
             let key = row.package_key.strip_prefix("skillhub.").unwrap_or(&row.package_key);
@@ -813,6 +824,16 @@ async fn flush_batch(
             binding_rows += 1;
         }
     }
+    // Replace the batch's bindings: a record can move to another category
+    // between crawls, and an upsert alone would keep the old edge and inflate
+    // that category's count. Deleting first makes the bindings exactly the
+    // current crawl's edges.
+    let skill_ids: Vec<i64> = pending.iter().map(|row| row.skill_id).collect();
+    sqlx::query("DELETE FROM skills_category_binding WHERE skill_id = ANY($1)")
+        .bind(&skill_ids)
+        .execute(&mut **transaction)
+        .await?;
+
     if binding_rows > 0 {
         let mut sql = String::from(
             "INSERT INTO skills_category_binding (id, tenant_id, skill_id, category_id, created_at) VALUES ",
@@ -855,6 +876,26 @@ async fn prune_mirror(transaction: &mut Transaction<'_, Postgres>) -> Result<(u6
     .execute(&mut **transaction)
     .await?
     .rows_affected();
+    // A pruned definition's category edges go with it, so the category counts
+    // describe what is still published rather than what was once mirrored.
+    sqlx::query(
+        "DELETE FROM skills_category_binding WHERE skill_id IN ( \
+           SELECT d.id FROM skills_definition d \
+           JOIN skills_package p ON p.id = d.package_id \
+           WHERE p.package_key LIKE $1 AND d.deleted_at IS NOT NULL)",
+    )
+    .bind(format!("{MIRROR_PACKAGE_PREFIX}%"))
+    .execute(&mut **transaction)
+    .await?;
+    // The same holds for its mirrored release rows.
+    sqlx::query(
+        "DELETE FROM skills_artifact a USING skills_package p \
+         WHERE a.package_id = p.id AND p.package_key LIKE $1 AND p.deleted_at IS NOT NULL \
+           AND a.source_json::jsonb ->> 'kind' = 'skillhub'",
+    )
+    .bind(format!("{MIRROR_PACKAGE_PREFIX}%"))
+    .execute(&mut **transaction)
+    .await?;
     Ok((definitions, packages))
 }
 
@@ -1175,8 +1216,19 @@ async fn counts(options: &Options) -> Result<()> {
             .fetch_one(&pool)
             .await?;
     let mirror = read_mirror_counts(&pool, &HashMap::new()).await?;
+    let artifacts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM skills_artifact a \
+         JOIN skills_package p ON p.id = a.package_id \
+         WHERE p.package_key LIKE $1 AND p.deleted_at IS NULL \
+           AND a.source_json::jsonb ->> 'kind' = 'skillhub'",
+    )
+    .bind(format!("{MIRROR_PACKAGE_PREFIX}%"))
+    .fetch_one(&pool)
+    .await?;
+    // One machine-readable line, so a sync tool can diff the database against
+    // the staged crawl without re-implementing the mirror's row queries.
     println!(
-        "categories={categories} packages={} skills={} category_links={}",
+        "{{\"categories\":{categories},\"packages\":{},\"skills\":{},\"bindings\":{},\"artifacts\":{artifacts}}}",
         mirror.packages, mirror.skills, mirror.bindings
     );
     Ok(())

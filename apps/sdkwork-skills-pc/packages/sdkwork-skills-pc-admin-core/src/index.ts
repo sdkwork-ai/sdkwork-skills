@@ -7,7 +7,14 @@ export {
   type SkillsAdminPermission,
 } from './permissions';
 
-export type { SkillCapabilityRecord } from '@sdkwork/skills-backend-sdk';
+export type {
+  FeaturedShelfAdminRecord,
+  FeaturedShelfItemRecord,
+  FeaturedShelfMemberCommand,
+  FeaturedShelvesPageData,
+  SkillCapabilityRecord,
+  UpsertFeaturedShelfCommand,
+} from '@sdkwork/skills-backend-sdk';
 
 export {
   SKILLS_ASSIGNABLE_ROLES,
@@ -28,9 +35,11 @@ export {
   createSkillCapability,
   createSkillCategory,
   createSkillPackage,
+  deleteFeaturedShelf,
   deleteSkillCategory,
   deleteSkillPackage,
   getVisibilityPolicy,
+  listFeaturedShelves,
   listManagedSkillCategories,
   listManagedSkillPackages,
   listPackageArtifacts,
@@ -40,5 +49,6 @@ export {
   updateSkillCategory,
   updateSkillPackage,
   updateVisibilityPolicy,
+  upsertFeaturedShelf,
   type ManagedSkillPackagesListParams,
 } from './services';

@@ -1,5 +1,8 @@
-use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService, SkillsServiceError};
-use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
+use sdkwork_intelligence_skills_service::{
+    FeaturedShelfAdminRecord, SkillsRepository, SkillsService, SkillsServiceError,
+    UpsertFeaturedShelfCommand,
+};
+use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord,
     SkillInstallationRecord, SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
@@ -314,6 +317,68 @@ pub async fn list_featured_shelves<R: SkillsRepository>(
             has_more: Some(false),
         },
     })
+}
+
+/// Curated shelves plus the governance columns the Admin surface edits.
+///
+/// The curated list is small, so the catalog filters and pages it in memory after
+/// one store read. The page info still reports the honest total, which is what
+/// the Admin table renders.
+pub async fn list_featured_shelves_admin<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    scope: &str,
+    query: &SdkWorkListQuery,
+) -> ApiResult<SdkWorkPageData<FeaturedShelfAdminRecord>> {
+    query.validate()?;
+    let params = query.offset_params()?;
+    let mut shelves = service
+        .list_featured_shelves_admin(tenant_id, scope)
+        .await?;
+    if let Some(keyword) = query.search_keyword() {
+        let keyword = keyword.to_lowercase();
+        shelves.retain(|record| {
+            record.shelf.title.to_lowercase().contains(&keyword)
+                || record.shelf.shelf_code.to_lowercase().contains(&keyword)
+                || record
+                    .shelf
+                    .description
+                    .as_deref()
+                    .is_some_and(|description| description.to_lowercase().contains(&keyword))
+        });
+    }
+    let total = i64::try_from(shelves.len()).unwrap_or(i64::MAX);
+    let offset = usize::try_from(params.offset).unwrap_or(usize::MAX);
+    let page_size = usize::try_from(params.page_size).unwrap_or(usize::MAX);
+    let items = shelves.into_iter().skip(offset).take(page_size).collect();
+    Ok(offset_list_page_data(items, total, params))
+}
+
+/// Place or replace one shelf and its whole member set.
+pub async fn upsert_featured_shelf<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    operator_id: u64,
+    command: UpsertFeaturedShelfCommand,
+) -> ApiResult<SdkWorkResourceData<FeaturedShelfAdminRecord>> {
+    Ok(item_data(
+        service
+            .upsert_featured_shelf(tenant_id, operator_id, &command)
+            .await?,
+    ))
+}
+
+/// Remove one shelf and its members. A missing shelf is not an error.
+pub async fn delete_featured_shelf<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    scope: &str,
+    shelf_code: &str,
+) -> ApiResult<()> {
+    service
+        .delete_featured_shelf(tenant_id, scope, shelf_code)
+        .await?;
+    Ok(())
 }
 
 pub async fn list_categories<R: SkillsRepository>(

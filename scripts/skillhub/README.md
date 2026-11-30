@@ -33,7 +33,7 @@ SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:init
 That is the regression path for "a fresh database holds the aligned market
 data": `init` applies `database/ddl/baseline/postgres/0001_skills_baseline.sql`,
 then every `database/migrations/postgres/*.up.sql` (the market-snapshot upgrade
-is `0004_skills_market_snapshot`), then the `standard` seed profile
+is `0006_skills_market_snapshot`), then the `standard` seed profile
 (`database/seeds/seed.manifest.json`), then loads the staged catalog, then runs
 `check`. A database that the service initializes itself (migrations + seeds on
 boot) only needs the mirror layer:
@@ -65,13 +65,15 @@ own:
 SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:deploy
 ```
 
-`catalog:deploy` fetches only the pages it is missing, upgrades the schema
-(`0004_skills_market_snapshot`), upserts packages/categories/bindings, writes
-one `skills_artifact` row per installable release, refreshes the market
-snapshot columns, then fails the deploy when any dataset or integrity rule does
-not match. Because the audit is part of the job, a deploy cannot silently ship
-an empty catalog: `check` compares the database against `counts.json` and exits
-non-zero on any shortfall.
+`catalog:deploy` (an `update` that reuses the staged pages) applies pending
+migrations, upserts packages/categories/bindings, writes one `skills_artifact`
+row per installable release, refreshes the market snapshot columns, then fails
+the deploy when any dataset or integrity rule does not match. Because the audit
+is part of the job, a deploy cannot silently ship an empty catalog: `check`
+compares the database against `counts.json` and exits non-zero on any shortfall.
+Gate the deploy on `pnpm catalog:status` to fail when the staged pages are older
+than the live list beyond the drift window; run `pnpm catalog:update` (full) to
+refresh them before deploying.
 
 The mirror owns `skillhub.` package keys and the deterministic id range
 `4e15…`; every run is an upsert keyed by `(tenant_id, organization_id,
@@ -106,11 +108,17 @@ and verifies every installed file against the upstream manifest.
 ## Run
 
 ```sh
+# Is the mirror aligned? One upstream request, exit 2 when it drifted.
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:status
+
+# Pull the current upstream catalog into a new crawl pass, migrate, load, audit.
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:update
+
+# Fast top-of-list refresh (partial; skips the coverage gate, run a full update later)
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:update -- --pages 50
+
 # Initialization (schema baseline + seeds + mirror) and its audit
 SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:init
-
-# Sync only the mirror layer (fetch missing pages, load, audit)
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:sync
 
 # Re-run the audit against the staged counts
 SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:check
@@ -123,10 +131,50 @@ SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:verify
 
 `SDKWORK_DATABASE_SCHEMA` (default `public`) selects the schema; `SDKWORK_SKILLS_TENANT_ID`
 (default `100001`) sets the tenant every mirrored row belongs to. The loader's
-`init` command applies the baseline, the `standard` seed profile, the mirror and
-the audit in that order; `load --init` applies only the baseline before loading;
-`seed` applies only the profile; `drop --confirm` removes a disposable schema
-used for initialization regression tests.
+`init` command applies the baseline, every migration, the `standard` seed
+profile, the mirror and the audit in that order; `load --migrate` upgrades an
+existing schema; `seed` applies only the profile; `drop --confirm` removes a
+disposable schema used for initialization regression tests.
+
+### Keeping the mirror current
+
+`scripts/skillhub/sync.mjs` is the tool to call whenever the upstream market
+changes. It has three commands and never depends on a previous run's state:
+
+```
+node scripts/skillhub/sync.mjs status      # staged vs database vs live upstream
+node scripts/skillhub/sync.mjs update      # new pass → migrate → load → audit
+node scripts/skillhub/sync.mjs init        # build a database from scratch
+node scripts/skillhub/sync.mjs bootstrap   # make any database complete (idempotent)
+```
+
+- **`status`** reads `counts.json`, the database (`counts` command) and one
+  upstream request (`pageSize=1`), then prints the three counts and a verdict.
+  It exits `0` when aligned, `2` when the mirror drifted, and `1` on an error, so
+  a deploy script or a scheduler can gate on it: `pnpm catalog:status`.
+- **`update`** crawls into a **new pass** (`p3`, `p4`, … — passes are never
+  overwritten), applies pending migrations, upserts the mirror, and runs the
+  dataset audit. A full update also prunes packages the upstream no longer
+  lists (their category edges and release artifacts go with them); a partial
+  refresh never prunes. It records the run in
+  `var/skillhub-catalog/state.json`
+  (`updatedAt`, pass, mode, counts) and keeps the newest two passes by default
+  (`--keep-passes`), so repeated updates stay bounded on disk.
+- **`bootstrap`** is the completeness gate to call after `db:init` or any
+  deploy: it initializes an empty database, loads the staged catalog into a
+  migrated one, and is a no-op (exit `0`) when the mirror already matches. It
+  never crawls unless there is no staged catalog at all.
+- **Partial refresh** (`--pages N`) re-reads only the first N pages of the
+  list — cheap enough to run often — and skips the coverage gate because a
+  partial stage is expected to trail the upstream total. Run a full `update`
+  afterwards to close the gap.
+- Every write is an idempotent upsert keyed by the upstream identity, so
+  calling `update` at any time (after a market release, from a cron, or by hand)
+  is safe; a failed run leaves the previous rows untouched and can be re-run.
+
+The transform reads passes **newest first**, so a refreshed pass overrides an
+older record instead of leaving a stale copy, and `counts.json` records the
+totals the audit needs. `--json` prints the status verdict as JSON.
 
 ### Fetching the whole catalog
 
@@ -136,12 +184,13 @@ SkillHub reports ~244k published skills and rate-limits bursts with `429` plus
 
 - A re-run skips pages it already has, so an interrupted crawl continues where
   it stopped; `--refresh` clears the pass directory first.
-- A second pass (`--pass p2 --refresh`) merges with the first when the transform
-  reads `raw-pages/**`. Passes exist because the list is sorted by a live score:
-  a long crawl sees records drift between pages, so one pass can miss a record
-  at a page edge. The transform dedupes by `namespace/slug`, so repeated records
-  collapse and only genuinely missing ones are added.
-- A page is written atomically (`.tmp` + rename), so a crash never leaves a
+- A later pass (`--pass p3`) merges with earlier ones when the transform reads
+  `raw-pages/**`, newest first. Passes exist because the list is sorted by a
+  live score: a long crawl sees records drift between pages, so one pass can
+  miss a record at a page edge. The transform dedupes by `namespace/slug`, so
+  repeated records collapse and a record seen in a newer pass wins over an older
+  copy.
+- A page is written atomically (tmp file + rename), so a crash never leaves a
   partial page the resume would trust.
 
 The staged counts and the upstream totals are printed at every stage.

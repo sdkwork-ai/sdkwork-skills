@@ -5,15 +5,19 @@ use axum::{
     response::Response,
     Json,
 };
-use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService};
+use sdkwork_intelligence_skills_service::{
+    SkillsRepository, SkillsService, UpsertFeaturedShelfCommand,
+};
 use sdkwork_routes_skills_common::{
     create_artifact, create_capability, create_category, create_skill_package, delete_category,
-    delete_skill_package, finish_api_json, finish_created_api_json, finish_no_content,
-    get_capability, get_category, get_skill_package, list_artifacts, list_capabilities,
-    list_categories, list_hub_skills_admin, list_skill_packages, move_category,
-    parse_resource_id, update_capability, update_category, update_skill_package, ApiProblem,
-    CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
-    CreateSkillPackageCommand, MoveSkillCategoryCommand, SdkWorkListQuery, SkillCategoryListQuery,
+    delete_featured_shelf as delete_featured_shelf_op, delete_skill_package, finish_api_json,
+    finish_created_api_json, finish_no_content, get_capability, get_category, get_skill_package,
+    list_artifacts, list_capabilities, list_categories, list_featured_shelves_admin,
+    list_hub_skills_admin, list_skill_packages, move_category, parse_resource_id,
+    update_capability, update_category, update_skill_package,
+    upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem, CreateSkillArtifactCommand,
+    CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand,
+    FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery, SkillCategoryListQuery,
     UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand,
     UpdateVisibilityPolicyCommand,
 };
@@ -586,6 +590,117 @@ where
                 record.status = value;
             }
             update_capability(state.service.as_ref(), record).await
+        }
+        .await,
+    )
+}
+
+/// The only catalog scope this backend exposes: skill curation.
+const FEATURED_SKILL_SCOPE: &str = "skill";
+
+/// Resolve the requested featured scope to this catalog's scope.
+///
+/// The unified route carries `{scope}` so every catalog publishes the same
+/// path, but this service owns the Skill store only; another catalog's scope is
+/// a caller mistake rather than an empty shelf.
+fn featured_skill_scope(scope: Option<&str>) -> Result<&'static str, ApiProblem> {
+    match scope.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(FEATURED_SKILL_SCOPE),
+        Some(value) if value == FEATURED_SKILL_SCOPE => Ok(FEATURED_SKILL_SCOPE),
+        Some(value) => Err(ApiProblem::bad_request(format!(
+            "unsupported featured scope for the Skill catalog: {value}; expected {FEATURED_SKILL_SCOPE}"
+        ))),
+    }
+}
+
+pub(crate) async fn list_featured_shelves<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Query(query): Query<FeaturedShelfListQuery>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let scope = featured_skill_scope(query.scope.as_deref())?;
+            list_featured_shelves_admin(
+                state.service.as_ref(),
+                context.tenant_id,
+                scope,
+                &query.pagination,
+            )
+            .await
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn upsert_featured_shelf<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path((scope, shelf_code)): Path<(String, String)>,
+    Json(mut body): Json<UpsertFeaturedShelfCommand>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let scope = featured_skill_scope(Some(scope.as_str()))?;
+            // The path names the shelf, so the body cannot redirect the write to
+            // another one: when the body repeats either field, they must agree.
+            if !body.scope.trim().is_empty() && body.scope.trim() != scope {
+                return Err(ApiProblem::bad_request(
+                    "scope in the body must match the path".to_string(),
+                ));
+            }
+            if body.shelf_code.trim().is_empty() {
+                body.shelf_code = shelf_code.clone();
+            } else if body.shelf_code.trim() != shelf_code {
+                return Err(ApiProblem::bad_request(
+                    "shelfCode in the body must match the path".to_string(),
+                ));
+            }
+            body.scope = scope.to_string();
+            body.shelf_code = shelf_code;
+            upsert_featured_shelf_op(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.operator_id,
+                body,
+            )
+            .await
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn delete_featured_shelf<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path((scope, shelf_code)): Path<(String, String)>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_no_content(
+        &ctx,
+        async {
+            let scope = featured_skill_scope(Some(scope.as_str()))?;
+            delete_featured_shelf_op(
+                state.service.as_ref(),
+                context.tenant_id,
+                scope,
+                shelf_code.as_str(),
+            )
+            .await?;
+            Ok(())
         }
         .await,
     )

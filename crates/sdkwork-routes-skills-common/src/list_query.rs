@@ -44,6 +44,14 @@ pub struct SkillCategoryListQuery {
     pub category_type: Option<SkillCategoryType>,
 }
 
+/// Curated-shelf list query: the shared list window plus the catalog `scope`.
+#[derive(Debug, Default, Deserialize)]
+pub struct FeaturedShelfListQuery {
+    #[serde(flatten)]
+    pub pagination: SdkWorkListQuery,
+    pub scope: Option<String>,
+}
+
 impl SdkWorkListQuery {
     pub fn validate(&self) -> Result<(), ApiProblem> {
         let cursor = self

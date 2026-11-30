@@ -63,11 +63,14 @@
     "catalog:fetch": "node scripts/skillhub/fetch-catalog.mjs",
     "catalog:load": "cargo run -p sdkwork-skills-catalog-sync -- load --dir var/skillhub-catalog",
     "catalog:verify": "cargo run -p sdkwork-skills-catalog-sync -- verify --dir var/skillhub-catalog",
-    "catalog:sync": "node scripts/skillhub/sync.mjs",
-    "catalog:init": "node scripts/skillhub/sync.mjs --init",
+    "catalog:sync": "node scripts/skillhub/sync.mjs update",
+    "catalog:init": "node scripts/skillhub/sync.mjs init",
     "catalog:check": "cargo run -q -p sdkwork-skills-catalog-sync -- check --dir var/skillhub-catalog",
-    "catalog:deploy": "node scripts/skillhub/sync.mjs --deploy",
-    "catalog:probe": "cargo run -q -p sdkwork-skills-catalog-sync -- probe"
+    "catalog:deploy": "node scripts/skillhub/sync.mjs update --skip-fetch",
+    "catalog:probe": "cargo run -q -p sdkwork-skills-catalog-sync -- probe",
+    "catalog:status": "node scripts/skillhub/sync.mjs status",
+    "catalog:update": "node scripts/skillhub/sync.mjs update",
+    "catalog:bootstrap": "node scripts/skillhub/sync.mjs bootstrap"
   },
   "exports": {
     ".": {

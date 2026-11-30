@@ -1,15 +1,18 @@
 use std::sync::Arc;
 
-use axum::{routing::get, Router};
+use axum::{
+    routing::{get, put},
+    Router,
+};
 use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService};
 
 use crate::handlers::{
     create_package, create_package_artifact, create_skill_capability, create_skill_category,
-    delete_package, delete_skill_category, get_visibility_policy, list_package_artifacts,
-    list_packages, list_skill_capabilities, list_skill_categories, list_skills,
-    move_skill_category, retrieve_capability, retrieve_category, retrieve_package,
-    update_package, update_skill_capability, update_skill_category, update_visibility_policy,
-    BackendState,
+    delete_featured_shelf, delete_package, delete_skill_category, get_visibility_policy,
+    list_featured_shelves, list_package_artifacts, list_packages, list_skill_capabilities,
+    list_skill_categories, list_skills, move_skill_category, retrieve_capability,
+    retrieve_category, retrieve_package, update_package, update_skill_capability,
+    update_skill_category, update_visibility_policy, upsert_featured_shelf, BackendState,
 };
 use crate::paths;
 
@@ -58,6 +61,11 @@ where
         .route(
             paths::VISIBILITY_POLICY,
             get(get_visibility_policy::<R>).put(update_visibility_policy::<R>),
+        )
+        .route(paths::FEATURED_SHELVES, get(list_featured_shelves::<R>))
+        .route(
+            paths::FEATURED_SHELF,
+            put(upsert_featured_shelf::<R>).delete(delete_featured_shelf::<R>),
         )
         .with_state(state)
 }

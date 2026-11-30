@@ -8,9 +8,11 @@ mod json_util_tests;
 mod postgres_tests;
 
 use async_trait::async_trait;
-use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
+use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_database_id::SnowflakeIdGenerator;
-use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsResult};
+use sdkwork_intelligence_skills_service::{
+    FeaturedShelfAdminRecord, SkillsRepository, SkillsResult, UpsertFeaturedShelfCommand,
+};
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
     SkillPackageRecord, SkillRecord, VisibilityPolicyRecord};
@@ -48,6 +50,39 @@ impl SkillsRepository for SqlxSkillsRepository {
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
         postgres::list_featured_shelves(&self.pool, tenant_id, scope).await
+    }
+
+    async fn list_featured_shelves_admin(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
+        postgres::list_featured_shelves_admin(&self.pool, tenant_id, scope).await
+    }
+
+    async fn upsert_featured_shelf(
+        &self,
+        tenant_id: u64,
+        operator_id: u64,
+        command: &UpsertFeaturedShelfCommand,
+    ) -> SkillsResult<FeaturedShelfAdminRecord> {
+        postgres::upsert_featured_shelf(
+            &self.pool,
+            &self.id_generator,
+            tenant_id,
+            operator_id,
+            command,
+        )
+        .await
+    }
+
+    async fn delete_featured_shelf(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+        shelf_code: &str,
+    ) -> SkillsResult<()> {
+        postgres::delete_featured_shelf(&self.pool, tenant_id, scope, shelf_code).await
     }
 
     async fn list_owned_skill_packages_page(

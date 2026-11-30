@@ -29,6 +29,7 @@ import { ArtifactSourceField } from './components/ArtifactSourceField.tsx';
 import { CategoryMultiSelect } from './components/CategoryMultiSelect.tsx';
 import { RoleMultiSelect } from './components/RoleMultiSelect.tsx';
 import { useSkillsAdminCopy } from './copy/skillsAdminCopy';
+import { SkillsFeaturedPage } from './pages/SkillsFeaturedPage';
 
 export {
   SKILLS_ADMIN_COPY,
@@ -51,6 +52,7 @@ export {
   ArtifactSourceField,
   type ArtifactSourceFieldProps,
 } from './components/ArtifactSourceField';
+export { SkillsFeaturedPage } from './pages/SkillsFeaturedPage';
 
 const INPUT_CLASS =
   'w-full rounded-md border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60';
@@ -106,10 +108,13 @@ function activeCategoryOptions(
 export function AdminSkillsPage({
   grantedPermissions = [],
   roleCodes = [],
+  assignableRoles,
   initialEditPackageId = null,
 }: {
   grantedPermissions?: readonly string[];
   roleCodes?: readonly string[];
+  /** Tenant IAM role catalog; the picker falls back to the built-in set. */
+  assignableRoles?: readonly { code: string; label: string }[];
   initialEditPackageId?: string | null;
 }) {
   const copy = useSkillsAdminCopy();
@@ -135,6 +140,9 @@ export function AdminSkillsPage({
   const [loading, setLoading] = useState(false);
   const [policy, setPolicy] = useState<VisibilityPolicyRecord | null>(null);
   const [policySaving, setPolicySaving] = useState(false);
+  // The management page hosts the catalog and the featured curation of that
+  // catalog side by side; the standalone /admin/featured route stays available.
+  const [activeTab, setActiveTab] = useState<'catalog' | 'featured'>('catalog');
   // The category chips, the keyword, and the role scope all travel to the list
   // endpoint: the backend filters and paginates, so the totals stay honest and
   // a role-scoped view is one request rather than a client-side judgement.
@@ -352,6 +360,43 @@ export function AdminSkillsPage({
 
   return (
     <section className="embedded-fill-page">
+      <nav
+        className="flex gap-1 border-b border-slate-200 pb-2 dark:border-zinc-700"
+        role="tablist"
+        aria-label={copy.admin.tabs.label}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'catalog'}
+          className={
+            activeTab === 'catalog'
+              ? 'rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white'
+              : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800'
+          }
+          onClick={() => setActiveTab('catalog')}
+        >
+          {copy.admin.tabs.catalog}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'featured'}
+          className={
+            activeTab === 'featured'
+              ? 'rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white'
+              : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800'
+          }
+          onClick={() => setActiveTab('featured')}
+        >
+          {copy.admin.tabs.featured}
+        </button>
+      </nav>
+
+      {activeTab === 'featured' ? (
+        <SkillsFeaturedPage embedded />
+      ) : (
+        <>
       <header className="admin-page-header">
         <div>
           <h2 className="admin-page-header__title">{copy.admin.title}</h2>
@@ -642,6 +687,7 @@ export function AdminSkillsPage({
           <RoleMultiSelect
             value={form.allowedRoleCodes ?? []}
             onChange={(allowedRoleCodes) => setForm({ ...form, allowedRoleCodes })}
+            roles={assignableRoles}
             disabled={creating}
           />
           <Field label={copy.admin.visibility.label} hint={copy.admin.visibility.hint}>
@@ -759,6 +805,7 @@ export function AdminSkillsPage({
             <RoleMultiSelect
               value={editTarget.allowedRoleCodes ?? []}
               onChange={(allowedRoleCodes) => setEditTarget({ ...editTarget, allowedRoleCodes })}
+              roles={assignableRoles}
               disabled={saving}
             />
             <Field label={copy.admin.visibility.label} hint={copy.admin.visibility.hint}>
@@ -796,6 +843,8 @@ export function AdminSkillsPage({
           void confirmDelete();
         }}
       />
+        </>
+      )}
     </section>
   );
 }

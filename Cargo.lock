@@ -2276,8 +2276,10 @@ dependencies = [
  "sdkwork-featured-contract",
  "sdkwork-skills-contract",
  "sdkwork-utils-rust",
+ "serde",
  "serde_json",
  "thiserror 1.0.69",
+ "tokio",
 ]
 
 [[package]]

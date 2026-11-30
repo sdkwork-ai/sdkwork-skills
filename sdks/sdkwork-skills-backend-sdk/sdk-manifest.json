@@ -20,8 +20,23 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 20,
+  "ownerOnlyOperationCount": 23,
   "operations": [
+    {
+      "method": "DELETE",
+      "operationId": "featuredShelves.delete",
+      "path": "/backend/v3/api/featured_shelves/{scope}/{shelfCode}"
+    },
+    {
+      "method": "GET",
+      "operationId": "featuredShelves.list",
+      "path": "/backend/v3/api/featured_shelves"
+    },
+    {
+      "method": "PUT",
+      "operationId": "featuredShelves.update",
+      "path": "/backend/v3/api/featured_shelves/{scope}/{shelfCode}"
+    },
     {
       "method": "GET",
       "operationId": "marketplace.list",

@@ -26,3 +26,7 @@ pub const OP_UPDATE_VISIBILITY_POLICY: &str = "visibilityPolicy.update";
 
 /// Curated shelves of one catalog scope.
 pub const OP_LIST_FEATURED_SHELVES: &str = "featuredShelves.list";
+/// Place or replace one curated shelf and its whole member set.
+pub const OP_UPSERT_FEATURED_SHELF: &str = "featuredShelves.update";
+/// Remove one curated shelf and its members.
+pub const OP_DELETE_FEATURED_SHELF: &str = "featuredShelves.delete";

@@ -214,21 +214,41 @@ async function listPages(dir) {
 }
 
 /**
- * Every staged page across all crawl passes, as paths relative to `dir`.
- * Each pass keeps its own directory, so a later pass can be merged with the
- * earlier ones instead of replacing them; the transform dedupes by identity.
+ * Numeric rank of a crawl pass name (`p1` → 1, `p12` → 12), or 0 for a page
+ * file that sits directly under `raw-pages` (the legacy single-pass layout).
+ * @param {string} name - pass directory name or a page file name.
+ * @returns {number} Sortable rank.
+ */
+function passRank(name) {
+  const match = /^p(\d+)$/.exec(name)
+  return match === null ? 0 : Number(match[1])
+}
+
+/**
+ * Every staged page across all crawl passes, newest pass first.
+ *
+ * Records move between pages as the upstream list re-ranks, so a later pass is
+ * the authoritative read of a record. The transform dedupes first-wins, which
+ * with this order means the newest pass overrides older ones and a refreshed
+ * pass updates records instead of leaving stale copies.
+ * @param {string} dir - `raw-pages` directory.
+ * @returns {Promise<string[]>} Page paths relative to `dir`, newest pass first.
  */
 async function listAllPages(dir) {
   const collected = []
   if (!await exists(dir)) return collected
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      for (const name of await listPages(join(dir, entry.name))) collected.push(`${entry.name}/${name}`)
-    } else if (/^page-\d{6}\.ndjson$/.test(entry.name)) {
-      collected.push(entry.name)
-    }
+  const entries = await readdir(dir, { withFileTypes: true })
+  const passes = entries
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+    .sort((left, right) => passRank(right) - passRank(left))
+  for (const pass of passes) {
+    for (const name of await listPages(join(dir, pass))) collected.push(`${pass}/${name}`)
   }
-  return collected.sort()
+  for (const entry of entries) {
+    if (!entry.isDirectory() && /^page-\d{6}\.ndjson$/.test(entry.name)) collected.push(entry.name)
+  }
+  return collected
 }
 
 function pagePath(dir, page) {

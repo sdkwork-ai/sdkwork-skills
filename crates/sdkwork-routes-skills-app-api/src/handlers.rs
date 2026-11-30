@@ -903,6 +903,32 @@ mod package_visibility_tests {
             unused()
         }
 
+        async fn list_featured_shelves_admin(
+            &self,
+            _tenant_id: u64,
+            _scope: &str,
+        ) -> SkillsResult<Vec<sdkwork_intelligence_skills_service::FeaturedShelfAdminRecord>> {
+            unused()
+        }
+
+        async fn upsert_featured_shelf(
+            &self,
+            _tenant_id: u64,
+            _operator_id: u64,
+            _command: &sdkwork_intelligence_skills_service::UpsertFeaturedShelfCommand,
+        ) -> SkillsResult<sdkwork_intelligence_skills_service::FeaturedShelfAdminRecord> {
+            unused()
+        }
+
+        async fn delete_featured_shelf(
+            &self,
+            _tenant_id: u64,
+            _scope: &str,
+            _shelf_code: &str,
+        ) -> SkillsResult<()> {
+            unused()
+        }
+
         async fn list_categories_page(
             &self,
             _tenant_id: u64,

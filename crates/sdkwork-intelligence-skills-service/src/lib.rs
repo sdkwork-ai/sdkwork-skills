@@ -1,5 +1,9 @@
+mod featured;
+mod in_memory;
 mod validation;
 
+#[cfg(test)]
+mod featured_tests;
 #[cfg(test)]
 mod validation_tests;
 
@@ -13,6 +17,12 @@ use sdkwork_skills_contract::{
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use thiserror::Error;
+
+pub use featured::{
+    validate_featured_shelf_command, FeaturedShelfAdminRecord, FeaturedShelfMemberCommand,
+    UpsertFeaturedShelfCommand, FEATURED_KINDS, FEATURED_SCOPES,
+};
+pub use in_memory::InMemorySkillsRepository;
 
 #[derive(Debug, Error)]
 pub enum SkillsServiceError {
@@ -124,6 +134,35 @@ pub trait SkillsRepository: Send + Sync {
         tenant_id: u64,
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfRecord>>;
+
+    /// Curated shelves of one scope with the visibility and role columns Admin
+    /// edits. The consuming App surface keeps using [`Self::list_featured_shelves`],
+    /// which projects the shared contract record only.
+    async fn list_featured_shelves_admin(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>>;
+
+    /// Place or replace one shelf together with its whole member set.
+    ///
+    /// Replacing the set keeps curation editing idempotent: the request carries
+    /// the members the shelf should end up with, and a member dropped from the
+    /// list is dropped from the shelf.
+    async fn upsert_featured_shelf(
+        &self,
+        tenant_id: u64,
+        operator_id: u64,
+        command: &UpsertFeaturedShelfCommand,
+    ) -> SkillsResult<FeaturedShelfAdminRecord>;
+
+    /// Remove one shelf and its members. A missing shelf is not an error.
+    async fn delete_featured_shelf(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+        shelf_code: &str,
+    ) -> SkillsResult<()>;
 
     async fn list_categories_page(
         &self,

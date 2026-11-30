@@ -21,21 +21,28 @@ import { SelectionModal } from './SelectionModal';
 export function RoleMultiSelect({
   value,
   onChange,
+  roles: catalog,
   disabled = false,
 }: {
   value: readonly string[];
   onChange: (next: string[]) => void;
+  /**
+   * Tenant IAM role catalog supplied by the host. When absent (or empty) the
+   * built-in platform catalog keeps the picker usable.
+   */
+  roles?: readonly SkillsAssignableRole[];
   disabled?: boolean;
 }) {
   const copy = useSkillsAdminCopy();
   const [open, setOpen] = useState(false);
   const selected = new Set(value);
-  const known = new Set(SKILLS_ASSIGNABLE_ROLES.map((role) => role.code));
+  const baseRoles = catalog && catalog.length > 0 ? catalog : SKILLS_ASSIGNABLE_ROLES;
+  const known = new Set(baseRoles.map((role) => role.code));
   const extras: SkillsAssignableRole[] = [...selected]
     .filter((code) => !known.has(code))
     .sort()
     .map((code) => ({ code, label: copy.roles.customRole }));
-  const roles = [...SKILLS_ASSIGNABLE_ROLES, ...extras];
+  const roles = [...baseRoles, ...extras];
   const localizedLabels: Record<string, string> = copy.roles.labels;
 
   function labelFor(code: string): string {

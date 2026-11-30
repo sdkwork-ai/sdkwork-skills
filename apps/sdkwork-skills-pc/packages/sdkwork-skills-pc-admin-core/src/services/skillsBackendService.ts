@@ -3,6 +3,8 @@ import type {
   CreateSkillCapabilityCommand,
   CreateSkillCategoryCommand,
   CreateSkillPackageCommand,
+  FeaturedShelfAdminRecord,
+  FeaturedShelvesPageData,
   SkillArtifactRecord,
   SkillArtifactsPageData,
   SkillCapabilitiesPageData,
@@ -15,6 +17,7 @@ import type {
   UpdateSkillCategoryCommand,
   UpdateSkillPackageCommand,
   UpdateVisibilityPolicyCommand,
+  UpsertFeaturedShelfCommand,
   VisibilityPolicyRecord,
 } from '@sdkwork/skills-backend-sdk';
 
@@ -175,4 +178,34 @@ export async function moveSkillCategory(
   direction: 'up' | 'down',
 ): Promise<void> {
   await clients.backend.skills.skillCategories.move(categoryId, { direction });
+}
+
+/** Curated Skill shelves with the governance columns the Admin page edits. */
+export async function listFeaturedShelves(
+  clients: SkillsBackendClients,
+  params?: { page?: number; pageSize?: number; q?: string },
+): Promise<FeaturedShelvesPageData> {
+  return clients.backend.skills.featuredShelves.list({ scope: 'skill', ...params });
+}
+
+/**
+ * Places or replaces one curated Skill shelf and its whole member set.
+ *
+ * The route names the shelf, so the command carries the body fields only; a
+ * repeated request with the same member set is idempotent.
+ */
+export async function upsertFeaturedShelf(
+  clients: SkillsBackendClients,
+  shelfCode: string,
+  input: UpsertFeaturedShelfCommand,
+): Promise<FeaturedShelfAdminRecord> {
+  return clients.backend.skills.featuredShelves.update('skill', shelfCode, input);
+}
+
+/** Removes one curated shelf and its members. A missing shelf is not an error. */
+export async function deleteFeaturedShelf(
+  clients: SkillsBackendClients,
+  shelfCode: string,
+): Promise<void> {
+  await clients.backend.skills.featuredShelves.delete('skill', shelfCode);
 }

@@ -12,19 +12,21 @@ pub use commands::{
     UpdateSkillCategoryCommand, UpdateSkillInstallationCommand, UpdateSkillPackageCommand,
     UpdateVisibilityPolicyCommand,
 };
-pub use list_query::{SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery};
+pub use list_query::{
+    FeaturedShelfListQuery, SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
+};
 pub use response::{
     finish_api_json, finish_created_api_json, finish_no_content, item_data, ok_json, ApiProblem,
     ApiResult,
 };
 pub use service_ops::{
     create_artifact, create_capability, create_category, create_skill_package, delete_category,
-    delete_skill_package, ensure_app_package_visible, get_capability, get_category,
-    get_marketplace_skill_package, get_skill, get_skill_package, install_skill, list_artifacts,
-    list_capabilities, list_categories, list_featured_shelves, list_hub_skills,
-    list_hub_skills_admin,
-    list_installable_artifacts,
-    list_installations, list_marketplace_skill_packages, list_owned_skill_packages,
-    list_skill_packages, move_category, parse_resource_id, update_capability, update_category,
-    update_installation, update_skill_package, get_visibility_policy, update_visibility_policy,
+    delete_featured_shelf, delete_skill_package, ensure_app_package_visible, get_capability,
+    get_category, get_marketplace_skill_package, get_skill, get_skill_package,
+    get_visibility_policy, install_skill, list_artifacts, list_capabilities, list_categories,
+    list_featured_shelves, list_featured_shelves_admin, list_hub_skills, list_hub_skills_admin,
+    list_installable_artifacts, list_installations, list_marketplace_skill_packages,
+    list_owned_skill_packages, list_skill_packages, move_category, parse_resource_id,
+    update_capability, update_category, update_installation, update_skill_package,
+    update_visibility_policy, upsert_featured_shelf,
 };
