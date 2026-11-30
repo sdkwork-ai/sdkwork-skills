@@ -61,6 +61,18 @@ CREATE TABLE IF NOT EXISTS skills_package (
     visibility SMALLINT NOT NULL DEFAULT 0,
     featured SMALLINT NOT NULL DEFAULT 0,
     sort_weight INTEGER NOT NULL DEFAULT 0,
+    -- Upstream market snapshot (SkillHub mirror): identity and presentation facts
+    -- the catalog exposes. Release versions stay on skills_artifact.
+    icon_url TEXT,
+    homepage_url TEXT,
+    publisher_handle VARCHAR(128),
+    publisher_name VARCHAR(255),
+    publisher_verified SMALLINT NOT NULL DEFAULT 0,
+    upstream_verified SMALLINT NOT NULL DEFAULT 0,
+    serviceized SMALLINT NOT NULL DEFAULT 0,
+    labels_json TEXT NOT NULL DEFAULT '[]',
+    upstream_created_at TIMESTAMPTZ,
+    upstream_updated_at TIMESTAMPTZ,
     version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -68,9 +80,13 @@ CREATE TABLE IF NOT EXISTS skills_package (
     CONSTRAINT uk_skills_package_uuid UNIQUE (uuid),
     CONSTRAINT ck_skills_package_tags CHECK (jsonb_typeof(tags_json::jsonb) = 'array'),
     CONSTRAINT ck_skills_package_allowed_roles CHECK (jsonb_typeof(allowed_role_codes::jsonb) = 'array'),
+    CONSTRAINT ck_skills_package_labels CHECK (jsonb_typeof(labels_json::jsonb) = 'array'),
     CONSTRAINT ck_skills_package_status CHECK (status IN (0, 1, 2, 3, 4)),
     CONSTRAINT ck_skills_package_visibility CHECK (visibility IN (0, 1, 2, 3)),
     CONSTRAINT ck_skills_package_featured CHECK (featured IN (0, 1)),
+    CONSTRAINT ck_skills_package_publisher_verified CHECK (publisher_verified IN (0, 1)),
+    CONSTRAINT ck_skills_package_upstream_verified CHECK (upstream_verified IN (0, 1)),
+    CONSTRAINT ck_skills_package_serviceized CHECK (serviceized IN (0, 1)),
     CONSTRAINT ck_skills_package_version CHECK (version > 0)
 );
 
@@ -197,7 +213,7 @@ CREATE TABLE IF NOT EXISTS skills_artifact (
     CONSTRAINT uk_skills_artifact_version UNIQUE (package_id, version_label),
     CONSTRAINT uk_skills_artifact_tenant_package_id UNIQUE (tenant_id, package_id, id),
     CONSTRAINT ck_skills_artifact_source CHECK (jsonb_typeof(source_json::jsonb) = 'object'),
-    CONSTRAINT ck_skills_artifact_source_kind CHECK (source_json::jsonb ->> 'kind' IN ('drive_file', 'drive_directory', 'git')),
+    CONSTRAINT ck_skills_artifact_source_kind CHECK (source_json::jsonb ->> 'kind' IN ('drive_file', 'drive_directory', 'git', 'skillhub')),
     CONSTRAINT ck_skills_artifact_size CHECK (size_bytes IS NULL OR size_bytes >= 0),
     CONSTRAINT ck_skills_artifact_invocation CHECK (invocation_kind IN ('local-workflow', 'process-adapter', 'mcp-tool', 'kernel-provider')),
     CONSTRAINT ck_skills_artifact_input_schema CHECK (jsonb_typeof(input_schema_json::jsonb) = 'object'),

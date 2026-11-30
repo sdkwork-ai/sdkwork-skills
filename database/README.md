@@ -35,6 +35,29 @@ array of IAM role codes allowed to see and install the package. An empty array
 is the default and means every role. It is authored through the backend package
 management API and never through the self-service package path.
 
+## Market snapshot
+
+A mirrored marketplace package also carries the upstream facts the catalog
+shows. They are package identity and presentation state, not a release
+projection:
+
+| Column | Meaning |
+| --- | --- |
+| `icon_url`, `homepage_url` | upstream artwork and landing page |
+| `publisher_handle`, `publisher_name`, `publisher_verified` | publishing organization and its verification mark |
+| `upstream_verified`, `serviceized` | upstream's own package verification and hosted-service flags |
+| `labels_json` | upstream display labels (`["requires_api_key=false"]`); a JSON array, never an authority list |
+| `upstream_created_at`, `upstream_updated_at` | upstream publication and last-update instants |
+
+A mirrored release is an immutable `skills_artifact` row whose
+`source_json.kind` is `skillhub` (`namespace`, `slug`, `version`), with
+`version_label` holding the upstream version, `status = 'published'`, and
+`published_at` the upstream update instant. Packages still store no latest
+version: readers select the artifact row they mean. These columns and the
+`skillhub` source kind are introduced by
+`database/migrations/postgres/0004_skills_market_snapshot.up.sql` and are part
+of the baseline for fresh installations.
+
 ## Role assignment
 
 | Column | Default | Meaning |

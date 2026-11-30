@@ -53,6 +53,7 @@ struct Options {
     init: bool,
     prune: bool,
     reset: bool,
+    migrate: bool,
     confirm: bool,
     seeds: PathBuf,
     profile: String,
@@ -96,6 +97,30 @@ struct SkillRow {
     description: String,
     #[serde(default)]
     tags: Vec<String>,
+    #[serde(rename = "iconUrl", default)]
+    icon_url: Option<String>,
+    #[serde(rename = "homepageUrl", default)]
+    homepage_url: Option<String>,
+    #[serde(rename = "publisherHandle", default)]
+    publisher_handle: Option<String>,
+    #[serde(rename = "publisherName", default)]
+    publisher_name: Option<String>,
+    #[serde(rename = "publisherVerified", default)]
+    publisher_verified: i16,
+    #[serde(rename = "upstreamVerified", default)]
+    upstream_verified: i16,
+    #[serde(default)]
+    serviceized: i16,
+    #[serde(default)]
+    labels: Vec<String>,
+    #[serde(rename = "artifactId", default)]
+    artifact_id: Option<String>,
+    #[serde(rename = "artifactUuid", default)]
+    artifact_uuid: Option<String>,
+    #[serde(rename = "upstreamVersion", default)]
+    upstream_version: String,
+    #[serde(rename = "upstreamCreatedAt", default)]
+    upstream_created_at: String,
     #[serde(rename = "skillId")]
     skill_id: String,
     #[serde(rename = "skillUuid")]
@@ -175,6 +200,7 @@ fn parse_args() -> Result<Options> {
             "--init" => options.init = true,
             "--prune" => options.prune = true,
             "--reset" => options.reset = true,
+            "--migrate" => options.migrate = true,
             "--confirm" => options.confirm = true,
             "--seeds" => options.seeds = PathBuf::from(value()?),
             "--profile" => options.profile = value()?,
@@ -188,7 +214,7 @@ fn parse_args() -> Result<Options> {
             other => return Err(format!("unknown argument: {other}").into()),
         }
     }
-    if !matches!(options.command.as_str(), "counts" | "seed" | "drop") && options.dir.as_os_str().is_empty() {
+    if !matches!(options.command.as_str(), "counts" | "seed" | "drop" | "probe") && options.dir.as_os_str().is_empty() {
         return Err("--dir is required".into());
     }
     Ok(options)
@@ -363,6 +389,7 @@ async fn init(options: &Options) -> Result<()> {
     let started = Instant::now();
     let pool = connect(options).await?;
     apply_baseline(&pool, &options.dir).await?;
+    apply_migrations(&pool, &options.dir).await?;
     apply_seeds(&pool, options).await?;
     drop(pool);
     load(options).await?;
@@ -385,6 +412,44 @@ async fn apply_baseline(pool: &PgPool, dir: &Path) -> Result<()> {
     sqlx::raw_sql(sqlx::AssertSqlSafe(ddl)).execute(pool).await?;
     Ok(())
 }
+
+/// Apply every `database/migrations/postgres/*.up.sql` in version order.
+///
+/// Migrations are written idempotently (`IF NOT EXISTS` / guarded constraints),
+/// so re-running them on an already-upgraded schema is a no-op. This is the
+/// upgrade path that turns a database created from an older baseline into one
+/// that can hold the full market snapshot.
+async fn apply_migrations(pool: &PgPool, dir: &Path) -> Result<()> {
+    let candidates = [
+        dir.join("database/migrations/postgres"),
+        PathBuf::from("database/migrations/postgres"),
+    ];
+    let directory = candidates
+        .iter()
+        .find(|candidate| candidate.is_dir())
+        .ok_or("migrations: database/migrations/postgres not found")?;
+    let mut files: Vec<PathBuf> = std::fs::read_dir(directory)
+        .map_err(|error| format!("{}: {error}", directory.display()))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.extension().and_then(|extension| extension.to_str()) == Some("sql")
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with(".up.sql"))
+        })
+        .collect();
+    files.sort();
+    for path in files {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("?");
+        let sql = std::fs::read_to_string(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        println!("[sync] applying migration {name}");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(pool).await?;
+    }
+    Ok(())
+}
+
 
 async fn upsert_categories(
     pool: &PgPool,
@@ -478,6 +543,18 @@ struct PendingSkill {
     summary: String,
     description: String,
     tags: String,
+    icon_url: Option<String>,
+    homepage_url: Option<String>,
+    publisher_handle: Option<String>,
+    publisher_name: Option<String>,
+    publisher_verified: i16,
+    upstream_verified: i16,
+    serviceized: i16,
+    labels: String,
+    artifact_id: Option<i64>,
+    artifact_uuid: Option<String>,
+    upstream_version: String,
+    upstream_created_at: Option<String>,
     skill_uuid: String,
     skill_key: String,
     install_count: i64,
@@ -495,25 +572,36 @@ async fn flush_batch(
     if pending.is_empty() {
         return Ok(());
     }
+    // 23 placeholders per package row: identity, market snapshot, and publication
+    // state, with the fixed literals in between taking positions without a bind.
+    let mut next_parameter = 0usize;
     let package_rows: Vec<String> = (0..pending.len())
-        .map(|position| {
-            let base = position * 13;
-            format!(
-                "(${}, ${}, ${}, ${}, 0, ${}, ${}, ${}, ${}, ${}, ${}, '[]', 1, 3, ${}, ${}, 1, now(), ${}::timestamptz)",
-                base + 1,
-                base + 2,
-                base + 3,
-                base + 4,
-                base + 5,
-                base + 6,
-                base + 7,
-                base + 8,
-                base + 9,
-                base + 10,
-                base + 11,
-                base + 12,
-                base + 13
-            )
+        .map(|_| {
+            let mut row = String::from("(");
+            for column in 1..=29 {
+                if column > 1 {
+                    row.push_str(", ");
+                }
+                if matches!(column, 5 | 12 | 23 | 24 | 27 | 28) {
+                    // owner_user_id, allowed_role_codes, status, visibility,
+                    // entity version, created_at: fixed literals.
+                    row.push_str(match column {
+                        5 => "0",
+                        12 => "'[]'",
+                        23 => "1",
+                        24 => "3",
+                        27 => "1",
+                        _ => "now()",
+                    });
+                } else {
+                    next_parameter += 1;
+                    // Timestamp columns receive ISO strings from the staged rows.
+                    let cast = if matches!(column, 21 | 22 | 29) { "::timestamptz" } else { "" };
+                    row.push_str(&format!("${next_parameter}{cast}"));
+                }
+            }
+            row.push(')');
+            row
         })
         .collect();
     let definition_rows: Vec<String> = (0..pending.len())
@@ -538,11 +626,18 @@ async fn flush_batch(
     let package_sql = format!(
         "INSERT INTO skills_package \
          (id, uuid, tenant_id, organization_id, owner_user_id, package_key, code, display_name, summary, description, \
-          tags_json, allowed_role_codes, status, visibility, featured, sort_weight, version, created_at, updated_at) \
+          tags_json, allowed_role_codes, icon_url, homepage_url, publisher_handle, publisher_name, publisher_verified, \
+          upstream_verified, serviceized, labels_json, upstream_created_at, upstream_updated_at, status, visibility, \
+          featured, sort_weight, version, created_at, updated_at) \
          VALUES {} \
          ON CONFLICT (tenant_id, organization_id, package_key) WHERE deleted_at IS NULL \
          DO UPDATE SET uuid = EXCLUDED.uuid, code = EXCLUDED.code, display_name = EXCLUDED.display_name, \
            summary = EXCLUDED.summary, description = EXCLUDED.description, tags_json = EXCLUDED.tags_json, \
+           icon_url = EXCLUDED.icon_url, homepage_url = EXCLUDED.homepage_url, \
+           publisher_handle = EXCLUDED.publisher_handle, publisher_name = EXCLUDED.publisher_name, \
+           publisher_verified = EXCLUDED.publisher_verified, upstream_verified = EXCLUDED.upstream_verified, \
+           serviceized = EXCLUDED.serviceized, labels_json = EXCLUDED.labels_json, \
+           upstream_created_at = EXCLUDED.upstream_created_at, upstream_updated_at = EXCLUDED.upstream_updated_at, \
            status = EXCLUDED.status, visibility = EXCLUDED.visibility, featured = EXCLUDED.featured, \
            sort_weight = EXCLUDED.sort_weight, updated_at = EXCLUDED.updated_at",
         package_rows.join(",")
@@ -559,8 +654,43 @@ async fn flush_batch(
            rating_avg = 0, rating_count = EXCLUDED.rating_count, updated_at = EXCLUDED.updated_at",
         definition_rows.join(",")
     );
+    // One immutable artifact row per mirrored release: the version label plus a
+    // `skillhub` source descriptor (namespace/slug/version). The artifact is the
+    // release dataset, so an install can select an exact published row instead of
+    // re-deriving the latest version at read time.
+    let artifact_candidates: Vec<&PendingSkill> = pending
+        .iter()
+        .filter(|row| {
+            row.artifact_id.is_some()
+                && row.artifact_uuid.is_some()
+                && !row.upstream_version.trim().is_empty()
+        })
+        .collect();
+    let artifact_rows: Vec<String> = (0..artifact_candidates.len())
+        .map(|position| {
+            let base = position * 7;
+            format!(
+                "(${}, ${}, ${}, ${}, ${}, ${}, 'local-workflow', 'SKILL.md', 'published', ${}::timestamptz, now())",
+                base + 1,
+                base + 2,
+                base + 3,
+                base + 4,
+                base + 5,
+                base + 6,
+                base + 7
+            )
+        })
+        .collect();
+    let artifact_sql = format!(
+        "INSERT INTO skills_artifact \
+         (id, uuid, tenant_id, package_id, version_label, source_json, invocation_kind, entrypoint, status, \
+          published_at, created_at) \
+         VALUES {} \
+         ON CONFLICT (package_id, version_label) DO UPDATE SET source_json = EXCLUDED.source_json, \
+           status = EXCLUDED.status, published_at = EXCLUDED.published_at",
+        artifact_rows.join(",")
+    );
 
-    // 13 package columns carry values; definition carries 13 values as well.
     let mut package_query = sqlx::query(sqlx::AssertSqlSafe(package_sql));
     for row in pending.iter() {
         package_query = package_query
@@ -574,6 +704,16 @@ async fn flush_batch(
             .bind(&row.summary)
             .bind(&row.description)
             .bind(&row.tags)
+            .bind(&row.icon_url)
+            .bind(&row.homepage_url)
+            .bind(&row.publisher_handle)
+            .bind(&row.publisher_name)
+            .bind(row.publisher_verified)
+            .bind(row.upstream_verified)
+            .bind(row.serviceized)
+            .bind(&row.labels)
+            .bind(&row.upstream_created_at)
+            .bind(&row.updated_at)
             .bind(row.featured)
             .bind(row.recommend_weight)
             .bind(&row.updated_at);
@@ -596,6 +736,31 @@ async fn flush_batch(
             .bind(&row.updated_at);
     }
     definition_query.execute(&mut **transaction).await?;
+
+    if !artifact_candidates.is_empty() {
+        let mut artifact_query = sqlx::query(sqlx::AssertSqlSafe(artifact_sql));
+        for row in artifact_candidates.iter() {
+            let key = row.package_key.strip_prefix("skillhub.").unwrap_or(&row.package_key);
+            let (namespace, slug) = key.split_once('/').unwrap_or((key, key));
+            let source = serde_json::json!({
+                "kind": "skillhub",
+                "namespace": namespace,
+                "slug": slug,
+                "version": row.upstream_version,
+            });
+            let id = row.artifact_id.ok_or("artifact id missing")?;
+            let uuid = row.artifact_uuid.as_deref().ok_or("artifact uuid missing")?;
+            artifact_query = artifact_query
+                .bind(id)
+                .bind(uuid)
+                .bind(options.tenant)
+                .bind(row.package_id)
+                .bind(&row.upstream_version)
+                .bind(serde_json::to_string(&source)?)
+                .bind(&row.updated_at);
+        }
+        artifact_query.execute(&mut **transaction).await?;
+    }
 
     let mut seen_packages = String::new();
     let mut seen_package_query = String::from("INSERT INTO sync_seen_package (id) VALUES ");
@@ -729,6 +894,9 @@ async fn load(options: &Options) -> Result<()> {
     if options.init {
         apply_baseline(&pool, &options.dir).await?;
     }
+    if options.init || options.migrate {
+        apply_migrations(&pool, &options.dir).await?;
+    }
     let categories = read_categories(&options.dir)?;
     let counts = read_counts(&options.dir)?;
 
@@ -780,6 +948,23 @@ async fn load(options: &Options) -> Result<()> {
             summary: row.summary,
             description: row.description,
             tags: json_tags(&row.tags),
+            icon_url: row.icon_url.clone(),
+            homepage_url: row.homepage_url.clone(),
+            publisher_handle: row.publisher_handle.clone(),
+            publisher_name: row.publisher_name.clone(),
+            publisher_verified: row.publisher_verified,
+            upstream_verified: row.upstream_verified,
+            serviceized: row.serviceized,
+            labels: json_tags(&row.labels),
+            artifact_id: row
+                .artifact_id
+                .as_deref()
+                .map(parse_id)
+                .transpose()?,
+            artifact_uuid: row.artifact_uuid.clone(),
+            upstream_version: row.upstream_version.clone(),
+            upstream_created_at: Some(row.upstream_created_at.clone())
+                .filter(|value| !value.trim().is_empty()),
             skill_uuid: row.skill_uuid,
             skill_key: row.skill_key,
             install_count: row.install_count,
@@ -928,6 +1113,61 @@ async fn verify(options: &Options) -> Result<()> {
     }
 }
 
+/// Report what the admin/backend listing can see: the tenant and status
+/// distribution of mirrored rows, the category scope, and the columns the
+/// running schema actually has. A mirror that exists but is invisible to the
+/// admin shows up here as a tenant, status, or column mismatch.
+async fn probe(options: &Options) -> Result<()> {
+    let pool = connect(options).await?;
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name::text FROM information_schema.columns \
+         WHERE table_schema = current_schema() AND table_name = 'skills_package' ORDER BY ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await?;
+    println!("[probe] skills_package columns ({}): {}", columns.len(), columns.join(", "));
+    let rows: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT tenant_id, organization_id, status::int8, count(*) \
+         FROM skills_package WHERE package_key LIKE $1 AND deleted_at IS NULL \
+         GROUP BY tenant_id, organization_id, status ORDER BY count(*) DESC LIMIT 20",
+    )
+    .bind(format!("{MIRROR_PACKAGE_PREFIX}%"))
+    .fetch_all(&pool)
+    .await?;
+    println!("[probe] mirror packages by (tenant, organization, status):");
+    for (tenant, organization, status, count) in rows {
+        println!("  tenant={tenant} organization={organization} status={status} count={count}");
+    }
+    let visible: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM skills_package \
+         WHERE tenant_id = $1 AND deleted_at IS NULL AND status <> 4 AND package_key LIKE $2",
+    )
+    .bind(options.tenant)
+    .bind(format!("{MIRROR_PACKAGE_PREFIX}%"))
+    .fetch_one(&pool)
+    .await?;
+    println!("[probe] packages the admin list returns for tenant {}: {visible}", options.tenant);
+    let artifacts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM skills_artifact a \
+         JOIN skills_package p ON p.id = a.package_id \
+         WHERE p.tenant_id = $1 AND p.deleted_at IS NULL AND a.source_json::jsonb ->> 'kind' = 'skillhub'",
+    )
+    .bind(options.tenant)
+    .fetch_one(&pool)
+    .await?;
+    println!("[probe] mirrored release artifacts for tenant {}: {artifacts}", options.tenant);
+    let categories: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT tenant_id, organization_id, visible::int8, count(*) FROM skills_category \
+         WHERE deleted_at IS NULL GROUP BY tenant_id, organization_id, visible ORDER BY count(*) DESC LIMIT 20",
+    )
+    .fetch_all(&pool)
+    .await?;
+    println!("[probe] categories by (tenant, organization, visible):");
+    for (tenant, organization, visible, count) in categories {
+        println!("  tenant={tenant} organization={organization} visible={visible} count={count}");
+    }
+    Ok(())
+}
 async fn counts(options: &Options) -> Result<()> {
     let pool = connect(options).await?;
     let categories: i64 =
@@ -960,6 +1200,7 @@ async fn run() -> Result<()> {
         "init" => init(&options).await,
         "verify" => verify(&options).await,
         "counts" => counts(&options).await,
+        "probe" => probe(&options).await,
         other => Err(format!("unknown command: {other}").into()),
     }
 }
@@ -1093,6 +1334,22 @@ async fn check(options: &Options) -> Result<()> {
         Some(&format!("{MIRROR_PACKAGE_PREFIX}%")),
     )
     .await?;
+    let release_artifacts = scalar(
+        &pool,
+        "SELECT count(*) FROM skills_artifact a \
+         JOIN skills_package p ON p.id = a.package_id \
+         WHERE p.package_key LIKE $1 AND p.deleted_at IS NULL \
+           AND a.source_json::jsonb ->> 'kind' = 'skillhub' AND a.status = 'published'",
+        Some(&format!("{MIRROR_PACKAGE_PREFIX}%")),
+    )
+    .await?;
+    let market_metadata = scalar(
+        &pool,
+        "SELECT count(*) FROM skills_package \
+         WHERE package_key LIKE $1 AND deleted_at IS NULL AND upstream_updated_at IS NOT NULL",
+        Some(&format!("{MIRROR_PACKAGE_PREFIX}%")),
+    )
+    .await?;
     let orphans = scalar(
         &pool,
         "SELECT count(*) FROM skills_category_binding b \
@@ -1159,6 +1416,22 @@ async fn check(options: &Options) -> Result<()> {
             expected: counts.installable.to_string(),
             actual: installable.to_string(),
             ok: counts.installable == installable,
+        },
+        DatasetLine {
+            dataset: "release artifacts",
+            upstream: "skill version",
+            storage: "mirrored",
+            expected: counts.installable.to_string(),
+            actual: release_artifacts.to_string(),
+            ok: counts.installable == release_artifacts,
+        },
+        DatasetLine {
+            dataset: "market snapshot",
+            upstream: "publisher/labels/icon/time",
+            storage: "mirrored",
+            expected: counts.records_written.to_string(),
+            actual: market_metadata.to_string(),
+            ok: counts.records_written == market_metadata,
         },
         DatasetLine {
             dataset: "featured shelf",

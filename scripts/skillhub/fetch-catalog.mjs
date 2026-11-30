@@ -515,6 +515,9 @@ async function buildRows(outDir, meta) {
     if (categoryCodes.length === 0) uncategorized += 1
     if (Object.hasOwn(byCategory, topKeyRaw)) byCategory[topKeyRaw] += 1
 
+    const labels = Object.entries(skill?.labels ?? {})
+      .map(([key, value]) => `${key}=${String(value)}`)
+      .slice(0, 16)
     const row = {
       packageId: idFor('package', identityKey),
       packageUuid: `pkg.sh.${hash16(`package:${identityKey}`)}`,
@@ -524,6 +527,14 @@ async function buildRows(outDir, meta) {
       summary: summary.slice(0, 4000),
       description: description.slice(0, 8000),
       tags,
+      iconUrl: text(skill?.iconUrl).slice(0, 512) || undefined,
+      homepageUrl: text(skill?.homepage).slice(0, 512) || undefined,
+      publisherHandle: text(skill?.namespace?.handle).slice(0, 128) || undefined,
+      publisherName: text(skill?.publisher?.name).slice(0, 255) || undefined,
+      publisherVerified: skill?.publisher?.verified === true ? 1 : 0,
+      upstreamVerified: skill?.verified === true ? 1 : 0,
+      serviceized: skill?.isServiceized === true ? 1 : 0,
+      labels,
       skillId: idFor('skill', identityKey),
       skillUuid: `skl.sh.${hash16(`skill:${identityKey}`)}`,
       skillKey: `skill.${baseKey}`.slice(0, 128),
@@ -533,6 +544,10 @@ async function buildRows(outDir, meta) {
       featured: featured.has(identityKey) ? 1 : 0,
       source: String(skill?.source ?? '').trim().slice(0, 32),
       verified: skill?.verified === true,
+      // The published release becomes one immutable skills_artifact row keyed by
+      // this label; the upstream coordinate travels in its source descriptor.
+      artifactId: installable ? idFor('artifact', `${identityKey}@${String(skill?.version ?? '').trim()}`) : undefined,
+      artifactUuid: installable ? `art.sh.${hash16(`artifact:${identityKey}@${String(skill?.version ?? '').trim()}`)}` : undefined,
       upstreamVersion: String(skill?.version ?? '').trim().slice(0, 128),
       upstreamUpdatedAt: new Date(Number(skill?.updated_at) || Date.now()).toISOString(),
       upstreamCreatedAt: new Date(Number(skill?.created_at) || Date.now()).toISOString(),

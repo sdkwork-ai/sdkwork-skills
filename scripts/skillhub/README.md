@@ -32,9 +32,11 @@ SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:init
 
 That is the regression path for "a fresh database holds the aligned market
 data": `init` applies `database/ddl/baseline/postgres/0001_skills_baseline.sql`,
-then the `standard` seed profile (`database/seeds/seed.manifest.json`), then
-loads the staged catalog, then runs `check`. A database that the service
-initializes itself (migrations + seeds on boot) only needs the mirror layer:
+then every `database/migrations/postgres/*.up.sql` (the market-snapshot upgrade
+is `0004_skills_market_snapshot`), then the `standard` seed profile
+(`database/seeds/seed.manifest.json`), then loads the staged catalog, then runs
+`check`. A database that the service initializes itself (migrations + seeds on
+boot) only needs the mirror layer:
 
 ```sh
 # Rebuild the mirror after a reset, keeping the existing schema and seeds
@@ -44,10 +46,38 @@ SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:sync -- --skip-fetch
 SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:check
 ```
 
-`catalog:sync` runs fetch → load → check and is idempotent; `--reset` replaces
-the mirror rows (needed when keys or ids change), and `--init` runs the full
-initialization above. Seeds never truncate (the seed security gate forbids it)
-and the mirror owns its own id range, so the two layers coexist in either order.
+`catalog:sync` runs fetch → migrate → load → check and is idempotent; `--reset`
+replaces the mirror rows (needed when keys or ids change), and `--init` runs the
+full initialization above. Seeds never truncate (the seed security gate forbids
+it) and the mirror owns its own id range, so the two layers coexist in either
+order.
+
+### Deployment and installation
+
+Installation is not complete until the market data is written: a database that
+has only run migrations and seeds holds nine seeded packages and no catalog.
+The deploy step is the same job the initialization path runs, exposed on its
+own:
+
+```sh
+# Installation / upgrade step: schema upgrade, mirror upsert, audit, and the
+# admin-visibility report. Idempotent; safe to run on every deploy.
+SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:deploy
+```
+
+`catalog:deploy` fetches only the pages it is missing, upgrades the schema
+(`0004_skills_market_snapshot`), upserts packages/categories/bindings, writes
+one `skills_artifact` row per installable release, refreshes the market
+snapshot columns, then fails the deploy when any dataset or integrity rule does
+not match. Because the audit is part of the job, a deploy cannot silently ship
+an empty catalog: `check` compares the database against `counts.json` and exits
+non-zero on any shortfall.
+
+The mirror owns `skillhub.` package keys and the deterministic id range
+`4e15…`; every run is an upsert keyed by `(tenant_id, organization_id,
+package_key)`, so re-running on a deployed database updates rows in place. Set
+`SDKWORK_SKILLS_TENANT_ID` / `SDKWORK_SKILLS_ORGANIZATION_ID` to the tenant the
+admin app authenticates as (defaults `100001` / `0`, the seeded scope).
 
 ### Dataset coverage
 
@@ -148,14 +178,16 @@ upstream list returned without a slug; `uncategorized` counts records whose
 | `/api/v1/categories` level 1 | `skills_category` (`category_type = 'skill_market'`, `sort_weight = sortOrder`, `visible/status` from `active`) |
 | `subCategories[]` seen in skill records | `skills_category` level 2 (`parent_id` = its level-1 category) |
 | skill record | `skills_package` (display copy, tags, status 1, visibility 3) + `skills_definition` (`install_count = downloads`, `rating_count = stars`, `recommend_weight = downloads`, top 24 by downloads `featured = 1`) |
+| market snapshot | `skills_package` columns `icon_url`, `homepage_url`, `publisher_handle/name/verified`, `upstream_verified`, `serviceized`, `labels_json`, `upstream_created_at`, `upstream_updated_at` |
+| published release (`version`) | one `skills_artifact` row per installable record: `version_label = version`, `source_json = {kind:'skillhub', namespace, slug, version}`, `status = 'published'`, `published_at = updated_at` |
 | upstream install coordinate | one internal tag `skillhub:<handle>/<slug>` on installable records; the Skills page reads it back to install the record locally |
 | `category` + `subCategories[].key` | `skills_category_binding` |
 
 Ids are deterministic hashes of the upstream identity, so re-running the load
 updates rows instead of duplicating them. Mirrored packages carry the
-`skillhub.` key prefix and definitions the `skill.` key prefix; `--prune`
-soft-deletes mirror rows a later crawl no longer lists and never touches seeded
-or user-authored records.
+`skillhub.` key prefix, definitions the `skill.` key prefix, and release
+artifacts the `art.sh.` uuid prefix; `--prune` soft-deletes mirror rows a later
+crawl no longer lists and never touches seeded or user-authored records.
 
 The staged `/api/skills` page size is capped by upstream at 100; the crawler
 requests 100 per page.
@@ -168,6 +200,6 @@ requests 100 per page.
   grammar (`^skill\.[a-z0-9_-]+(\.[a-z0-9_-]+)*$`); case-folding collisions get
   a stable hash suffix, decided for the whole group so it cannot depend on page
   order.
-- `upstreamVersion` is staged for the install path but the current schema has no
-  column for it; the installed-skill ledger records the real version at install
-  time.
+- `upstreamVersion` is stored on the `skills_artifact` row and repeated in the
+  installed-skill ledger, so the admin artifacts view and a local install agree
+  on the release they mean.

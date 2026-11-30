@@ -65,7 +65,9 @@
     "catalog:verify": "cargo run -p sdkwork-skills-catalog-sync -- verify --dir var/skillhub-catalog",
     "catalog:sync": "node scripts/skillhub/sync.mjs",
     "catalog:init": "node scripts/skillhub/sync.mjs --init",
-    "catalog:check": "cargo run -q -p sdkwork-skills-catalog-sync -- check --dir var/skillhub-catalog"
+    "catalog:check": "cargo run -q -p sdkwork-skills-catalog-sync -- check --dir var/skillhub-catalog",
+    "catalog:deploy": "node scripts/skillhub/sync.mjs --deploy",
+    "catalog:probe": "cargo run -q -p sdkwork-skills-catalog-sync -- probe"
   },
   "exports": {
     ".": {

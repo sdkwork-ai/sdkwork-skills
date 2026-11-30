@@ -30,6 +30,7 @@ const rps = option('--rps', '2')
 const pass = option('--pass', 'p1')
 const reset = flag('--reset')
 const init = flag('--init')
+const deploy = flag('--deploy')
 const skipFetch = flag('--skip-fetch')
 const databaseArgs = []
 for (const name of ['--schema', '--database-url']) {
@@ -58,7 +59,10 @@ const syncArgs = ['run', '-q', '-p', 'sdkwork-skills-catalog-sync', '--', ...dat
 if (init) {
   run('initialize schema, seeds and mirror', cargo, [...syncArgs, 'init', '--dir', out, ...(reset ? ['--reset'] : [])])
 } else {
-  run('load mirror', cargo, [...syncArgs, 'load', '--dir', out, ...(reset ? ['--reset'] : [])])
+  // `--migrate` upgrades a database created from an older baseline before the
+  // load writes the market snapshot columns and the release artifacts.
+  run('migrate schema and load mirror', cargo, [...syncArgs, 'load', '--dir', out, '--migrate', ...(reset ? ['--reset'] : [])])
   run('audit datasets', cargo, [...syncArgs, 'check', '--dir', out])
+  if (deploy) run('report admin visibility', cargo, [...syncArgs, 'probe'])
 }
 process.stderr.write('[catalog] catalog synchronization complete\n')
