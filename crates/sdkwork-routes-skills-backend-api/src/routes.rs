@@ -5,10 +5,11 @@ use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService};
 
 use crate::handlers::{
     create_package, create_package_artifact, create_skill_capability, create_skill_category,
-    delete_package, delete_skill_category, list_package_artifacts, list_packages,
-    list_skill_capabilities, list_skill_categories, list_skills, move_skill_category,
-    retrieve_capability, retrieve_category, retrieve_package, update_package,
-    update_skill_capability, update_skill_category, BackendState,
+    delete_package, delete_skill_category, get_visibility_policy, list_package_artifacts,
+    list_packages, list_skill_capabilities, list_skill_categories, list_skills,
+    move_skill_category, retrieve_capability, retrieve_category, retrieve_package,
+    update_package, update_skill_capability, update_skill_category, update_visibility_policy,
+    BackendState,
 };
 use crate::paths;
 
@@ -53,6 +54,10 @@ where
         .route(
             paths::SKILL_CATEGORY_MOVE,
             axum::routing::post(move_skill_category::<R>),
+        )
+        .route(
+            paths::VISIBILITY_POLICY,
+            get(get_visibility_policy::<R>).put(update_visibility_policy::<R>),
         )
         .with_state(state)
 }

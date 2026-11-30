@@ -20,7 +20,7 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 18,
+  "ownerOnlyOperationCount": 20,
   "operations": [
     {
       "method": "GET",
@@ -111,6 +111,16 @@
       "method": "PATCH",
       "operationId": "skillPackages.update",
       "path": "/backend/v3/api/skill_packages/{packageId}"
+    },
+    {
+      "method": "GET",
+      "operationId": "visibilityPolicy.retrieve",
+      "path": "/backend/v3/api/skills/visibility_policy"
+    },
+    {
+      "method": "PUT",
+      "operationId": "visibilityPolicy.update",
+      "path": "/backend/v3/api/skills/visibility_policy"
     }
   ],
   "managedBy": "tools/skills_sdk_generator_runner.mjs",

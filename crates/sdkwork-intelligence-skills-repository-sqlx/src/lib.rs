@@ -13,7 +13,8 @@ use sdkwork_database_id::SnowflakeIdGenerator;
 use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsResult};
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillRecord,};
+    SkillPackageRecord, SkillRecord, VisibilityPolicyRecord};
+use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use sqlx::PgPool;
 
@@ -82,6 +83,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
         postgres::list_marketplace_skill_packages_page(
             &self.pool,
@@ -91,6 +93,7 @@ impl SkillsRepository for SqlxSkillsRepository {
             params,
             keyword,
             filter,
+            visibility,
         )
         .await
     }
@@ -101,6 +104,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         organization_id: u64,
         user_id: u64,
         package_id: u64,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<SkillPackageRecord> {
         postgres::get_marketplace_skill_package(
             &self.pool,
@@ -108,6 +112,7 @@ impl SkillsRepository for SqlxSkillsRepository {
             organization_id,
             user_id,
             package_id,
+            visibility,
         )
         .await
     }
@@ -140,6 +145,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
         postgres::list_skills_page(
             &self.pool,
@@ -149,6 +155,7 @@ impl SkillsRepository for SqlxSkillsRepository {
             params,
             keyword,
             filter,
+            visibility,
         )
         .await
     }
@@ -159,8 +166,41 @@ impl SkillsRepository for SqlxSkillsRepository {
         organization_id: u64,
         user_id: u64,
         skill_key: &str,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<SkillRecord> {
-        postgres::get_skill(&self.pool, tenant_id, organization_id, user_id, skill_key).await
+        postgres::get_skill(
+            &self.pool,
+            tenant_id,
+            organization_id,
+            user_id,
+            skill_key,
+            visibility,
+        )
+        .await
+    }
+
+    async fn get_visibility_policy(
+        &self,
+        tenant_id: u64,
+    ) -> SkillsResult<VisibilityPolicyRecord> {
+        postgres::get_visibility_policy(&self.pool, tenant_id).await
+    }
+
+    async fn update_visibility_policy(
+        &self,
+        tenant_id: u64,
+        role_restriction_enabled: bool,
+        expected_version: u64,
+        updated_by: u64,
+    ) -> SkillsResult<VisibilityPolicyRecord> {
+        postgres::update_visibility_policy(
+            &self.pool,
+            tenant_id,
+            role_restriction_enabled,
+            expected_version,
+            updated_by,
+        )
+        .await
     }
 
     async fn get_category(

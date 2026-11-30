@@ -57,6 +57,7 @@ where
                 context.organization_id,
                 context.actor_id,
                 package_id,
+                &context.viewer_role_codes,
             )
             .await?;
             list_installable_artifacts(
@@ -90,6 +91,7 @@ where
             context.organization_id,
             context.actor_id,
             &query,
+            &context.viewer_role_codes,
         )
         .await,
     )
@@ -112,6 +114,7 @@ where
             context.organization_id,
             context.actor_id,
             skill_key.as_str(),
+            &context.viewer_role_codes,
         )
         .await,
     )
@@ -134,6 +137,7 @@ where
             context.organization_id,
             context.actor_id,
             &query,
+            &context.viewer_role_codes,
         )
         .await,
     )
@@ -158,6 +162,7 @@ where
                 context.organization_id,
                 context.actor_id,
                 package_id,
+                &context.viewer_role_codes,
             )
             .await
         }
@@ -469,6 +474,7 @@ where
                 context.organization_id,
                 context.actor_id,
                 package_id,
+                &context.viewer_role_codes,
             )
             .await?;
             let (subject_kind, subject_id) = match body.target {
@@ -545,6 +551,7 @@ where
                     context.organization_id,
                     context.actor_id,
                     current.package_id,
+                    &context.viewer_role_codes,
                 )
                 .await?;
             }
@@ -628,7 +635,9 @@ mod package_visibility_tests {
     use sdkwork_skills_contract::{
         SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
         SkillInstallationStatus, SkillLifecycleStatus, SkillRecord, SkillVisibility,
+        VisibilityPolicyRecord,
     };
+    use sdkwork_utils_rust::data_visibility::VisibilityFilter;
     use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
     use sdkwork_web_core::{
         ServerRequestId, WebApiSurface, WebAuthMode, WebRequestContext, WebTransportFacts,
@@ -790,6 +799,7 @@ mod package_visibility_tests {
             _params: OffsetListPageParams,
             _keyword: Option<&str>,
             _filter: &CatalogViewFilter,
+            _visibility: &VisibilityFilter,
         ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
             unused()
         }
@@ -800,6 +810,7 @@ mod package_visibility_tests {
             _organization_id: u64,
             _user_id: u64,
             package_id: u64,
+            _visibility: &VisibilityFilter,
         ) -> SkillsResult<SkillPackageRecord> {
             self.marketplace_reads.fetch_add(1, Ordering::SeqCst);
             self.visible_package
@@ -838,6 +849,7 @@ mod package_visibility_tests {
             _params: OffsetListPageParams,
             _keyword: Option<&str>,
             _filter: &CatalogViewFilter,
+            _visibility: &VisibilityFilter,
         ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
             unused()
         }
@@ -848,7 +860,30 @@ mod package_visibility_tests {
             _organization_id: u64,
             _user_id: u64,
             _skill_key: &str,
+            _visibility: &VisibilityFilter,
         ) -> SkillsResult<SkillRecord> {
+            unused()
+        }
+
+        async fn get_visibility_policy(
+            &self,
+            _tenant_id: u64,
+        ) -> SkillsResult<VisibilityPolicyRecord> {
+            Ok(VisibilityPolicyRecord {
+                role_restriction_enabled: false,
+                version: 1,
+                updated_at: String::new(),
+                updated_by: 0,
+            })
+        }
+
+        async fn update_visibility_policy(
+            &self,
+            _tenant_id: u64,
+            _role_restriction_enabled: bool,
+            _expected_version: u64,
+            _updated_by: u64,
+        ) -> SkillsResult<VisibilityPolicyRecord> {
             unused()
         }
 
@@ -1049,6 +1084,7 @@ mod package_visibility_tests {
             tenant_id: TENANT_ID,
             actor_id: ACTOR_ID,
             organization_id: ORGANIZATION_ID,
+            viewer_role_codes: Vec::new(),
         }
     }
 
@@ -1065,7 +1101,14 @@ mod package_visibility_tests {
         let service = SkillsService::new(stub.clone());
 
         let problem =
-            ensure_app_package_visible(&service, TENANT_ID, ORGANIZATION_ID, ACTOR_ID, PACKAGE_ID)
+            ensure_app_package_visible(
+                &service,
+                TENANT_ID,
+                ORGANIZATION_ID,
+                ACTOR_ID,
+                PACKAGE_ID,
+                &[],
+            )
                 .await
                 .expect_err("an invisible package must be rejected");
 
@@ -1079,7 +1122,14 @@ mod package_visibility_tests {
         let stub = StubSkillsRepository::with_visible_package();
         let service = SkillsService::new(stub.clone());
 
-        ensure_app_package_visible(&service, TENANT_ID, ORGANIZATION_ID, ACTOR_ID, PACKAGE_ID)
+        ensure_app_package_visible(
+            &service,
+            TENANT_ID,
+            ORGANIZATION_ID,
+            ACTOR_ID,
+            PACKAGE_ID,
+            &[],
+        )
             .await
             .expect("a catalog-visible package passes the guard");
         assert_eq!(1, stub.marketplace_reads());

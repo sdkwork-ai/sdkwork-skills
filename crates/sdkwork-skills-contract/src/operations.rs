@@ -21,6 +21,8 @@ pub const OP_UPDATE_CAPABILITY: &str = "skillCapabilities.update";
 pub const OP_CREATE_INSTALLATION: &str = "skillPackages.installations.create";
 pub const OP_UPDATE_INSTALLATION: &str = "skillInstallations.update";
 pub const OP_LIST_INSTALLATIONS: &str = "skillInstallations.list";
+pub const OP_GET_VISIBILITY_POLICY: &str = "visibilityPolicy.retrieve";
+pub const OP_UPDATE_VISIBILITY_POLICY: &str = "visibilityPolicy.update";
 
 /// Curated shelves of one catalog scope.
 pub const OP_LIST_FEATURED_SHELVES: &str = "featuredShelves.list";

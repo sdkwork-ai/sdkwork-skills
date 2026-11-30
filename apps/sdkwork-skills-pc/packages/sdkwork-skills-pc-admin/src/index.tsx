@@ -10,12 +10,15 @@ import {
   canManagePackagesInCategories,
   createSkillPackage,
   deleteSkillPackage,
+  getVisibilityPolicy,
   listManagedSkillCategories,
   listManagedSkillPackages,
   normalizeAllowedRoleCodes,
   updateSkillPackage,
+  updateVisibilityPolicy,
 } from '@sdkwork/skills-pc-admin-core';
 import type { ManagedSkillPackagesListParams } from '@sdkwork/skills-pc-admin-core';
+import type { VisibilityPolicyRecord } from '@sdkwork/skills-backend-sdk';
 
 import {
   AdminListPagination,
@@ -58,6 +61,8 @@ const SECONDARY_BUTTON_CLASS =
 const PRIMARY_BUTTON_CLASS =
   'rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-60';
 const ALERT_CLASS = 'admin-alert admin-alert--error';
+const VISIBILITY_OPTIONS = ['private', 'organization', 'tenant', 'public'] as const;
+type SkillVisibility = (typeof VISIBILITY_OPTIONS)[number];
 
 type CreatePackageForm = Omit<CreatePackageInput, 'initialArtifact'> & {
   initialArtifact: Omit<CreatePackageInput['initialArtifact'], 'source'> & {
@@ -128,6 +133,8 @@ export function AdminSkillsPage({
   const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_LIST_PAGE_SIZE);
   const [totalItems, setTotalItems] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [policy, setPolicy] = useState<VisibilityPolicyRecord | null>(null);
+  const [policySaving, setPolicySaving] = useState(false);
   // The category chips, the keyword, and the role scope all travel to the list
   // endpoint: the backend filters and paginates, so the totals stay honest and
   // a role-scoped view is one request rather than a client-side judgement.
@@ -208,6 +215,37 @@ export function AdminSkillsPage({
   }, [clients, listParams]);
 
   useEffect(() => {
+    let active = true;
+    getVisibilityPolicy(clients)
+      .then((record) => {
+        if (active) setPolicy(record);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : String(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [clients]);
+
+  async function toggleRoleRestriction(enabled: boolean) {
+    if (!policy) return;
+    setPolicySaving(true);
+    setError(null);
+    try {
+      const saved = await updateVisibilityPolicy(clients, {
+        roleRestrictionEnabled: enabled,
+        expectedVersion: policy.version,
+      });
+      setPolicy(saved);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPolicySaving(false);
+    }
+  }
+
+  useEffect(() => {
     if (!initialEditPackageId || packages.length === 0) return;
     const found = packages.find((item) => item.id === initialEditPackageId);
     if (found) setEditTarget(found);
@@ -286,6 +324,7 @@ export function AdminSkillsPage({
         ...(current.categories.length > 0 ? { categories: current.categories } : {}),
         ...(current.tags.length > 0 ? { tags: current.tags } : {}),
         allowedRoleCodes: normalizeAllowedRoleCodes(current.allowedRoleCodes ?? []),
+        visibility: current.visibility,
       });
       setEditTarget(null);
       await reload();
@@ -334,6 +373,42 @@ export function AdminSkillsPage({
           {error}
         </div>
       ) : null}
+
+      {/* Tenant policy: off keeps the catalog identical for every viewer; on
+          narrows each restricted package to its granted IAM roles. The server
+          enforces it, so this switch is a governance decision, not a client
+          filter. */}
+      <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+              {copy.admin.visibilityPolicy.title}
+            </h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+              {!policy
+                ? copy.admin.visibilityPolicy.loading
+                : policy.roleRestrictionEnabled
+                  ? copy.admin.visibilityPolicy.on
+                  : copy.admin.visibilityPolicy.off}
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={policy?.roleRestrictionEnabled ?? false}
+              disabled={!policy || policySaving}
+              onChange={(event) => {
+                void toggleRoleRestriction(event.target.checked);
+              }}
+            />
+            <span>
+              {policySaving
+                ? copy.admin.visibilityPolicy.saving
+                : copy.admin.visibilityPolicy.toggle}
+            </span>
+          </label>
+        </div>
+      </div>
 
       <div className="data-surface">
         {/* Catalog filters: keyword, category, and the operator's role scope.
@@ -426,6 +501,7 @@ export function AdminSkillsPage({
                   <th>{copy.admin.table.name}</th>
                   <th>{copy.admin.table.skillKey}</th>
                   <th>{copy.admin.table.categories}</th>
+                  <th>{copy.admin.table.visibility}</th>
                   <th>{copy.admin.table.roles}</th>
                   <th>{copy.admin.table.actions}</th>
                 </tr>
@@ -449,6 +525,11 @@ export function AdminSkillsPage({
                       ) : (
                         <span>{copy.admin.table.noValue}</span>
                       )}
+                    </td>
+                    <td>
+                      <span className="admin-badge admin-badge--info">
+                        {copy.admin.visibility.options[item.visibility]}
+                      </span>
                     </td>
                     <td>
                       {item.allowedRoleCodes.length === 0
@@ -563,6 +644,22 @@ export function AdminSkillsPage({
             onChange={(allowedRoleCodes) => setForm({ ...form, allowedRoleCodes })}
             disabled={creating}
           />
+          <Field label={copy.admin.visibility.label} hint={copy.admin.visibility.hint}>
+            <select
+              className={INPUT_CLASS}
+              value={form.visibility ?? 'tenant'}
+              onChange={(event) =>
+                setForm({ ...form, visibility: event.target.value as SkillVisibility })
+              }
+              disabled={creating}
+            >
+              {VISIBILITY_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {copy.admin.visibility.options[option]}
+                </option>
+              ))}
+            </select>
+          </Field>
           <ArtifactSourceField
             key={artifactSourceKey}
             driveClient={clients.drive}
@@ -664,6 +761,25 @@ export function AdminSkillsPage({
               onChange={(allowedRoleCodes) => setEditTarget({ ...editTarget, allowedRoleCodes })}
               disabled={saving}
             />
+            <Field label={copy.admin.visibility.label} hint={copy.admin.visibility.hint}>
+              <select
+                className={INPUT_CLASS}
+                value={editTarget.visibility}
+                onChange={(event) =>
+                  setEditTarget({
+                    ...editTarget,
+                    visibility: event.target.value as SkillVisibility,
+                  })
+                }
+                disabled={saving}
+              >
+                {VISIBILITY_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {copy.admin.visibility.options[option]}
+                  </option>
+                ))}
+              </select>
+            </Field>
           </form>
         ) : null}
       </SurfaceDrawer>

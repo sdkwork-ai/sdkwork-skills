@@ -1,8 +1,27 @@
 import { backendApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, MoveSkillCategoryCommand, SdkWorkCommandData, SkillArtifactRecord, SkillArtifactsPageData, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand } from '../types';
+import type { CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, MoveSkillCategoryCommand, SdkWorkCommandData, SkillArtifactRecord, SkillArtifactsPageData, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, VisibilityPolicyRecord } from '../types';
 
+
+export class SkillsVisibilityPolicyApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** visibilityPolicy.retrieve */
+  async retrieve(requestOptions?: ApiRequestOptions): Promise<VisibilityPolicyRecord> {
+    return this.client.request<VisibilityPolicyRecord>(backendApiPath(`/skills/visibility_policy`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
+  }
+
+/** visibilityPolicy.update */
+  async update(body: UpdateVisibilityPolicyCommand, requestOptions?: ApiRequestOptions): Promise<VisibilityPolicyRecord> {
+    return this.client.request<VisibilityPolicyRecord>(backendApiPath(`/skills/visibility_policy`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'PUT' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+}
 
 export interface SkillsSkillCategoriesListParams {
   page?: number;
@@ -221,12 +240,14 @@ export class SkillsApi {
   public readonly skillPackages: SkillsSkillPackagesApi;
   public readonly skillCapabilities: SkillsSkillCapabilitiesApi;
   public readonly skillCategories: SkillsSkillCategoriesApi;
+  public readonly visibilityPolicy: SkillsVisibilityPolicyApi;
 
   constructor(client: HttpClient) {
     this.marketplace = new SkillsMarketplaceApi(client);
     this.skillPackages = new SkillsSkillPackagesApi(client);
     this.skillCapabilities = new SkillsSkillCapabilitiesApi(client);
     this.skillCategories = new SkillsSkillCategoriesApi(client);
+    this.visibilityPolicy = new SkillsVisibilityPolicyApi(client);
   }
 
 }

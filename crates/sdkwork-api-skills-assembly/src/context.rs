@@ -27,6 +27,7 @@ impl DomainContextInjector for SkillsDomainContextInjector {
                     tenant_id,
                     actor_id,
                     organization_id,
+                    viewer_role_codes: principal.role_codes().to_vec(),
                 });
             }
             WebApiSurface::BackendApi => {

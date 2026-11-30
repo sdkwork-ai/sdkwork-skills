@@ -14,6 +14,8 @@ import type {
   UpdateSkillCapabilityCommand,
   UpdateSkillCategoryCommand,
   UpdateSkillPackageCommand,
+  UpdateVisibilityPolicyCommand,
+  VisibilityPolicyRecord,
 } from '@sdkwork/skills-backend-sdk';
 
 import type { SkillsBackendClients } from '../clients';
@@ -74,6 +76,21 @@ export async function deleteSkillPackage(
   packageId: string,
 ): Promise<void> {
   return clients.backend.skills.skillPackages.delete(packageId);
+}
+
+/** Reads the tenant's role-restriction switch for the skill catalog. */
+export async function getVisibilityPolicy(
+  clients: SkillsBackendClients,
+): Promise<VisibilityPolicyRecord> {
+  return clients.backend.skills.visibilityPolicy.retrieve();
+}
+
+/** Flips the tenant's role-restriction switch with optimistic concurrency. */
+export async function updateVisibilityPolicy(
+  clients: SkillsBackendClients,
+  input: UpdateVisibilityPolicyCommand,
+): Promise<VisibilityPolicyRecord> {
+  return clients.backend.skills.visibilityPolicy.update(input);
 }
 
 export async function listPackageArtifacts(

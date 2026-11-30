@@ -10,11 +10,16 @@ use sdkwork_routes_skills_common::{
     create_artifact, create_capability, create_category, create_skill_package, delete_category,
     delete_skill_package, finish_api_json, finish_created_api_json, finish_no_content,
     get_capability, get_category, get_skill_package, list_artifacts, list_capabilities,
-    list_categories, list_hub_skills, list_skill_packages, move_category, parse_resource_id,
-    update_capability, update_category, update_skill_package, ApiProblem,
+    list_categories, list_hub_skills_admin, list_skill_packages, move_category,
+    parse_resource_id, update_capability, update_category, update_skill_package, ApiProblem,
     CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
     CreateSkillPackageCommand, MoveSkillCategoryCommand, SdkWorkListQuery, SkillCategoryListQuery,
     UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand,
+    UpdateVisibilityPolicyCommand,
+};
+use sdkwork_routes_skills_common::{
+    get_visibility_policy as get_visibility_policy_op,
+    update_visibility_policy as update_visibility_policy_op,
 };
 use sdkwork_skills_contract::{normalize_allowed_role_codes, SkillCategoryType};
 use sdkwork_web_core::WebRequestContext;
@@ -66,12 +71,47 @@ where
 {
     finish_api_json(
         &ctx,
-        list_hub_skills(
+        list_hub_skills_admin(
             state.service.as_ref(),
             context.tenant_id,
             context.organization_id,
             context.operator_id,
             &query,
+        )
+        .await,
+    )
+}
+
+pub(crate) async fn get_visibility_policy<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        get_visibility_policy_op(state.service.as_ref(), context.tenant_id).await,
+    )
+}
+
+pub(crate) async fn update_visibility_policy<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Json(body): Json<UpdateVisibilityPolicyCommand>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        update_visibility_policy_op(
+            state.service.as_ref(),
+            context.tenant_id,
+            &body,
+            context.operator_id,
         )
         .await,
     )

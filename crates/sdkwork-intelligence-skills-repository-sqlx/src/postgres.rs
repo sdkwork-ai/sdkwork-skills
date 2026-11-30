@@ -5,9 +5,10 @@ use sdkwork_intelligence_skills_service::{SkillsResult, SkillsServiceError};
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord,
     SkillCategoryRecord, SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord,
-    SkillRecord,
+    SkillRecord, VisibilityPolicyRecord, normalize_allowed_role_codes,
 };
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams, LIST_TOTAL_SQL_COLUMN};
+use sdkwork_utils_rust::data_visibility::{role_restricted_predicate, VisibilityFilter};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::json_util::{
@@ -49,9 +50,9 @@ fn row_to_package(row: &sqlx::postgres::PgRow) -> SkillsResult<SkillPackageRecor
             "tags_json",
         )?,
         allowed_role_codes: string_list_from_json(
-            &row.try_get::<String, _>("allowed_role_codes")
+            &row.try_get::<String, _>("allowed_role_codes_json")
                 .map_err(map_sqlx)?,
-            "allowed_role_codes",
+            "allowed_role_codes_json",
         )?,
         status: lifecycle(row.try_get("status").map_err(map_sqlx)?)?,
         visibility: visibility(row.try_get("visibility").map_err(map_sqlx)?)?,
@@ -100,9 +101,9 @@ fn row_to_skill(row: &sqlx::postgres::PgRow) -> SkillsResult<SkillRecord> {
             "tags_json",
         )?,
         allowed_role_codes: string_list_from_json(
-            &row.try_get::<String, _>("allowed_role_codes")
+            &row.try_get::<String, _>("allowed_role_codes_json")
                 .map_err(map_sqlx)?,
-            "allowed_role_codes",
+            "allowed_role_codes_json",
         )?,
         version: int64_to_uint64(row.try_get("version").map_err(map_sqlx)?, "version")?,
         created_at: timestamp_to_rfc3339(row.try_get("created_at").map_err(map_sqlx)?),
@@ -270,7 +271,13 @@ const PACKAGE_SELECT: &str = r#"
                JOIN skills_category c ON c.id = b.category_id AND c.deleted_at IS NULL
                WHERE b.skill_id = s.id
            ), '[]') AS category_codes_json,
-           p.tags_json, p.allowed_role_codes, p.status, p.visibility, p.featured,
+           p.tags_json,
+           COALESCE((
+               SELECT jsonb_agg(vg.role_code ORDER BY vg.role_code)::text
+               FROM skills_visibility_grant vg
+               WHERE vg.tenant_id = p.tenant_id AND vg.resource_id = p.id
+           ), '[]') AS allowed_role_codes_json,
+           p.status, p.visibility, p.featured,
            p.sort_weight, p.version,
            p.created_at, p.updated_at, p.deleted_at
     FROM skills_package p
@@ -287,7 +294,12 @@ const SKILL_SELECT: &str = r#"
                JOIN skills_category c ON c.id = b.category_id AND c.deleted_at IS NULL
                WHERE b.skill_id = s.id
            ), '[]') AS category_codes_json,
-           s.enabled, s.featured, s.install_count, p.tags_json, p.allowed_role_codes,
+           s.enabled, s.featured, s.install_count, p.tags_json,
+           COALESCE((
+               SELECT jsonb_agg(vg.role_code ORDER BY vg.role_code)::text
+               FROM skills_visibility_grant vg
+               WHERE vg.tenant_id = p.tenant_id AND vg.resource_id = p.id
+           ), '[]') AS allowed_role_codes_json,
            s.version,
            s.created_at, s.updated_at, s.deleted_at
     FROM skills_definition s
@@ -342,20 +354,22 @@ fn catalog_category_predicate(category_param: &str) -> String {
     )
 }
 
-/// Role half of the catalog view, mirroring `CatalogViewFilter::allows_roles`.
+/// Admin preview filter over the normalized grant table.
 ///
-/// An empty scope keeps the all-data view, an empty assignment is open to every
-/// role, and a populated scope matches the records naming one of its codes.
-/// `role_param` is the positional placeholder holding the text array of
-/// normalized (canonical lowercase) caller role codes.
+/// The backend-admin catalog is a management view: an empty scope keeps every
+/// package, and a populated scope narrows to open packages plus those granting
+/// one of its codes. This is a view filter, not the security boundary — the
+/// consumer marketplace applies the tenant policy instead.
 fn catalog_role_scope_predicate(role_param: &str) -> String {
     format!(
         "(cardinality({role_param}::text[]) = 0
-          OR jsonb_array_length(p.allowed_role_codes::jsonb) = 0
+          OR p.role_restricted = FALSE
           OR EXISTS (
               SELECT 1
-              FROM jsonb_array_elements_text(p.allowed_role_codes::jsonb) AS allowed_role(code)
-              WHERE lower(allowed_role.code) = ANY({role_param}::text[])
+              FROM skills_visibility_grant preview_grant
+              WHERE preview_grant.tenant_id = p.tenant_id
+                AND preview_grant.resource_id = p.id
+                AND preview_grant.role_code = ANY({role_param}::text[])
           ))"
     )
 }
@@ -574,20 +588,193 @@ pub async fn get_skill_package(
         .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))
 }
 
+/// The tenant's role-restriction policy for this catalog.
+///
+/// A tenant that never configured the catalog reads the default policy
+/// (restriction off, version 1) without materializing a row; the first admin
+/// write creates it.
+pub async fn get_visibility_policy(
+    pool: &PgPool,
+    tenant_id: u64,
+) -> SkillsResult<VisibilityPolicyRecord> {
+    let row = sqlx::query(
+        "SELECT role_restriction_enabled, version, updated_at, updated_by
+         FROM skills_visibility_policy WHERE tenant_id = $1",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .fetch_optional(pool)
+    .await
+    .map_err(map_sqlx)?;
+    match row {
+        Some(row) => Ok(VisibilityPolicyRecord {
+            role_restriction_enabled: row.try_get("role_restriction_enabled").map_err(map_sqlx)?,
+            version: int64_to_uint64(row.try_get("version").map_err(map_sqlx)?, "version")?,
+            updated_at: timestamp_to_rfc3339(row.try_get("updated_at").map_err(map_sqlx)?),
+            updated_by: int64_to_uint64(
+                row.try_get("updated_by").map_err(map_sqlx)?,
+                "updated_by",
+            )?,
+        }),
+        None => Ok(VisibilityPolicyRecord {
+            role_restriction_enabled: false,
+            version: 1,
+            updated_at: String::new(),
+            updated_by: 0,
+        }),
+    }
+}
+
+/// Turns role restriction on or off for one tenant with optimistic concurrency.
+///
+/// `expected_version = 0` creates the tenant's first policy row; any other
+/// value must match the stored version.
+pub async fn update_visibility_policy(
+    pool: &PgPool,
+    tenant_id: u64,
+    role_restriction_enabled: bool,
+    expected_version: u64,
+    updated_by: u64,
+) -> SkillsResult<VisibilityPolicyRecord> {
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    let tenant = uint64_to_int64(tenant_id, "tenant_id")?;
+    let existing = sqlx::query_scalar::<_, i64>(
+        "SELECT version FROM skills_visibility_policy WHERE tenant_id = $1 FOR UPDATE",
+    )
+    .bind(tenant)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+
+    match existing {
+        None if expected_version != 0 => {
+            return Err(SkillsServiceError::Conflict(
+                "visibility policy was created concurrently".to_string(),
+            ));
+        }
+        None => {
+            sqlx::query(
+                "INSERT INTO skills_visibility_policy
+                     (tenant_id, role_restriction_enabled, version, updated_at, updated_by)
+                 VALUES ($1, $2, 1, CURRENT_TIMESTAMP, $3)",
+            )
+            .bind(tenant)
+            .bind(role_restriction_enabled)
+            .bind(uint64_to_int64(updated_by, "updated_by")?)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+        }
+        Some(version) if int64_to_uint64(version, "version")? != expected_version => {
+            return Err(SkillsServiceError::Conflict(
+                "visibility policy version changed".to_string(),
+            ));
+        }
+        Some(_) => {
+            sqlx::query(
+                "UPDATE skills_visibility_policy
+                 SET role_restriction_enabled = $2,
+                     version = version + 1,
+                     updated_at = CURRENT_TIMESTAMP,
+                     updated_by = $3
+                 WHERE tenant_id = $1",
+            )
+            .bind(tenant)
+            .bind(role_restriction_enabled)
+            .bind(uint64_to_int64(updated_by, "updated_by")?)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+        }
+    }
+
+    let record = get_visibility_policy_in_tx(&mut tx, tenant_id).await?;
+    tx.commit().await.map_err(map_sqlx)?;
+    Ok(record)
+}
+
+async fn get_visibility_policy_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: u64,
+) -> SkillsResult<VisibilityPolicyRecord> {
+    let row = sqlx::query(
+        "SELECT role_restriction_enabled, version, updated_at, updated_by
+         FROM skills_visibility_policy WHERE tenant_id = $1",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(map_sqlx)?;
+    Ok(VisibilityPolicyRecord {
+        role_restriction_enabled: row.try_get("role_restriction_enabled").map_err(map_sqlx)?,
+        version: int64_to_uint64(row.try_get("version").map_err(map_sqlx)?, "version")?,
+        updated_at: timestamp_to_rfc3339(row.try_get("updated_at").map_err(map_sqlx)?),
+        updated_by: int64_to_uint64(row.try_get("updated_by").map_err(map_sqlx)?, "updated_by")?,
+    })
+}
+
+/// Replaces every role grant of one package and keeps `role_restricted` in the
+/// same transaction.
+async fn replace_visibility_grants(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: u64,
+    package_id: u64,
+    role_codes: &[String],
+) -> SkillsResult<()> {
+    let tenant = uint64_to_int64(tenant_id, "tenant_id")?;
+    let resource = uint64_to_int64(package_id, "package_id")?;
+    let grants = normalize_allowed_role_codes(role_codes);
+    sqlx::query("DELETE FROM skills_visibility_grant WHERE tenant_id = $1 AND resource_id = $2")
+        .bind(tenant)
+        .bind(resource)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_sqlx)?;
+    if !grants.is_empty() {
+        sqlx::query(
+            "INSERT INTO skills_visibility_grant (tenant_id, resource_id, role_code)
+             SELECT $1, $2, UNNEST($3::text[])",
+        )
+        .bind(tenant)
+        .bind(resource)
+        .bind(&grants)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_sqlx)?;
+    }
+    sqlx::query(
+        "UPDATE skills_package SET role_restricted = $3
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(resource)
+    .bind(!grants.is_empty())
+    .execute(&mut **tx)
+    .await
+    .map_err(map_sqlx)?;
+    Ok(())
+}
+
 /// Paged marketplace skill package listing over `PACKAGE_SELECT`.
-fn marketplace_skill_packages_page_sql() -> String {
+///
+/// The role predicate is only in the statement when the tenant's policy is
+/// enabled, so a deployment that never opted in pays no subquery cost.
+fn marketplace_skill_packages_page_sql(role_restriction_enabled: bool) -> String {
     let category_predicate = catalog_category_predicate("$7");
-    let role_predicate = catalog_role_scope_predicate("$8");
+    let role_predicate = role_restriction_enabled
+        .then(|| {
+            format!("AND {}", role_restricted_predicate("p", "skills_visibility_grant", "$8"))
+        })
+        .unwrap_or_default();
     format!(
         "SELECT package_rows.*, COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
          FROM ({PACKAGE_SELECT}
                WHERE p.tenant_id = $1 AND p.deleted_at IS NULL AND p.status = 1
                  AND (p.visibility IN (1, 3)
                       OR (p.visibility = 2 AND p.organization_id = $2)
-                      OR (p.visibility = 0 AND p.owner_user_id = $3))
+                  OR (p.visibility = 0 AND p.owner_user_id = $3))
                  AND ($4 = '%' OR p.display_name ILIKE $4 OR p.package_key ILIKE $4 OR p.code ILIKE $4)
                  AND {category_predicate}
-                 AND {role_predicate}
+                 {role_predicate}
          ) package_rows
          ORDER BY featured DESC, sort_weight DESC, updated_at DESC, code ASC LIMIT $5 OFFSET $6"
     )
@@ -601,31 +788,38 @@ pub async fn list_marketplace_skill_packages_page(
     params: OffsetListPageParams,
     keyword: Option<&str>,
     filter: &CatalogViewFilter,
+    visibility: &VisibilityFilter,
 ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
-    let sql = marketplace_skill_packages_page_sql();
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+    let sql = marketplace_skill_packages_page_sql(visibility.is_enabled());
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
         .bind(uint64_to_int64(organization_id, "organization_id")?)
         .bind(uint64_to_int64(user_id, "user_id")?)
         .bind(search_pattern(keyword))
         .bind(params.page_size)
         .bind(params.offset)
-        .bind(filter.category_code())
-        .bind(filter.role_codes().to_vec())
+        .bind(filter.category_code());
+    if visibility.is_enabled() {
+        query = query.bind(visibility.viewer().role_codes().to_vec());
+    }
+    let rows = query
         .fetch_all(pool)
         .await
         .map_err(map_sqlx)?;
     let (items, mut total) = page(rows, row_to_package)?;
     if needs_first_page_refetch(items.len(), params.offset) {
-        let first_page_row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        let mut first_page_query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(uint64_to_int64(tenant_id, "tenant_id")?)
             .bind(uint64_to_int64(organization_id, "organization_id")?)
             .bind(uint64_to_int64(user_id, "user_id")?)
             .bind(search_pattern(keyword))
             .bind(1_i64)
             .bind(0_i64)
-            .bind(filter.category_code())
-            .bind(filter.role_codes().to_vec())
+            .bind(filter.category_code());
+        if visibility.is_enabled() {
+            first_page_query = first_page_query.bind(visibility.viewer().role_codes().to_vec());
+        }
+        let first_page_row = first_page_query
             .fetch_optional(pool)
             .await
             .map_err(map_sqlx)?;
@@ -640,20 +834,30 @@ pub async fn get_marketplace_skill_package(
     organization_id: u64,
     user_id: u64,
     package_id: u64,
+    visibility: &VisibilityFilter,
 ) -> SkillsResult<SkillPackageRecord> {
+    let role_predicate = visibility
+        .is_enabled()
+        .then(|| format!("AND {}", role_restricted_predicate("p", "skills_visibility_grant", "$5")))
+        .unwrap_or_default();
     let sql = format!(
         "{PACKAGE_SELECT}
          WHERE p.tenant_id = $1 AND p.id = $2 AND p.status = 1 AND p.deleted_at IS NULL
            AND (p.visibility IN (1, 3)
                 OR (p.visibility = 2 AND p.organization_id = $3)
                 OR (p.visibility = 0 AND p.owner_user_id = $4))
+           {role_predicate}
          LIMIT 1"
     );
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
         .bind(uint64_to_int64(package_id, "package_id")?)
         .bind(uint64_to_int64(organization_id, "organization_id")?)
-        .bind(uint64_to_int64(user_id, "user_id")?)
+        .bind(uint64_to_int64(user_id, "user_id")?);
+    if visibility.is_enabled() {
+        query = query.bind(visibility.viewer().role_codes().to_vec());
+    }
+    let row = query
         .fetch_optional(pool)
         .await
         .map_err(map_sqlx)?;
@@ -664,9 +868,13 @@ pub async fn get_marketplace_skill_package(
 }
 
 /// Paged marketplace skill listing over `SKILL_SELECT`.
-fn skills_page_sql() -> String {
+fn skills_page_sql(role_restriction_enabled: bool) -> String {
     let category_predicate = catalog_category_predicate("$7");
-    let role_predicate = catalog_role_scope_predicate("$8");
+    let role_predicate = role_restriction_enabled
+        .then(|| {
+            format!("AND {}", role_restricted_predicate("p", "skills_visibility_grant", "$8"))
+        })
+        .unwrap_or_default();
     format!(
         "SELECT skill_rows.*, COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
          FROM ({SKILL_SELECT}
@@ -677,7 +885,7 @@ fn skills_page_sql() -> String {
                       OR (p.visibility = 0 AND p.owner_user_id = $3))
                  AND ($4 = '%' OR p.display_name ILIKE $4 OR s.skill_key ILIKE $4 OR COALESCE(p.summary, '') ILIKE $4)
                  AND {category_predicate}
-                 AND {role_predicate}
+                 {role_predicate}
          ) skill_rows
          ORDER BY featured DESC, updated_at DESC, skill_key ASC LIMIT $5 OFFSET $6"
     )
@@ -691,31 +899,38 @@ pub async fn list_skills_page(
     params: OffsetListPageParams,
     keyword: Option<&str>,
     filter: &CatalogViewFilter,
+    visibility: &VisibilityFilter,
 ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
-    let sql = skills_page_sql();
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+    let sql = skills_page_sql(visibility.is_enabled());
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
         .bind(uint64_to_int64(organization_id, "organization_id")?)
         .bind(uint64_to_int64(user_id, "user_id")?)
         .bind(search_pattern(keyword))
         .bind(params.page_size)
         .bind(params.offset)
-        .bind(filter.category_code())
-        .bind(filter.role_codes().to_vec())
+        .bind(filter.category_code());
+    if visibility.is_enabled() {
+        query = query.bind(visibility.viewer().role_codes().to_vec());
+    }
+    let rows = query
         .fetch_all(pool)
         .await
         .map_err(map_sqlx)?;
     let (items, mut total) = page(rows, row_to_skill)?;
     if needs_first_page_refetch(items.len(), params.offset) {
-        let first_page_row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        let mut first_page_query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(uint64_to_int64(tenant_id, "tenant_id")?)
             .bind(uint64_to_int64(organization_id, "organization_id")?)
             .bind(uint64_to_int64(user_id, "user_id")?)
             .bind(search_pattern(keyword))
             .bind(1_i64)
             .bind(0_i64)
-            .bind(filter.category_code())
-            .bind(filter.role_codes().to_vec())
+            .bind(filter.category_code());
+        if visibility.is_enabled() {
+            first_page_query = first_page_query.bind(visibility.viewer().role_codes().to_vec());
+        }
+        let first_page_row = first_page_query
             .fetch_optional(pool)
             .await
             .map_err(map_sqlx)?;
@@ -730,7 +945,12 @@ pub async fn get_skill(
     organization_id: u64,
     user_id: u64,
     skill_key: &str,
+    visibility: &VisibilityFilter,
 ) -> SkillsResult<SkillRecord> {
+    let role_predicate = visibility
+        .is_enabled()
+        .then(|| format!("AND {}", role_restricted_predicate("p", "skills_visibility_grant", "$5")))
+        .unwrap_or_default();
     let sql = format!(
         "{SKILL_SELECT}
          WHERE s.tenant_id = $1 AND s.skill_key = $2 AND s.deleted_at IS NULL
@@ -738,13 +958,18 @@ pub async fn get_skill(
            AND (p.visibility IN (1, 3)
                 OR (p.visibility = 2 AND p.organization_id = $3)
                 OR (p.visibility = 0 AND p.owner_user_id = $4))
+           {role_predicate}
          LIMIT 1"
     );
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
         .bind(skill_key)
         .bind(uint64_to_int64(organization_id, "organization_id")?)
-        .bind(uint64_to_int64(user_id, "user_id")?)
+        .bind(uint64_to_int64(user_id, "user_id")?);
+    if visibility.is_enabled() {
+        query = query.bind(visibility.viewer().role_codes().to_vec());
+    }
+    let row = query
         .fetch_optional(pool)
         .await
         .map_err(map_sqlx)?;
@@ -1265,13 +1490,12 @@ pub async fn create_skill_package(
 ) -> SkillsResult<SkillPackageRecord> {
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
     let tags_json = string_list_to_json(&record.tags, "tags")?;
-    let allowed_role_codes = string_list_to_json(&record.allowed_role_codes, "allowed_role_codes")?;
     let package_id = next_id(id_generator)?;
     let skill_id = next_id(id_generator)?;
     sqlx::query(
         "INSERT INTO skills_package (
              id, uuid, tenant_id, organization_id, owner_user_id, package_key, code,
-             display_name, summary, description, tags_json, allowed_role_codes, status,
+             display_name, summary, description, tags_json, role_restricted, status,
              visibility, featured, sort_weight, version
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,1)",
     )
@@ -1286,7 +1510,7 @@ pub async fn create_skill_package(
     .bind(&record.summary)
     .bind(&record.description)
     .bind(tags_json)
-    .bind(allowed_role_codes)
+    .bind(!record.allowed_role_codes.is_empty())
     .bind(record.status.as_db_code())
     .bind(record.visibility.as_db_code())
     .bind(i16::from(record.featured))
@@ -1294,6 +1518,13 @@ pub async fn create_skill_package(
     .execute(&mut *tx)
     .await
     .map_err(map_sqlx)?;
+    replace_visibility_grants(
+        &mut tx,
+        record.tenant_id,
+        int64_to_uint64(package_id, "package_id")?,
+        &record.allowed_role_codes,
+    )
+    .await?;
     sqlx::query(
         "INSERT INTO skills_definition (
              id, uuid, tenant_id, organization_id, skill_key, package_id, market_status,
@@ -1340,10 +1571,9 @@ pub async fn update_skill_package(
 ) -> SkillsResult<SkillPackageRecord> {
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
     let tags_json = string_list_to_json(&record.tags, "tags")?;
-    let allowed_role_codes = string_list_to_json(&record.allowed_role_codes, "allowed_role_codes")?;
     let updated = sqlx::query(
         "UPDATE skills_package SET display_name=$4, summary=$5, description=$6,
-                tags_json=$7, allowed_role_codes=$8, status=$9, visibility=$10,
+                tags_json=$7, role_restricted=$8, status=$9, visibility=$10,
                 featured=$11, sort_weight=$12,
                 version=version+1, updated_at=CURRENT_TIMESTAMP
          WHERE id=$1 AND tenant_id=$2 AND version=$3 AND deleted_at IS NULL",
@@ -1355,7 +1585,7 @@ pub async fn update_skill_package(
     .bind(&record.summary)
     .bind(&record.description)
     .bind(tags_json)
-    .bind(allowed_role_codes)
+    .bind(!record.allowed_role_codes.is_empty())
     .bind(record.status.as_db_code())
     .bind(record.visibility.as_db_code())
     .bind(i16::from(record.featured))
@@ -1368,6 +1598,13 @@ pub async fn update_skill_package(
             "skill package version changed".to_string(),
         ));
     }
+    replace_visibility_grants(
+        &mut tx,
+        record.tenant_id,
+        record.id,
+        &record.allowed_role_codes,
+    )
+    .await?;
     let skill_id = sqlx::query_scalar::<_, i64>(
         "UPDATE skills_definition SET market_status=$3, review_status=$4, enabled=$5, featured=$6,
                 version=version+1, updated_at=CURRENT_TIMESTAMP
@@ -1882,8 +2119,10 @@ mod page_tests {
         let statements = [
             skill_packages_page_sql(),
             owned_skill_packages_page_sql(),
-            marketplace_skill_packages_page_sql(),
-            skills_page_sql(),
+            marketplace_skill_packages_page_sql(false),
+            marketplace_skill_packages_page_sql(true),
+            skills_page_sql(false),
+            skills_page_sql(true),
             categories_page_sql(),
             capabilities_page_sql(),
             artifacts_page_sql(),
@@ -1914,5 +2153,19 @@ mod page_tests {
         assert!(needs_first_page_refetch(0, 20));
         assert!(!needs_first_page_refetch(0, 0));
         assert!(!needs_first_page_refetch(1, 20));
+    }
+
+    /// The role predicate is a policy decision: with the switch off the
+    /// statement must not touch the grant table at all, so a deployment that
+    /// never opted in cannot pay for the subquery or hide a row.
+    #[test]
+    fn marketplace_role_predicate_follows_the_policy_switch() {
+        let off = marketplace_skill_packages_page_sql(false);
+        let on = marketplace_skill_packages_page_sql(true);
+
+        assert!(!off.contains("role_restricted = FALSE"));
+        assert!(on.contains("role_restricted = FALSE"));
+        assert!(on.contains("p.role_restricted = FALSE"));
+        assert!(on.contains("visibility_grant.role_code = ANY($8::text[])"));
     }
 }

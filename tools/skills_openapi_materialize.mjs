@@ -536,6 +536,26 @@ const appSchemas = {
 const backendSchemas = {
   ...structuredClone(sdkWorkEnvelopeComponentSchemas),
   ...artifactSourceSchemas,
+  VisibilityPolicyRecord: strictObject(
+    ["roleRestrictionEnabled", "version", "updatedAt", "updatedBy"],
+    {
+      roleRestrictionEnabled: {
+        type: "boolean",
+        description:
+          "When false every viewer sees the same published catalog; when true a package with role grants is visible only to a viewer holding one of them.",
+      },
+      version: uint64StringProperty(),
+      updatedAt: timestamp,
+      updatedBy: uint64StringProperty(),
+    },
+  ),
+  UpdateVisibilityPolicyCommand: strictObject(
+    ["roleRestrictionEnabled", "expectedVersion"],
+    {
+      roleRestrictionEnabled: { type: "boolean" },
+      expectedVersion: uint64StringProperty(),
+    },
+  ),
   SkillRecord: domainSchemas.SkillRecord,
   SkillPackageRecord: domainSchemas.SkillPackageRecord,
   SkillArtifactRecord: domainSchemas.SkillArtifactRecord,
@@ -559,6 +579,7 @@ const backendSchemas = {
   ...registerResourceSchemas("SkillCategory", "SkillCategoryRecord"),
   ...registerListSchemas("SkillCapabilities", "SkillCapabilityRecord"),
   ...registerResourceSchemas("SkillCapability", "SkillCapabilityRecord"),
+  ...registerResourceSchemas("SkillVisibilityPolicy", "VisibilityPolicyRecord"),
 };
 
 function listResponse(name) {
@@ -670,6 +691,8 @@ const backendRoutes = [
   route("patch", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.update", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], "UpdateSkillCategoryCommand", "skills.categories.manage"),
   route("delete", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.delete", null, [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage", { successStatus: 204, rateLimitTier: "auth_critical" }),
   route("post", "/backend/v3/api/skill_categories/{categoryId}/move", "skillCategories.move", { $ref: "#/components/schemas/SdkWorkCommandResponse" }, [pathParam("categoryId", uint64StringProperty())], "MoveSkillCategoryCommand", "skills.categories.manage"),
+  route("get", "/backend/v3/api/skills/visibility_policy", "visibilityPolicy.retrieve", resourceResponse("SkillVisibilityPolicy"), [], null, "skills.packages.manage"),
+  route("put", "/backend/v3/api/skills/visibility_policy", "visibilityPolicy.update", resourceResponse("SkillVisibilityPolicy"), [], "UpdateVisibilityPolicyCommand", "skills.packages.manage"),
 ];
 
 function documentFor({ authority, componentSchemas, routes, serverUrl, title, surface }) {

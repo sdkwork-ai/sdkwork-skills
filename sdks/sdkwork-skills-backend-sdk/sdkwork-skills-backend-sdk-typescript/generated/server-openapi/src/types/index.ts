@@ -14,6 +14,8 @@ export type { SkillArtifactDriveFileSource } from './skill-artifact-drive-file-s
 export type { SkillArtifactDriveDirectorySource } from './skill-artifact-drive-directory-source';
 export type { SkillArtifactGitSource } from './skill-artifact-git-source';
 export type { SkillArtifactSource } from './skill-artifact-source';
+export type { VisibilityPolicyRecord } from './visibility-policy-record';
+export type { UpdateVisibilityPolicyCommand } from './update-visibility-policy-command';
 export type { SkillRecord } from './skill-record';
 export type { SkillPackageRecord } from './skill-package-record';
 export type { SkillArtifactRecord } from './skill-artifact-record';
@@ -47,3 +49,5 @@ export type { SkillCapabilitiesPageData } from './skill-capabilities-page-data';
 export type { SkillCapabilitiesListResponse } from './skill-capabilities-list-response';
 export type { SkillCapabilityResourceData } from './skill-capability-resource-data';
 export type { SkillCapabilityResponse } from './skill-capability-response';
+export type { SkillVisibilityPolicyResourceData } from './skill-visibility-policy-resource-data';
+export type { SkillVisibilityPolicyResponse } from './skill-visibility-policy-response';

@@ -226,10 +226,29 @@ pub struct SkillInstallationRecord {
 pub fn normalize_allowed_role_codes(values: &[String]) -> Vec<String> {
     let mut codes = values
         .iter()
-        .map(|value| value.trim().to_string())
+        .map(|value| value.trim().to_ascii_lowercase())
         .filter(|value| !value.is_empty())
         .collect::<Vec<_>>();
     codes.sort();
     codes.dedup();
     codes
+}
+
+/// One tenant's role-restriction switch for the Skill catalog.
+///
+/// `role_restriction_enabled = false` means every viewer sees the same
+/// published catalog. `true` means a package with grants is visible only to a
+/// viewer holding one of them; a package without grants stays open to every
+/// role.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisibilityPolicyRecord {
+    pub role_restriction_enabled: bool,
+    #[serde(with = "sdkwork_utils_rust::serde_uint64")]
+    pub version: u64,
+    /// RFC 3339 timestamp of the last change; empty for a tenant that never
+    /// configured the catalog (the effective policy is then the default).
+    pub updated_at: String,
+    #[serde(with = "sdkwork_utils_rust::serde_uint64")]
+    pub updated_by: u64,
 }

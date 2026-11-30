@@ -207,6 +207,18 @@ pub struct UpdateSkillPackageCommand {
     pub sort_weight: Option<i32>,
 }
 
+/// Backend-api tenant policy update for the Skill catalog.
+///
+/// `expected_version = 0` means "create the tenant's first policy row"; any
+/// other value must match the stored version or the request is a `409`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateVisibilityPolicyCommand {
+    pub role_restriction_enabled: bool,
+    #[serde(with = "sdkwork_utils_rust::serde_uint64")]
+    pub expected_version: u64,
+}
+
 /// App-api self-service package update. Marketplace publication fields
 /// (status, visibility, featured, sort_weight) are admin-managed through the
 /// backend surface and intentionally absent from the user self-service path.

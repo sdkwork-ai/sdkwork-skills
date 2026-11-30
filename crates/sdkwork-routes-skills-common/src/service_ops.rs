@@ -2,13 +2,15 @@ use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService, Skill
 use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord,
-    SkillInstallationRecord, SkillPackageRecord, SkillRecord,
+    SkillInstallationRecord, SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::{
     offset_list_page_data, PageInfo, PageMode, SdkWorkCommandData, SdkWorkPageData,
     SdkWorkResourceData,
 };
+use sdkwork_utils_rust::data_visibility::{VisibilityFilter, VisibilityPolicy, VisibilityViewer};
 
+use crate::commands::UpdateVisibilityPolicyCommand;
 use crate::list_query::SdkWorkListQuery;
 use crate::response::{item_data, ApiProblem, ApiResult};
 
@@ -33,7 +35,55 @@ pub fn parse_resource_id(value: &str, resource: &str) -> ApiResult<u64> {
         })
 }
 
+/// Loads the tenant policy and pairs it with the authenticated viewer's roles.
+///
+/// Every consumer catalog operation funnels through this helper, so no handler
+/// can accidentally apply grants without the policy switch (or vice versa).
+pub async fn catalog_visibility<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    viewer_role_codes: &[String],
+) -> ApiResult<VisibilityFilter> {
+    let record = service.get_visibility_policy(tenant_id).await?;
+    let policy = VisibilityPolicy {
+        role_restriction_enabled: record.role_restriction_enabled,
+        version: record.version,
+    };
+    Ok(VisibilityFilter::new(
+        &policy,
+        VisibilityViewer::new(viewer_role_codes.iter().cloned()),
+    ))
+}
+
 pub async fn list_hub_skills<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    user_id: u64,
+    query: &SdkWorkListQuery,
+    viewer_role_codes: &[String],
+) -> ApiResult<SdkWorkPageData<SkillRecord>> {
+    query.validate()?;
+    let params = query.offset_params()?;
+    let filter = query.catalog_filter();
+    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
+    let (items, total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            organization_id,
+            user_id,
+            params,
+            query.search_keyword(),
+            &filter,
+            &visibility,
+        )
+        .await?;
+    Ok(offset_list_page_data(items, total, params))
+}
+
+/// Backend-admin hub listing: a management view that ignores the tenant's
+/// role-restriction policy. Operators must see every row to govern it.
+pub async fn list_hub_skills_admin<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
     organization_id: u64,
@@ -43,6 +93,8 @@ pub async fn list_hub_skills<R: SkillsRepository>(
     query.validate()?;
     let params = query.offset_params()?;
     let filter = query.catalog_filter();
+    let visibility =
+        VisibilityFilter::new(&VisibilityPolicy::all_roles(), VisibilityViewer::default());
     let (items, total) = service
         .list_hub_skills_page(
             tenant_id,
@@ -51,6 +103,7 @@ pub async fn list_hub_skills<R: SkillsRepository>(
             params,
             query.search_keyword(),
             &filter,
+            &visibility,
         )
         .await?;
     Ok(offset_list_page_data(items, total, params))
@@ -62,10 +115,12 @@ pub async fn get_skill<R: SkillsRepository>(
     organization_id: u64,
     user_id: u64,
     skill_key: &str,
+    viewer_role_codes: &[String],
 ) -> ApiResult<SdkWorkResourceData<SkillRecord>> {
+    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
     Ok(item_data(
         service
-            .get_skill(tenant_id, organization_id, user_id, skill_key)
+            .get_skill(tenant_id, organization_id, user_id, skill_key, &visibility)
             .await?,
     ))
 }
@@ -114,10 +169,12 @@ pub async fn list_marketplace_skill_packages<R: SkillsRepository>(
     organization_id: u64,
     user_id: u64,
     query: &SdkWorkListQuery,
+    viewer_role_codes: &[String],
 ) -> ApiResult<SdkWorkPageData<SkillPackageRecord>> {
     query.validate()?;
     let params = query.offset_params()?;
     let filter = query.catalog_filter();
+    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
     let (items, total) = service
         .list_marketplace_skill_packages_page(
             tenant_id,
@@ -126,6 +183,7 @@ pub async fn list_marketplace_skill_packages<R: SkillsRepository>(
             params,
             query.search_keyword(),
             &filter,
+            &visibility,
         )
         .await?;
     Ok(offset_list_page_data(items, total, params))
@@ -137,10 +195,18 @@ pub async fn get_marketplace_skill_package<R: SkillsRepository>(
     organization_id: u64,
     user_id: u64,
     package_id: u64,
+    viewer_role_codes: &[String],
 ) -> ApiResult<SdkWorkResourceData<SkillPackageRecord>> {
+    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
     Ok(item_data(
         service
-            .get_marketplace_skill_package(tenant_id, organization_id, user_id, package_id)
+            .get_marketplace_skill_package(
+                tenant_id,
+                organization_id,
+                user_id,
+                package_id,
+                &visibility,
+            )
             .await?,
     ))
 }
@@ -160,9 +226,17 @@ pub async fn ensure_app_package_visible<R: SkillsRepository>(
     organization_id: u64,
     user_id: u64,
     package_id: u64,
+    viewer_role_codes: &[String],
 ) -> ApiResult<()> {
+    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
     service
-        .get_marketplace_skill_package(tenant_id, organization_id, user_id, package_id)
+        .get_marketplace_skill_package(
+            tenant_id,
+            organization_id,
+            user_id,
+            package_id,
+            &visibility,
+        )
         .await
         .map(|_package| ())
         .map_err(|error| match error {
@@ -433,4 +507,31 @@ pub async fn list_installations<R: SkillsRepository>(
         .list_installations_page(tenant_id, organization_id, subject_kind, subject_id, params)
         .await?;
     Ok(offset_list_page_data(items, total, params))
+}
+
+/// Reads the tenant's role-restriction policy for the Skill catalog.
+pub async fn get_visibility_policy<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+) -> ApiResult<SdkWorkResourceData<VisibilityPolicyRecord>> {
+    Ok(item_data(service.get_visibility_policy(tenant_id).await?))
+}
+
+/// Flips the tenant's role-restriction policy with optimistic concurrency.
+pub async fn update_visibility_policy<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    command: &UpdateVisibilityPolicyCommand,
+    updated_by: u64,
+) -> ApiResult<SdkWorkResourceData<VisibilityPolicyRecord>> {
+    Ok(item_data(
+        service
+            .update_visibility_policy(
+                tenant_id,
+                command.role_restriction_enabled,
+                command.expected_version,
+                updated_by,
+            )
+            .await?,
+    ))
 }

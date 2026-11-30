@@ -30,6 +30,7 @@ export {
   createSkillPackage,
   deleteSkillCategory,
   deleteSkillPackage,
+  getVisibilityPolicy,
   listManagedSkillCategories,
   listManagedSkillPackages,
   listPackageArtifacts,
@@ -38,5 +39,6 @@ export {
   updateSkillCapability,
   updateSkillCategory,
   updateSkillPackage,
+  updateVisibilityPolicy,
   type ManagedSkillPackagesListParams,
 } from './services';

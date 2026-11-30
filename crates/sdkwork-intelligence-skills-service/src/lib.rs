@@ -8,8 +8,9 @@ use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillArtifactStatus, SkillCapabilityRecord,
     SkillCategoryRecord, SkillInstallationRecord, SkillInstallationStatus, SkillLifecycleStatus,
-    SkillPackageRecord, SkillRecord,
+    SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
 };
+use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use thiserror::Error;
 
@@ -56,6 +57,7 @@ pub trait SkillsRepository: Send + Sync {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)>;
     async fn get_marketplace_skill_package(
         &self,
@@ -63,6 +65,7 @@ pub trait SkillsRepository: Send + Sync {
         organization_id: u64,
         user_id: u64,
         package_id: u64,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<SkillPackageRecord>;
     async fn create_skill_package(
         &self,
@@ -83,6 +86,7 @@ pub trait SkillsRepository: Send + Sync {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<(Vec<SkillRecord>, i64)>;
     async fn get_skill(
         &self,
@@ -90,7 +94,20 @@ pub trait SkillsRepository: Send + Sync {
         organization_id: u64,
         user_id: u64,
         skill_key: &str,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<SkillRecord>;
+
+    /// The tenant's role-restriction policy for this catalog.
+    async fn get_visibility_policy(&self, tenant_id: u64) -> SkillsResult<VisibilityPolicyRecord>;
+    /// Updates the policy with optimistic concurrency (`expected_version = 0`
+    /// creates the first row).
+    async fn update_visibility_policy(
+        &self,
+        tenant_id: u64,
+        role_restriction_enabled: bool,
+        expected_version: u64,
+        updated_by: u64,
+    ) -> SkillsResult<VisibilityPolicyRecord>;
 
     async fn get_category(
         &self,
@@ -218,9 +235,18 @@ impl<R: SkillsRepository> SkillsService<R> {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
         self.repository
-            .list_skills_page(tenant_id, organization_id, user_id, params, keyword, filter)
+            .list_skills_page(
+                tenant_id,
+                organization_id,
+                user_id,
+                params,
+                keyword,
+                filter,
+                visibility,
+            )
             .await
     }
 
@@ -230,10 +256,11 @@ impl<R: SkillsRepository> SkillsService<R> {
         organization_id: u64,
         user_id: u64,
         skill_key: &str,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<SkillRecord> {
         validation::validate_skill_key(skill_key)?;
         self.repository
-            .get_skill(tenant_id, organization_id, user_id, skill_key)
+            .get_skill(tenant_id, organization_id, user_id, skill_key, visibility)
             .await
     }
 
@@ -297,6 +324,7 @@ impl<R: SkillsRepository> SkillsService<R> {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
         self.repository
             .list_marketplace_skill_packages_page(
@@ -306,6 +334,7 @@ impl<R: SkillsRepository> SkillsService<R> {
                 params,
                 keyword,
                 filter,
+                visibility,
             )
             .await
     }
@@ -316,9 +345,40 @@ impl<R: SkillsRepository> SkillsService<R> {
         organization_id: u64,
         user_id: u64,
         package_id: u64,
+        visibility: &VisibilityFilter,
     ) -> SkillsResult<SkillPackageRecord> {
         self.repository
-            .get_marketplace_skill_package(tenant_id, organization_id, user_id, package_id)
+            .get_marketplace_skill_package(
+                tenant_id,
+                organization_id,
+                user_id,
+                package_id,
+                visibility,
+            )
+            .await
+    }
+
+    pub async fn get_visibility_policy(
+        &self,
+        tenant_id: u64,
+    ) -> SkillsResult<VisibilityPolicyRecord> {
+        self.repository.get_visibility_policy(tenant_id).await
+    }
+
+    pub async fn update_visibility_policy(
+        &self,
+        tenant_id: u64,
+        role_restriction_enabled: bool,
+        expected_version: u64,
+        updated_by: u64,
+    ) -> SkillsResult<VisibilityPolicyRecord> {
+        self.repository
+            .update_visibility_policy(
+                tenant_id,
+                role_restriction_enabled,
+                expected_version,
+                updated_by,
+            )
             .await
     }
 

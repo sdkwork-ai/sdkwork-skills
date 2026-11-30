@@ -9,6 +9,7 @@ use sdkwork_skills_contract::{
     SkillVisibility,
 };
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
+use sdkwork_utils_rust::data_visibility::{VisibilityFilter, VisibilityPolicy, VisibilityViewer};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 
@@ -16,6 +17,9 @@ use crate::SqlxSkillsRepository;
 
 const POSTGRES_BASELINE: &str =
     include_str!("../../../database/ddl/baseline/postgres/0001_skills_baseline.sql");
+const POSTGRES_VISIBILITY_MIGRATION: &str = include_str!(
+    "../../../database/migrations/postgres/0005_skills_role_visibility_policy.up.sql"
+);
 const POSTGRES_TEST_URL_ENV: &str = "SDKWORK_SKILLS_POSTGRES_URL";
 
 struct PostgresTestContext {
@@ -74,6 +78,10 @@ impl PostgresTestContext {
             .execute(&pool)
             .await
             .expect("reapply Skills PostgreSQL baseline idempotently");
+        sqlx::raw_sql(POSTGRES_VISIBILITY_MIGRATION)
+            .execute(&pool)
+            .await
+            .expect("apply Skills role visibility migration");
 
         let generator = SnowflakeIdGenerator::new(731).expect("create test Snowflake generator");
         let service = SkillsService::new(SqlxSkillsRepository::new(pool.clone(), generator));
@@ -102,6 +110,10 @@ impl PostgresTestContext {
         .expect("drop isolated Skills PostgreSQL test schema");
         admin_pool.close().await;
     }
+}
+
+fn all_roles_visibility() -> VisibilityFilter {
+    VisibilityFilter::new(&VisibilityPolicy::all_roles(), VisibilityViewer::default())
 }
 
 fn page(page: i64, page_size: i64) -> OffsetListPageParams {
@@ -282,6 +294,7 @@ async fn verify_marketplace_and_subject_installations(
             page(1, 10),
             Some("skill"),
             &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
         )
         .await
         .expect("list marketplace skills");
@@ -336,7 +349,7 @@ async fn verify_marketplace_and_subject_installations(
     assert_eq!(reinstalled.version, 2);
 
     let skill = service
-        .get_skill(tenant_id, 17, 23, "skill.code-review")
+        .get_skill(tenant_id, 17, 23, "skill.code-review", &all_roles_visibility())
         .await
         .expect("retrieve marketplace skill");
     assert_eq!(skill.install_count, 4);
@@ -783,6 +796,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
             page(1, 10),
             None,
             &coding_only,
+            &all_roles_visibility(),
         )
         .await
         .expect("list marketplace coding packages");
@@ -799,6 +813,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
             page(1, 10),
             None,
             &CatalogViewFilter::from_query(Some("writing"), None),
+            &all_roles_visibility(),
         )
         .await
         .expect("list writing skills");
@@ -813,6 +828,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
             page(1, 10),
             None,
             &operations_scope,
+            &all_roles_visibility(),
         )
         .await
         .expect("list skills inside the operations role scope");

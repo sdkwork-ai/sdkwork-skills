@@ -3,7 +3,8 @@ use sdkwork_skills_contract::{
     OP_DELETE_CATEGORY, OP_DELETE_SKILL_PACKAGE, OP_GET_CAPABILITY, OP_GET_CATEGORY,
     OP_GET_SKILL_PACKAGE, OP_LIST_ARTIFACTS, OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES,
     OP_LIST_SKILLS, OP_LIST_SKILL_PACKAGES, OP_MOVE_CATEGORY, OP_UPDATE_CAPABILITY,
-    OP_UPDATE_CATEGORY, OP_UPDATE_SKILL_PACKAGE, PERM_ARTIFACTS_MANAGE, PERM_CAPABILITIES_MANAGE,
+    OP_UPDATE_CATEGORY, OP_UPDATE_SKILL_PACKAGE, OP_GET_VISIBILITY_POLICY,
+    OP_UPDATE_VISIBILITY_POLICY, PERM_ARTIFACTS_MANAGE, PERM_CAPABILITIES_MANAGE,
     PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ, PERM_PACKAGES_MANAGE,
 };
 use sdkwork_web_core::{HttpMethod, HttpRoute, HttpRouteManifest, RateLimitTier};
@@ -33,6 +34,18 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         "/backend/v3/api/skills",
         OP_LIST_SKILLS,
         PERM_MARKETPLACE_READ,
+    ),
+    skills_admin_route(
+        HttpMethod::Get,
+        "/backend/v3/api/skills/visibility_policy",
+        OP_GET_VISIBILITY_POLICY,
+        PERM_PACKAGES_MANAGE,
+    ),
+    sensitive_skills_admin_route(
+        HttpMethod::Put,
+        "/backend/v3/api/skills/visibility_policy",
+        OP_UPDATE_VISIBILITY_POLICY,
+        PERM_PACKAGES_MANAGE,
     ),
     skills_admin_route(
         HttpMethod::Get,
