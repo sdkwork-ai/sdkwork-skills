@@ -110,12 +110,23 @@ export function AdminSkillsPage({
   roleCodes = [],
   assignableRoles,
   initialEditPackageId = null,
+  capabilityActions,
 }: {
   grantedPermissions?: readonly string[];
   roleCodes?: readonly string[];
   /** Tenant IAM role catalog; the picker falls back to the built-in set. */
   assignableRoles?: readonly { code: string; label: string }[];
   initialEditPackageId?: string | null;
+  /**
+   * Host-provided row actions for one Skill package.
+   *
+   * "Set featured" and "add to collection" are curated-placement decisions
+   * owned by the composing console (its featured shelves and its collection
+   * catalog), so the package catalog renders the slots the host fills rather
+   * than reaching into another package's transport. Omitting them leaves the
+   * row with its own edit/delete actions only.
+   */
+  capabilityActions?: ReactNode | ((item: SkillPackageRecord) => ReactNode);
 }) {
   const copy = useSkillsAdminCopy();
   const clients = useSkillsClients();
@@ -140,6 +151,9 @@ export function AdminSkillsPage({
   const [loading, setLoading] = useState(false);
   const [policy, setPolicy] = useState<VisibilityPolicyRecord | null>(null);
   const [policySaving, setPolicySaving] = useState(false);
+  const renderCapabilityActions = typeof capabilityActions === 'function'
+    ? capabilityActions
+    : () => capabilityActions ?? null;
   // The management page hosts the catalog and the featured curation of that
   // catalog side by side; the standalone /admin/featured route stays available.
   const [activeTab, setActiveTab] = useState<'catalog' | 'featured'>('catalog');
@@ -583,6 +597,7 @@ export function AdminSkillsPage({
                     </td>
                     <td>
                       <div className="flex gap-2">
+                        {renderCapabilityActions(item)}
                         <button
                           type="button"
                           className="admin-button admin-button--secondary"

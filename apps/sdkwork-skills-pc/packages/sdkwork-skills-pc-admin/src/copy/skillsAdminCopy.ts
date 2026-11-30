@@ -562,7 +562,7 @@ const zh: SkillsAdminCopy = {
     description: '维护技能包目录：创建技能包、绑定分类，并管理角色的可见范围。',
     tabs: {
       label: '技能管理分区',
-      catalog: '目录',
+      catalog: '技能',
       featured: '精选管理',
     },
     createPackage: '创建技能包',
