@@ -23,9 +23,10 @@ mod tests {
     #[test]
     fn combined_manifest_contains_each_owned_route_once() {
         let manifest = skills_api_route_manifest();
-        // 13 app-api routes (8 read/install + 5 self-service writes) +
-        // 16 backend-api routes.
-        assert_eq!(manifest.routes().len(), 29);
+        // 14 app-api routes (8 read/install + 5 self-service writes + the
+        // featured-shelf read) + 23 backend-api routes (including the three
+        // featured-shelf admin routes).
+        assert_eq!(manifest.routes().len(), 37);
 
         let mut identities = std::collections::HashSet::new();
         for route in manifest.routes() {
