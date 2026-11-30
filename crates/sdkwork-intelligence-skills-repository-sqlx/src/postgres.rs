@@ -646,7 +646,7 @@ pub async fn update_visibility_policy(
     .map_err(map_sqlx)?;
 
     match existing {
-        None if expected_version != 0 => {
+        None if expected_version > 1 => {
             return Err(SkillsServiceError::Conflict(
                 "visibility policy was created concurrently".to_string(),
             ));

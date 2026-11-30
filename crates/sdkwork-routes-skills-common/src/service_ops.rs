@@ -8,11 +8,20 @@ use sdkwork_utils_rust::{
     offset_list_page_data, PageInfo, PageMode, SdkWorkCommandData, SdkWorkPageData,
     SdkWorkResourceData,
 };
-use sdkwork_utils_rust::data_visibility::{VisibilityFilter, VisibilityPolicy, VisibilityViewer};
+use sdkwork_utils_rust::data_visibility::{
+    VisibilityFilter, VisibilityPolicy, VisibilityPolicyCache, VisibilityViewer,
+};
+use std::sync::OnceLock;
 
 use crate::commands::UpdateVisibilityPolicyCommand;
 use crate::list_query::SdkWorkListQuery;
 use crate::response::{item_data, ApiProblem, ApiResult};
+
+/// Consumer policy lookups are read-mostly; one entry per tenant.
+fn visibility_policy_cache() -> &'static VisibilityPolicyCache {
+    static POLICY_CACHE: OnceLock<VisibilityPolicyCache> = OnceLock::new();
+    POLICY_CACHE.get_or_init(|| VisibilityPolicyCache::new(30, 4096))
+}
 
 impl From<SkillsServiceError> for ApiProblem {
     fn from(error: SkillsServiceError) -> Self {
@@ -44,10 +53,18 @@ pub async fn catalog_visibility<R: SkillsRepository>(
     tenant_id: u64,
     viewer_role_codes: &[String],
 ) -> ApiResult<VisibilityFilter> {
-    let record = service.get_visibility_policy(tenant_id).await?;
-    let policy = VisibilityPolicy {
-        role_restriction_enabled: record.role_restriction_enabled,
-        version: record.version,
+    let cache = visibility_policy_cache();
+    let policy = match cache.get("skills", tenant_id) {
+        Some(policy) => policy,
+        None => {
+            let record = service.get_visibility_policy(tenant_id).await?;
+            let policy = VisibilityPolicy {
+                role_restriction_enabled: record.role_restriction_enabled,
+                version: record.version,
+            };
+            cache.insert("skills", tenant_id, policy.clone());
+            policy
+        }
     };
     Ok(VisibilityFilter::new(
         &policy,
@@ -524,14 +541,14 @@ pub async fn update_visibility_policy<R: SkillsRepository>(
     command: &UpdateVisibilityPolicyCommand,
     updated_by: u64,
 ) -> ApiResult<SdkWorkResourceData<VisibilityPolicyRecord>> {
-    Ok(item_data(
-        service
-            .update_visibility_policy(
-                tenant_id,
-                command.role_restriction_enabled,
-                command.expected_version,
-                updated_by,
-            )
-            .await?,
-    ))
+    let record = service
+        .update_visibility_policy(
+            tenant_id,
+            command.role_restriction_enabled,
+            command.expected_version,
+            updated_by,
+        )
+        .await?;
+    visibility_policy_cache().invalidate("skills", tenant_id);
+    Ok(item_data(record))
 }
