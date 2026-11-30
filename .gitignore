@@ -64,6 +64,9 @@ etc/**/*.local.*
 # Local artifacts and build output (do not commit)
 node_modules.stale.*/
 
+# Ad-hoc local probe scripts and scratch files
+**/.tmp-*
+
 # Build artifacts
 sdks/**/*.js
 sdks/**/*.d.ts
