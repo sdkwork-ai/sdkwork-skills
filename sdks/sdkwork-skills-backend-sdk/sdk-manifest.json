@@ -25,17 +25,17 @@
     {
       "method": "DELETE",
       "operationId": "featuredShelves.delete",
-      "path": "/backend/v3/api/featured_shelves/{scope}/{shelfCode}"
+      "path": "/backend/v3/api/skills/featured_shelves/{scope}/{shelfCode}"
     },
     {
       "method": "GET",
       "operationId": "featuredShelves.list",
-      "path": "/backend/v3/api/featured_shelves"
+      "path": "/backend/v3/api/skills/featured_shelves"
     },
     {
       "method": "PUT",
       "operationId": "featuredShelves.update",
-      "path": "/backend/v3/api/featured_shelves/{scope}/{shelfCode}"
+      "path": "/backend/v3/api/skills/featured_shelves/{scope}/{shelfCode}"
     },
     {
       "method": "GET",

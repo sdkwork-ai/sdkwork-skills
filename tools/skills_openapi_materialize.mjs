@@ -805,7 +805,7 @@ const backendRoutes = [
   route("put", "/backend/v3/api/skills/visibility_policy", "visibilityPolicy.update", resourceResponse("SkillVisibilityPolicy"), [], "UpdateVisibilityPolicyCommand", "skills.packages.manage"),
   route(
     "get",
-    "/backend/v3/api/featured_shelves",
+    "/backend/v3/api/skills/featured_shelves",
     "featuredShelves.list",
     listResponse("FeaturedShelves"),
     [
@@ -823,7 +823,7 @@ const backendRoutes = [
   ),
   route(
     "put",
-    "/backend/v3/api/featured_shelves/{scope}/{shelfCode}",
+    "/backend/v3/api/skills/featured_shelves/{scope}/{shelfCode}",
     "featuredShelves.update",
     resourceResponse("FeaturedShelf"),
     [
@@ -836,7 +836,7 @@ const backendRoutes = [
   ),
   route(
     "delete",
-    "/backend/v3/api/featured_shelves/{scope}/{shelfCode}",
+    "/backend/v3/api/skills/featured_shelves/{scope}/{shelfCode}",
     "featuredShelves.delete",
     null,
     [

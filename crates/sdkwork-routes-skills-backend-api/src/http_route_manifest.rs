@@ -152,19 +152,19 @@ const HTTP_ROUTES: &[HttpRoute] = &[
     ),
     skills_admin_route(
         HttpMethod::Get,
-        "/backend/v3/api/featured_shelves",
+        "/backend/v3/api/skills/featured_shelves",
         OP_LIST_FEATURED_SHELVES,
         PERM_PACKAGES_MANAGE,
     ),
     sensitive_skills_admin_route(
         HttpMethod::Put,
-        "/backend/v3/api/featured_shelves/{scope}/{shelfCode}",
+        "/backend/v3/api/skills/featured_shelves/{scope}/{shelfCode}",
         OP_UPSERT_FEATURED_SHELF,
         PERM_PACKAGES_MANAGE,
     ),
     sensitive_skills_admin_route(
         HttpMethod::Delete,
-        "/backend/v3/api/featured_shelves/{scope}/{shelfCode}",
+        "/backend/v3/api/skills/featured_shelves/{scope}/{shelfCode}",
         OP_DELETE_FEATURED_SHELF,
         PERM_PACKAGES_MANAGE,
     ),
@@ -172,4 +172,83 @@ const HTTP_ROUTES: &[HttpRoute] = &[
 
 pub fn backend_route_manifest() -> HttpRouteManifest {
     HttpRouteManifest::new(HTTP_ROUTES)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The featured-shelf admin routes belong to the skills catalog segment and
+    /// keep the operation ids and permissions they already declared.
+    #[test]
+    fn featured_shelf_routes_keep_their_contract_under_the_skills_segment() {
+        let manifest = backend_route_manifest();
+        for (method, path, operation_id, permission) in [
+            (
+                "GET",
+                "/backend/v3/api/skills/featured_shelves",
+                OP_LIST_FEATURED_SHELVES,
+                PERM_PACKAGES_MANAGE,
+            ),
+            (
+                "PUT",
+                "/backend/v3/api/skills/featured_shelves/skill/featured-picks",
+                OP_UPSERT_FEATURED_SHELF,
+                PERM_PACKAGES_MANAGE,
+            ),
+            (
+                "DELETE",
+                "/backend/v3/api/skills/featured_shelves/skill/featured-picks",
+                OP_DELETE_FEATURED_SHELF,
+                PERM_PACKAGES_MANAGE,
+            ),
+        ] {
+            let route = manifest
+                .match_route(method, path)
+                .unwrap_or_else(|| panic!("{method} {path} must be registered"));
+            assert_eq!(operation_id, route.operation_id, "{method} {path}");
+            assert_eq!(
+                Some(permission),
+                route.required_permission,
+                "{method} {path}"
+            );
+        }
+    }
+
+    /// Every featured-shelf route belongs to the skills segment, so no route
+    /// keeps the retired catalog-wide prefix and no alias is registered.
+    #[test]
+    fn featured_shelf_routes_share_only_the_skills_segment() {
+        let manifest = backend_route_manifest();
+        let featured: Vec<_> = manifest
+            .routes()
+            .iter()
+            .filter(|route| route.path.contains("featured_shelves"))
+            .collect();
+        assert_eq!(3, featured.len());
+        for route in featured {
+            assert!(
+                route
+                    .path
+                    .starts_with("/backend/v3/api/skills/featured_shelves"),
+                "{:?} {} is not namespaced under the skills segment",
+                route.method,
+                route.path
+            );
+        }
+    }
+
+    /// The path constants mirror the manifest so no featured-shelf handler can
+    /// fall back to the catalog-wide shared prefix.
+    #[test]
+    fn featured_shelf_path_constants_are_prefixed_with_the_skills_segment() {
+        assert_eq!(
+            "/backend/v3/api/skills/featured_shelves",
+            crate::paths::FEATURED_SHELVES
+        );
+        assert_eq!(
+            "/backend/v3/api/skills/featured_shelves/{scope}/{shelfCode}",
+            crate::paths::FEATURED_SHELF
+        );
+    }
 }

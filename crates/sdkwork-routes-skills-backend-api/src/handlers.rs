@@ -600,9 +600,9 @@ const FEATURED_SKILL_SCOPE: &str = "skill";
 
 /// Resolve the requested featured scope to this catalog's scope.
 ///
-/// The unified route carries `{scope}` so every catalog publishes the same
-/// path, but this service owns the Skill store only; another catalog's scope is
-/// a caller mistake rather than an empty shelf.
+/// The admin route is namespaced under `skills` and carries `{scope}` so this
+/// service owns the Skill store only; another catalog's scope is a caller
+/// mistake rather than an empty shelf.
 fn featured_skill_scope(scope: Option<&str>) -> Result<&'static str, ApiProblem> {
     match scope.map(str::trim).filter(|value| !value.is_empty()) {
         None => Ok(FEATURED_SKILL_SCOPE),

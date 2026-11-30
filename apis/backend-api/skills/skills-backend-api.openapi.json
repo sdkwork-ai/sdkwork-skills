@@ -2617,7 +2617,7 @@
         "x-sdkwork-permission": "skills.packages.manage"
       }
     },
-    "/backend/v3/api/featured_shelves": {
+    "/backend/v3/api/skills/featured_shelves": {
       "get": {
         "tags": [
           "skills"
@@ -2779,7 +2779,7 @@
         "x-sdkwork-permission": "skills.packages.manage"
       }
     },
-    "/backend/v3/api/featured_shelves/{scope}/{shelfCode}": {
+    "/backend/v3/api/skills/featured_shelves/{scope}/{shelfCode}": {
       "put": {
         "tags": [
           "skills"
