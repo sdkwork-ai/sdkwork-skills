@@ -1,6 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
 import { nextPassName, parseSyncArgs, passRank, summarize } from '../scripts/skillhub/sync-plan.mjs'
+import { parseBundleArgs } from '../scripts/skillhub/build-catalog-bundle.mjs'
+
+test('parseBundleArgs defaults to the dist bundle and rejects unknown flags', () => {
+  const options = parseBundleArgs([])
+  assert.ok(options.out.endsWith('skills-catalog'))
+  assert.equal(options.shard, true)
+  assert.equal(parseBundleArgs(['--no-shard']).shard, false)
+  assert.equal(parseBundleArgs(['--out', 'x', '--source', 'y']).source, resolve(process.cwd(), 'y'))
+  assert.throws(() => parseBundleArgs(['--bogus']), /unknown flag/)
+})
 
 test('parseSyncArgs defaults to a full update', () => {
   const { command, options } = parseSyncArgs([])
@@ -33,6 +44,12 @@ test('bootstrap is a command with the same options as update', () => {
   const { command, options } = parseSyncArgs(['bootstrap', '--tolerance', '0'])
   assert.equal(command, 'bootstrap')
   assert.equal(options.tolerance, 0)
+})
+
+test('parseSyncArgs accepts the remote gateway probe', () => {
+  const { options } = parseSyncArgs(['status', '--remote-url', 'https://api.example', '--no-live'])
+  assert.equal(options.remoteUrl, 'https://api.example')
+  assert.equal(options.live, false)
 })
 
 test('parseSyncArgs rejects an unknown command, flag, and bad numbers', () => {

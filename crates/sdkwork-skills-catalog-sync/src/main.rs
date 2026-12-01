@@ -54,6 +54,8 @@ struct Options {
     prune: bool,
     reset: bool,
     migrate: bool,
+    migrations: Option<PathBuf>,
+    baseline: Option<PathBuf>,
     confirm: bool,
     seeds: PathBuf,
     profile: String,
@@ -201,6 +203,8 @@ fn parse_args() -> Result<Options> {
             "--prune" => options.prune = true,
             "--reset" => options.reset = true,
             "--migrate" => options.migrate = true,
+            "--migrations" => options.migrations = Some(PathBuf::from(value()?)),
+            "--baseline" => options.baseline = Some(PathBuf::from(value()?)),
             "--confirm" => options.confirm = true,
             "--seeds" => options.seeds = PathBuf::from(value()?),
             "--profile" => options.profile = value()?,
@@ -214,7 +218,7 @@ fn parse_args() -> Result<Options> {
             other => return Err(format!("unknown argument: {other}").into()),
         }
     }
-    if !matches!(options.command.as_str(), "counts" | "seed" | "drop" | "probe") && options.dir.as_os_str().is_empty() {
+    if !matches!(options.command.as_str(), "counts" | "seed" | "drop" | "probe" | "clear-seeds") && options.dir.as_os_str().is_empty() {
         return Err("--dir is required".into());
     }
     Ok(options)
@@ -388,8 +392,8 @@ async fn seed(options: &Options) -> Result<()> {
 async fn init(options: &Options) -> Result<()> {
     let started = Instant::now();
     let pool = connect(options).await?;
-    apply_baseline(&pool, &options.dir).await?;
-    apply_migrations(&pool, &options.dir).await?;
+    apply_baseline(&pool, &options).await?;
+    apply_migrations(&pool, &options).await?;
     apply_seeds(&pool, options).await?;
     drop(pool);
     load(options).await?;
@@ -397,11 +401,15 @@ async fn init(options: &Options) -> Result<()> {
     println!("[sync] initialization complete in {}ms", started.elapsed().as_millis());
     Ok(())
 }
-async fn apply_baseline(pool: &PgPool, dir: &Path) -> Result<()> {
-    let candidates = [
-        dir.join("database/ddl/baseline/postgres/0001_skills_baseline.sql"),
-        PathBuf::from("database/ddl/baseline/postgres/0001_skills_baseline.sql"),
-    ];
+async fn apply_baseline(pool: &PgPool, options: &Options) -> Result<()> {
+    // An explicit `--baseline` wins: a deploy mounts the catalog bundle, whose
+    // schema files do not live under the staged catalog directory.
+    let mut candidates = Vec::new();
+    if let Some(explicit) = options.baseline.as_ref() {
+        candidates.push(explicit.clone());
+    }
+    candidates.push(options.dir.join("database/ddl/baseline/postgres/0001_skills_baseline.sql"));
+    candidates.push(PathBuf::from("database/ddl/baseline/postgres/0001_skills_baseline.sql"));
     let path = candidates
         .iter()
         .find(|candidate| candidate.is_file())
@@ -419,11 +427,13 @@ async fn apply_baseline(pool: &PgPool, dir: &Path) -> Result<()> {
 /// so re-running them on an already-upgraded schema is a no-op. This is the
 /// upgrade path that turns a database created from an older baseline into one
 /// that can hold the full market snapshot.
-async fn apply_migrations(pool: &PgPool, dir: &Path) -> Result<()> {
-    let candidates = [
-        dir.join("database/migrations/postgres"),
-        PathBuf::from("database/migrations/postgres"),
-    ];
+async fn apply_migrations(pool: &PgPool, options: &Options) -> Result<()> {
+    let mut candidates = Vec::new();
+    if let Some(explicit) = options.migrations.as_ref() {
+        candidates.push(explicit.clone());
+    }
+    candidates.push(options.dir.join("database/migrations/postgres"));
+    candidates.push(PathBuf::from("database/migrations/postgres"));
     let directory = candidates
         .iter()
         .find(|candidate| candidate.is_dir())
@@ -933,10 +943,10 @@ async fn load(options: &Options) -> Result<()> {
     let started = Instant::now();
     let pool = connect(options).await?;
     if options.init {
-        apply_baseline(&pool, &options.dir).await?;
+        apply_baseline(&pool, &options).await?;
     }
     if options.init || options.migrate {
-        apply_migrations(&pool, &options.dir).await?;
+        apply_migrations(&pool, &options).await?;
     }
     let categories = read_categories(&options.dir)?;
     let counts = read_counts(&options.dir)?;
@@ -1234,6 +1244,40 @@ async fn counts(options: &Options) -> Result<()> {
     Ok(())
 }
 
+/// Remove the seeded marketplace rows so the mirrored catalog is the only
+/// marketplace the API serves.
+///
+/// A deployed database reaches the seed profile before the catalog is loaded,
+/// and keeping both leaves `/admin/skill` showing nine curated demo packages
+/// next to the real market. Children go first (bindings, artifacts,
+/// definitions), then the packages; mirrored rows are `skillhub.` keys and are
+/// left untouched.
+async fn clear_seeds(options: &Options) -> Result<()> {
+    let pool = connect(options).await?;
+    let prefix = format!("{MIRROR_PACKAGE_PREFIX}%");
+    let mut transaction = pool.begin().await?;
+    for statement in [
+        "DELETE FROM skills_category_binding WHERE skill_id IN (\
+           SELECT d.id FROM skills_definition d JOIN skills_package p ON p.id = d.package_id \
+           WHERE p.package_key NOT LIKE $1)",
+        "DELETE FROM skills_artifact WHERE package_id IN (\
+           SELECT id FROM skills_package WHERE package_key NOT LIKE $1)",
+        "DELETE FROM skills_definition WHERE package_id IN (\
+           SELECT id FROM skills_package WHERE package_key NOT LIKE $1)",
+        "DELETE FROM skills_package WHERE package_key NOT LIKE $1",
+    ] {
+        let removed = sqlx::query(statement)
+            .bind(&prefix)
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
+        println!("[sync] cleared {removed} rows: {}", statement.split_whitespace().take(4).collect::<Vec<_>>().join(" "));
+    }
+    transaction.commit().await?;
+    println!("[sync] seeded marketplace rows removed; the mirrored catalog remains");
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {
@@ -1253,6 +1297,7 @@ async fn run() -> Result<()> {
         "verify" => verify(&options).await,
         "counts" => counts(&options).await,
         "probe" => probe(&options).await,
+        "clear-seeds" => clear_seeds(&options).await,
         other => Err(format!("unknown command: {other}").into()),
     }
 }

@@ -54,6 +54,63 @@ order.
 
 ### Deployment and installation
 
+A deployed gateway holds **only** the seed profile unless the mirror is loaded:
+migrations create the schema and seeds write nine marketplace packages, so
+`/admin/skill` shows nine records even though `SDKWORK_SKILLS_APP_ROOT` and the
+skills migrations are in the image. Initialization and the market data are two
+separate steps, and the second one needs a launcher.
+
+#### Why production showed nine packages
+
+The production schema is complete — `ops_schema_migration_history` lists
+`skills` 0001…0006, including `0006_skills_market_snapshot` — and the catalog is
+mirrored, yet `skills_package` held only the nine seeded `agents-*` rows and
+`skills_artifact` was empty. Three separate facts caused that:
+
+1. **The image carries no market data.** It ships the schema module
+   (`database-modules/sdkwork-skills`) and the seed SQL, never the mirrored
+   catalog, so nothing at deploy time can write 247k packages.
+2. **The deploy never loads the catalog.** `deploy.sh` starts the containers and
+   waits for health; the entrypoint migration only applies the seed profile.
+   `skillhub-catalog-sync` is a developer tool, not part of the release, and no
+   step invokes it.
+3. **`MIGRATE_ON_START` was false**, so even that seed step was skipped on the
+   deploy that carried it; the entrypoint bootstrap phase does not touch skills.
+
+The data was therefore **never shipped**, not filtered by the API: the
+`/admin/skill` list renders exactly what the database holds.
+
+#### Bring production to the full market
+
+```sh
+# 1. Build the portable bundle (baseline + seeds + one gzipped catalog shard)
+pnpm catalog:bundle
+
+# 2. Ship it to the gateway host
+pnpm catalog:publish          # tarball -> /opt/deploy/.../bundle/skills-catalog
+
+# 3. Load it into the deployed schema and verify (on the host)
+SDKWORK_DATABASE_URL=postgres://… SDKWORK_DATABASE_SCHEMA=sdkwork_ai_prod \
+  bash scripts/skillhub/prod-load-catalog.sh
+```
+
+`prod-load-catalog.sh` applies the baseline only when the tables are missing,
+applies the module migrations (`--migrations` from the image), loads the catalog
+shard, seeds, prunes rows the catalog no longer lists, then runs the dataset
+audit and prints the counts. It is idempotent, so it is safe on every deploy.
+
+Drop the seeded demo packages once the mirror is loaded, so the market is the
+only marketplace the API serves:
+
+```sh
+SDKWORK_DATABASE_URL=postgres://… SDKWORK_DATABASE_SCHEMA=sdkwork_ai_prod pnpm catalog:clear-seeds
+```
+
+#### Verify the deployed view
+`status` compares the staged catalog, the database, the live upstream total, and
+the gateway's own list route; a database that matches but a route that returns a
+different total points at the API layer, not the data.
+
 Installation is not complete until the market data is written: a database that
 has only run migrations and seeds holds nine seeded packages and no catalog.
 The deploy step is the same job the initialization path runs, exposed on its

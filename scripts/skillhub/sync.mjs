@@ -20,7 +20,7 @@
  * upstream identity, so calling `update` at any time is safe.
  */
 import { spawnSync } from 'node:child_process'
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nextPassName, parseSyncArgs, passRank, summarize } from './sync-plan.mjs'
@@ -83,6 +83,15 @@ function run(label, executable, args, { capture = false } = {}) {
     throw new Error(`${label} failed with exit code ${result.status}`)
   }
   return result.stdout ?? ''
+}
+
+async function exists(path) {
+  try {
+    await stat(path)
+    return true
+  } catch {
+    return false
+  }
 }
 
 async function readJson(path, fallback) {
@@ -156,6 +165,7 @@ async function status() {
     return 1
   }
   const state = await readJson(statePath, {})
+  const verdict = summarize({ staged, db, upstreamTotal: undefined, tolerance: options.tolerance })
   let live
   if (options.live) {
     try {
@@ -164,21 +174,71 @@ async function status() {
       log(`upstream unreachable: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  const verdict = summarize({ staged, db, upstreamTotal: live, tolerance: options.tolerance })
+  // `--remote-url <url>` reports the deployed gateway's own view of the mirror
+  // (auth-protected in production, so the cookie/token comes from env). This is
+  // what `/admin/skill` renders; comparing it with the database separates "not
+  // written" from "written but not visible".
+  let remote
+  if (options.remoteUrl !== undefined) {
+    remote = await remoteCounts(options.remoteUrl, process.env.SDKMORK_GATEWAY_TOKEN ?? process.env.SDKWORK_GATEWAY_TOKEN ?? '')
+    if (remote.database !== undefined && !verdictAlignedWith(remote.database, db)) {
+      report({ aligned: false, problems: [`remote gateway reports ${JSON.stringify(remote.database)} but the database holds ${JSON.stringify(db)}`], lines: [] })
+    }
+  }
+  Object.assign(verdict, summarize({ staged, db, upstreamTotal: live, tolerance: options.tolerance }))
   if (options.json) {
-    process.stdout.write(`${JSON.stringify({ ...verdict, state }, null, 2)}\n`)
+    process.stdout.write(`${JSON.stringify({ ...verdict, remote, state }, null, 2)}\n`)
   } else {
     process.stdout.write(`last update  ${state.updatedAt ?? 'never'}${state.pass === undefined ? '' : ` (pass ${state.pass}, ${state.mode ?? 'full'})`}\n`)
     report(verdict)
+    if (remote !== undefined) {
+      for (const line of remote.lines) process.stdout.write(`${line}\n`)
+    }
   }
   await writeState({ staged, db, upstreamTotal: live ?? state.upstreamTotal, lastCheckedAt: new Date().toISOString() })
   return verdict.aligned ? 0 : 2
+}
+
+/** Compare two database count objects field by field. */
+function verdictAlignedWith(remote, db) {
+  return ['packages', 'skills', 'artifacts', 'bindings'].every(name => remote[name] === undefined || remote[name] === db[name])
+}
+
+/**
+ * Ask a deployed gateway what the admin/list routes return.
+ * @param {string} baseUrl - gateway origin, e.g. https://api.birdcoder.com.
+ * @param {string} token - bearer token or cookie value for the owner/admin.
+ * @returns {Promise<{database?: object, lines: string[]}>} the remote view.
+ */
+async function remoteCounts(baseUrl, token) {
+  const routes = [
+    '/skills/api/v1/skills?page=1&pageSize=1',
+    '/skills/api/skillPackages?page=1&pageSize=1',
+    '/api/skills/v1/skills?page=1&pageSize=1',
+  ]
+  const headers = token === '' ? {} : { authorization: `Bearer ${token}`, cookie: `session=${token}` }
+  for (const route of routes) {
+    try {
+      const response = await fetch(new URL(route, baseUrl), { headers, signal: AbortSignal.timeout(20_000) })
+      const text = await response.text()
+      if (response.status === 401 || response.status === 403) continue
+      const payload = JSON.parse(text)
+      const total = Number(payload?.data?.totalCount ?? payload?.data?.total ?? payload?.totalCount ?? payload?.total)
+      const lines = [`remote     ${route} -> HTTP ${response.status}, total=${Number.isFinite(total) ? total : 'unknown'}`]
+      return { database: { packages: Number.isFinite(total) ? total : undefined }, lines }
+    } catch (error) {
+      log(`remote ${route}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return { lines: [`remote     ${baseUrl} not readable (auth or route missing); supply SDKMORK_GATEWAY_TOKEN`] }
 }
 
 async function update() {
   const passes = await passNames()
   const newest = [...passes].sort((left, right) => passRank(right) - passRank(left))[0]
   const pass = options.pass ?? (options.fetch ? nextPassName(passes) : (newest ?? 'staged'))
+  // A full load of a sharded catalog bundle also re-seeds; the seeds are\n  // idempotent upserts, and that is what makes a fresh database complete.
+  const bundleSeeds = join(out, 'files', 'seeds')
   const partial = options.pages > 0
   if (partial) {
     log(`partial refresh: first ${options.pages} page(s) only; run a full update for completeness`)
@@ -196,6 +256,7 @@ async function update() {
   if (options.load) {
     run('migrate schema and load the mirror', cargo, [
       ...syncArgs, 'load', '--dir', out, '--migrate', ...(options.reset ? ['--reset'] : []), ...(partial ? [] : ['--prune']),
+      ...(partial || !await exists(bundleSeeds) ? [] : ['--seeds', bundleSeeds]),
     ])
   }
   if (options.check && !partial) {
