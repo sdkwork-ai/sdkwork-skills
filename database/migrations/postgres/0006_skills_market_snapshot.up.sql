@@ -1,5 +1,5 @@
 -- sdkwork:migration
--- id: 0006_skills_market_snapshot
+-- id: 0004_skills_market_snapshot
 -- engine: postgres
 -- module: sdkwork-skills
 -- purpose: Carry the upstream market record of a mirrored SkillHub package on
