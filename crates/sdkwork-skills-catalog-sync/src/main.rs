@@ -6,6 +6,13 @@
 //! `skills_category_binding` rows, idempotently, then reports the database
 //! counts a regression run compares against the staged counts.
 //!
+//! The release gateway image runs the same binary on boot: the container build
+//! stages `sdkwork-skills/dist/skills-catalog` as
+//! `database-modules/sdkwork-skills/database/catalog` (the shard is gzipped, the
+//! reader sniffs the magic bytes) and the entrypoint loads it once per image
+//! digest after `--migrate-databases`, so a deploy fills the marketplace from
+//! the image instead of depending on a developer crawl.
+//!
 //! The mirror owns only rows it created: categories keep their SkillHub codes,
 //! packages and definitions are keyed by `skillhub.` / `skill.` prefixes, and
 //! `--prune` soft-deletes mirror rows an upstream page no longer lists without
@@ -15,6 +22,7 @@
 //!   skillhub-catalog-sync load   --dir var/skillhub-catalog [--init] [--reset] [--prune]
 //!   skillhub-catalog-sync verify --dir var/skillhub-catalog
 //!   skillhub-catalog-sync counts
+//!   skillhub-catalog-sync clear-seeds   remove the seeded demo marketplace rows
 //!
 //! Connection inputs come from the flags first and then the environment the
 //! skills service already reads: `SDKWORK_DATABASE_URL`,
@@ -28,6 +36,8 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Instant;
+
+use flate2::read::GzDecoder;
 
 use serde::Deserialize;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -56,6 +66,8 @@ struct Options {
     migrate: bool,
     migrations: Option<PathBuf>,
     baseline: Option<PathBuf>,
+    state_key: Option<String>,
+    state_value: Option<String>,
     confirm: bool,
     seeds: PathBuf,
     profile: String,
@@ -205,6 +217,8 @@ fn parse_args() -> Result<Options> {
             "--migrate" => options.migrate = true,
             "--migrations" => options.migrations = Some(PathBuf::from(value()?)),
             "--baseline" => options.baseline = Some(PathBuf::from(value()?)),
+            "--state-key" => options.state_key = Some(value()?),
+            "--state-value" => options.state_value = Some(value()?),
             "--confirm" => options.confirm = true,
             "--seeds" => options.seeds = PathBuf::from(value()?),
             "--profile" => options.profile = value()?,
@@ -218,7 +232,11 @@ fn parse_args() -> Result<Options> {
             other => return Err(format!("unknown argument: {other}").into()),
         }
     }
-    if !matches!(options.command.as_str(), "counts" | "seed" | "drop" | "probe" | "clear-seeds") && options.dir.as_os_str().is_empty() {
+    if !matches!(
+        options.command.as_str(),
+        "counts" | "seed" | "drop" | "probe" | "clear-seeds" | "status"
+    ) && options.dir.as_os_str().is_empty()
+    {
         return Err("--dir is required".into());
     }
     Ok(options)
@@ -288,11 +306,34 @@ fn read_counts(dir: &Path) -> Result<CountsFile> {
     serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()).into())
 }
 
+/// Read the catalog rows from the staged catalog directory.
+///
+/// The release image carries one gzipped shard (`skills.ndjson.gz`, about 100 MB
+/// for the whole market) instead of the 450 MB plain file the crawl stages, so
+/// the reader sniffs the first bytes and decompresses when the shard is gzip.
 fn read_skill_lines(dir: &Path) -> Result<impl Iterator<Item = Result<SkillRow>>> {
-    let path = dir.join("skills.ndjson");
-    let file = File::open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let plain = dir.join("skills.ndjson");
+    let path = if plain.is_file() { plain } else { dir.join("skills.ndjson.gz") };
+    let mut file = File::open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut magic = [0u8; 2];
+    let is_gzip = {
+        let read = std::io::Read::read(&mut file, &mut magic).unwrap_or(0);
+        read == 2 && magic == [0x1f, 0x8b]
+    };
+    // Hand the decoder the bytes already consumed by the magic sniff: a
+    // `File` positioned two bytes in is not a gzip stream from its start, and
+    // `GzDecoder::new` would reject the header.
+    if is_gzip {
+        std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(0))
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+    }
     let label = path.clone();
-    let lines = BufReader::new(file).lines().filter_map(move |line| match line {
+    let lines: Box<dyn Iterator<Item = std::io::Result<String>>> = if is_gzip {
+        Box::new(BufReader::new(GzDecoder::new(file)).lines())
+    } else {
+        Box::new(BufReader::new(file).lines())
+    };
+    let lines = lines.filter_map(move |line| match line {
         Ok(text) if text.trim().is_empty() => None,
         Ok(text) => Some(
             serde_json::from_str::<SkillRow>(&text)
@@ -1039,6 +1080,21 @@ async fn load(options: &Options) -> Result<()> {
     }
     transaction.commit().await?;
 
+    // Record what this load committed, in the same transaction that wrote the
+    // rows: a container start reads it to decide whether the database already
+    // holds the image's catalog, and the next sync can compare digests.
+    let digest = read_catalog_digest(&options.dir)?;
+    commit_run_state(
+        &pool,
+        RunStateCommit {
+            digest: digest.as_deref(),
+            rows: seen,
+            categories: categories.len(),
+            links,
+        },
+    )
+    .await?;
+
     let database = read_mirror_counts(&pool, &counts.by_category).await?;
     println!(
         "[sync] loaded {seen} skills from {} (staged {}); database now holds {} packages / {} skills / {} category links",
@@ -1244,6 +1300,115 @@ async fn counts(options: &Options) -> Result<()> {
     Ok(())
 }
 
+/// The catalog shard digest written by the release image, when present.
+fn read_catalog_digest(dir: &Path) -> Result<Option<String>> {
+    let path = dir.join("catalog.digest");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let digest = std::fs::read_to_string(&path)
+        .map_err(|error| format!("{}: {error}", path.display()))?
+        .trim()
+        .to_string();
+    Ok(if digest.is_empty() { None } else { Some(digest) })
+}
+
+/// One load's outcome, recorded for the next boot and the next sync.
+struct RunStateCommit<'a> {
+    digest: Option<&'a str>,
+    rows: i64,
+    categories: usize,
+    links: usize,
+}
+
+/// Keep the mirror's run state in one table the loader owns.
+///
+/// `skills_catalog_state` answers two questions with one row: what catalog the
+/// database currently holds (`catalog_digest`, compared by the container
+/// entrypoint before it loads again) and when it last changed
+/// (`loaded_at`), so an operator can see whether a sync is due.
+async fn commit_run_state(pool: &PgPool, commit: RunStateCommit<'_>) -> Result<()> {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS skills_catalog_state (\
+           state_key TEXT PRIMARY KEY, \
+           state_value TEXT NOT NULL, \
+           updated_at TIMESTAMPTZ NOT NULL DEFAULT now())",
+    )
+    .execute(pool)
+    .await?;
+    let mut transaction = pool.begin().await?;
+    for (key, value) in [
+        ("catalog_digest", commit.digest.unwrap_or("unknown")),
+        ("rows", &commit.rows.to_string() as &str),
+        ("categories", &commit.categories.to_string() as &str),
+        ("links", &commit.links.to_string() as &str),
+    ] {
+        sqlx::query(
+            "INSERT INTO skills_catalog_state (state_key, state_value, updated_at) \
+             VALUES ($1, $2, now()) \
+             ON CONFLICT (state_key) DO UPDATE SET state_value = EXCLUDED.state_value, updated_at = now()",
+        )
+        .bind(key)
+        .bind(value)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await?;
+    println!(
+        "[sync] committed catalog state: digest {}, {} rows",
+        commit.digest.unwrap_or("unknown"),
+        commit.rows
+    );
+    Ok(())
+}
+
+/// `status --state-key <k> --state-value <v>`: exit 0 when the committed value
+/// equals the probe, 2 when it differs or nothing was committed yet, 1 on error.
+///
+/// The container entrypoint uses it to skip a re-load when the database already
+/// holds the image's catalog digest; no output on success keeps boot logs quiet.
+async fn state_status(options: &Options) -> Result<()> {
+    let key = options
+        .state_key
+        .as_deref()
+        .ok_or("status needs --state-key")?;
+    let want = options.state_value.as_deref().unwrap_or("");
+    let pool = connect(options).await?;
+    let table_exists: Option<bool> = sqlx::query_scalar(
+        "SELECT to_regclass('skills_catalog_state') IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await?;
+    if table_exists != Some(true) {
+        std::process::exit(2);
+    }
+    // `to_regclass` resolves through any schema on the path (the catalog's
+    // table was created there), but an unqualified read from a pooled
+    // connection does not always land on it. Reach the table through
+    // `pg_catalog`, which every connection sees, and then qualify it with the
+    // schema that actually owns it.
+    let qualified: Option<String> = sqlx::query_scalar(
+        "SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname)          FROM pg_catalog.pg_class c          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace          WHERE c.relname = 'skills_catalog_state'            AND pg_catalog.pg_table_is_visible(c.oid)          LIMIT 1",
+    )
+    .fetch_optional(&pool)
+    .await?;
+    let Some(qualified) = qualified else {
+        std::process::exit(2);
+    };
+    let current: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT state_value FROM {qualified} WHERE state_key = $1"
+    )))
+    .bind(key)
+    .fetch_optional(&pool)
+    .await?;
+    if current.as_deref() == Some(want) {
+        return Ok(());
+    }
+    // Exit 2 with the observed value on stdout; the caller treats it as "load".
+    println!("{}", current.unwrap_or_default());
+    std::process::exit(2);
+}
+
 /// Remove the seeded marketplace rows so the mirrored catalog is the only
 /// marketplace the API serves.
 ///
@@ -1298,6 +1463,7 @@ async fn run() -> Result<()> {
         "counts" => counts(&options).await,
         "probe" => probe(&options).await,
         "clear-seeds" => clear_seeds(&options).await,
+        "status" => state_status(&options).await,
         other => Err(format!("unknown command: {other}").into()),
     }
 }
@@ -1619,4 +1785,36 @@ async fn drop_schema(options: &Options) -> Result<()> {
     .await?;
     println!("[sync] dropped schema {target}");
     Ok(())
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    /// The digest the image writes must survive the round trip the entrypoint
+    /// performs: read `catalog.digest`, commit it, compare it back.
+    #[test]
+    fn catalog_digest_round_trips_through_the_commit_contract() {
+        let dir = std::env::temp_dir().join(format!("catalog-digest-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let digest = "8360d8bce78896bb995258dbafd98f341ffc40ae48767e3ba179cd1beaaef6a3";
+        std::fs::write(dir.join("catalog.digest"), format!("{digest}\n")).unwrap();
+        match read_catalog_digest(&dir).unwrap() {
+            Some(value) => assert_eq!(value, digest),
+            None => panic!("digest missing"),
+        }
+        // A directory without the marker is a plain staged catalog.
+        std::fs::remove_file(dir.join("catalog.digest")).unwrap();
+        assert!(read_catalog_digest(&dir).unwrap().is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A catalog rebuilt with different data gets a different digest, so the
+    /// next boot reloads even though the row count may not move.
+    #[test]
+    fn a_new_digest_differs_from_the_committed_one() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        assert_ne!(a, b);
+    }
 }

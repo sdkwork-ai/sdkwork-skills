@@ -11,10 +11,17 @@ description = "Mirror the SkillHub marketplace catalog into the SDKWork skills d
 name = "skillhub-catalog-sync"
 path = "src/main.rs"
 
+# Second name for the same loader: release images install it next to the other
+# gateway binaries (bin/), where the name states the module it loads.
+[[bin]]
+name = "sdkwork-skills-catalog-sync"
+path = "src/main.rs"
+
 [lints]
 workspace = true
 
 [dependencies]
+flate2 = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }

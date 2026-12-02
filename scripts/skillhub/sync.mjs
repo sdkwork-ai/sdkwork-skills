@@ -20,6 +20,7 @@
  * upstream identity, so calling `update` at any time is safe.
  */
 import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -42,6 +43,7 @@ options
   --schema <name>       overrides SDKWORK_DATABASE_SCHEMA
   --rps <n>             upstream requests per second (default 2)
   --pages <n>           refresh only the first n pages (partial; skips the audit gate)
+  --catalog-bundle      the catalog lives in the release image module (no crawl)
   --pass <name>         crawl pass directory (default: next unused pass)
   --keep-passes <n>     keep the newest n passes after a successful load (default 2)
   --tolerance <n>       allowed upstream drift (default 400)
@@ -60,10 +62,21 @@ const out = resolve(repo, options.dir)
 const databaseArgs = []
 if (options.databaseUrl !== undefined) databaseArgs.push('--database-url', options.databaseUrl)
 if (options.schema !== undefined) databaseArgs.push('--schema', options.schema)
-const statePath = join(out, 'state.json')
+// SDKWORK_SKILLS_CATALOG_STATE_DIR moves the run ledger next to a writable volume when the catalog itself is baked into a read-only image module.
+const stateDir = process.env.SDKMORK_SKILLS_CATALOG_STATE_DIR ?? out
+const statePath = join(stateDir, 'state.json')
+const countsPath = join(out, 'counts.json')
 const node = process.execPath
 const cargo = process.platform === 'win32' ? 'cargo.exe' : 'cargo'
-const syncArgs = ['run', '-q', '-p', 'sdkwork-skills-catalog-sync', '--', ...databaseArgs]
+// A release image ships the compiled loader (`bin/sdkwork-skills-catalog-sync`)
+// because it has no Rust toolchain; a source checkout builds it on demand.
+const bundledLoader = process.env.SDKMORK_SKILLS_LOADER
+  ?? (existsSync(join(repo, 'bin', 'sdkwork-skills-catalog-sync'))
+    ? join(repo, 'bin', 'sdkwork-skills-catalog-sync')
+    : undefined)
+const syncArgs = bundledLoader === undefined
+  ? [cargo, 'run', '-q', '-p', 'sdkwork-skills-catalog-sync', '--', ...databaseArgs]
+  : [bundledLoader, ...databaseArgs]
 
 function log(message) {
   process.stderr.write(`[skillhub] ${message}\n`)
@@ -104,7 +117,7 @@ async function readJson(path, fallback) {
 
 /** Read the mirror's row counts from the loader (one JSON line). */
 function databaseCounts() {
-  const stdout = run('database counts', cargo, [...syncArgs, 'counts'], { capture: true })
+  const stdout = run('database counts', syncArgs[0], [...syncArgs.slice(1), 'counts'], { capture: true })
   const line = stdout.trim().split('\n').filter(entry => entry.trim().startsWith('{')).pop()
   if (line === undefined) throw new Error('database counts returned no JSON line')
   return JSON.parse(line)
@@ -126,7 +139,7 @@ async function upstreamTotal() {
 }
 
 async function stagedCounts() {
-  const counts = await readJson(join(out, 'counts.json'), undefined)
+  const counts = await readJson(countsPath, undefined)
   if (counts === undefined) throw new Error(`no staged catalog at ${out}; run update first`)
   return counts
 }
@@ -237,9 +250,15 @@ async function update() {
   const passes = await passNames()
   const newest = [...passes].sort((left, right) => passRank(right) - passRank(left))[0]
   const pass = options.pass ?? (options.fetch ? nextPassName(passes) : (newest ?? 'staged'))
-  // A full load of a sharded catalog bundle also re-seeds; the seeds are\n  // idempotent upserts, and that is what makes a fresh database complete.
-  const bundleSeeds = join(out, 'files', 'seeds')
+  // A full load of a sharded catalog bundle also re-seeds; the seeds are
+  // idempotent upserts, and that is what makes a fresh database complete.
+  // The bundle is either flattened (files/ directly) or the raw stage (seeds at\n  // database/seeds/common); the seed profile is the same pair of places the\n  // image packages.
+  const bundleSeeds = (await exists(join(out, 'files', 'seeds'))) ? join(out, 'files', 'seeds') : join(out, 'database', 'seeds', 'common')
   const partial = options.pages > 0
+  // A release image has no crawler and no staged passes: the shard is baked
+  // into the module, the baseline ships beside it, and the run is always a
+  // full upsert (prune included) so the mirror matches the shipped catalog.
+  const imageMode = options.catalogBundle === true
   if (partial) {
     log(`partial refresh: first ${options.pages} page(s) only; run a full update for completeness`)
   }
@@ -254,13 +273,14 @@ async function update() {
     run(`crawl ${pass}`, node, fetchArgs)
   }
   if (options.load) {
-    run('migrate schema and load the mirror', cargo, [
-      ...syncArgs, 'load', '--dir', out, '--migrate', ...(options.reset ? ['--reset'] : []), ...(partial ? [] : ['--prune']),
-      ...(partial || !await exists(bundleSeeds) ? [] : ['--seeds', bundleSeeds]),
+    run('migrate schema and load the mirror', syncArgs[0], [
+      ...syncArgs.slice(1), 'load', '--dir', out, '--migrate', ...(options.reset ? ['--reset'] : []), ...(partial ? [] : ['--prune']),
+      ...(partial ? [] : ['--seeds', bundleSeeds]),
+      ...(imageMode ? ['--baseline', join(out, 'database', 'ddl', 'baseline', 'postgres', '0001_skills_baseline.sql')] : []),
     ])
   }
   if (options.check && !partial) {
-    run('audit datasets', cargo, [...syncArgs, 'check', '--dir', out])
+    run('audit datasets', syncArgs[0], [...syncArgs.slice(1), 'check', '--dir', out])
   }
 
   // Keep the newest passes only: each holds ~250 MB of raw pages and older
@@ -293,7 +313,7 @@ async function update() {
 
 async function init() {
   const started = Date.now()
-  run('initialize schema, seeds and mirror', cargo, [...syncArgs, 'init', '--dir', out])
+  run('initialize schema, seeds and mirror', syncArgs[0], [...syncArgs.slice(1), 'init', '--dir', out])
   const staged = await stagedCounts()
   const db = databaseCounts()
   await writeState({ updatedAt: new Date().toISOString(), pass: 'init', mode: 'full', staged, db })

@@ -71,9 +71,9 @@
     "catalog:status": "node scripts/skillhub/sync.mjs status",
     "catalog:update": "node scripts/skillhub/sync.mjs update",
     "catalog:bootstrap": "node scripts/skillhub/sync.mjs bootstrap",
-    "catalog:bundle": "node scripts/skillhub/build-catalog-bundle.mjs",
     "catalog:publish": "bash scripts/skillhub/publish-catalog-bundle.sh",
-    "catalog:clear-seeds": "cargo run -q -p sdkwork-skills-catalog-sync -- clear-seeds"
+    "catalog:clear-seeds": "cargo run -q -p sdkwork-skills-catalog-sync -- clear-seeds",
+    "catalog:check-upstream": "node scripts/skillhub/check-upstream.mjs"
   },
   "exports": {
     ".": {

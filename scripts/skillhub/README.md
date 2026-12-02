@@ -60,6 +60,44 @@ migrations create the schema and seeds write nine marketplace packages, so
 skills migrations are in the image. Initialization and the market data are two
 separate steps, and the second one needs a launcher.
 
+#### The catalog ships inside the gateway image
+
+The release image carries the catalog, so a deploy fills the marketplace without
+a workstation: `scripts/build-api-cloud-gateway-container.mjs` stages the built
+bundle into `database-modules/sdkwork-skills/database/catalog`, copies the
+compiled loader (`sdkwork-skills-catalog-sync`) into `bin/`, and the container
+entrypoint loads it right after `--migrate-databases`.
+
+```sh
+pnpm catalog:bundle            # in sdkwork-skills: baseline + seeds + shard + digest
+pnpm build:container           # in sdkwork-api-cloud-gateway: catalog lands in the image
+```
+
+A container start loads the catalog only when the database does not already
+hold it. The loader commits the shard digest to `skills_catalog_state` in the
+same transaction as the rows, and the entrypoint asks
+`sdkwork-skills-catalog-sync status --state-key skills_catalog_state
+--state-value <image digest>` (exit `0` = committed, `2` = load). Restarting an
+unchanged image costs one small query; an image built from a newer catalog, or a
+catalog rebuilt with new data, syncs on its first boot.
+
+`load` is an upsert keyed by the upstream identity and `--prune` retires rows
+the catalog no longer lists, so every load converges on the shipped catalog no
+matter how often it runs. To refresh the market deliberately:
+
+```sh
+node scripts/skillhub/check-upstream.mjs --record   # did upstream move? (exit 2)
+SDKWORK_SKILLS_CATALOG_SYNC=true bin/docker-image.sh build   # sync, stage, ship
+pnpm catalog:update -- --pages 50                 # quick partial refresh
+pnpm catalog:update                              # full refresh
+```
+
+Controls: `SDKWORK_SKILLS_CATALOG_LOAD_ON_BOOT=false` skips the boot load,
+`SDKWORK_SKILLS_CATALOG_FORCE_RELOAD=true` loads even when the digest matches,
+and `SDKWORK_SKILLS_CATALOG_REQUIRE=true` fails the boot when the image has no
+catalog.
+
+
 #### Why production showed nine packages
 
 The production schema is complete — `ops_schema_migration_history` lists

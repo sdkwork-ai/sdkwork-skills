@@ -28,6 +28,7 @@ export function parseSyncArgs(argv) {
     tolerance: DEFAULT_TOLERANCE,
     json: false,
     remoteUrl: undefined,
+    catalogBundle: false,
     live: true,
     fetch: true,
     load: true,
@@ -64,6 +65,7 @@ export function parseSyncArgs(argv) {
       case '--tolerance': options.tolerance = numeric(flag, value(), 0); break
       case '--json': options.json = true; break
       case '--no-live': options.live = false; break
+      case '--catalog-bundle': options.catalogBundle = true; break
       case '--remote-url': options.remoteUrl = value(); break
       case '--skip-fetch': options.fetch = false; break
       case '--skip-load': options.load = false; break

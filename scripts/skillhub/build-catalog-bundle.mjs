@@ -125,6 +125,18 @@ export async function buildBundle(options) {
   for (const name of ['categories.json', 'counts.json']) {
     await copy(join(options.source, name), join(options.out, 'files', name))
   }
+  // The catalog's newest schema migration travels with the shard: a release
+  // image re-registers it so an older deployment gains the market columns.
+  // The packaged migrations are LF, and the module records their content hash;
+  // a CRLF checkout would fail the boot checksum gate, so normalize the copy.
+  const migration = await readFile(
+    join(root, 'database', 'migrations', 'postgres', '0006_skills_market_snapshot.up.sql'),
+    'utf8',
+  )
+  await writeFile(
+    join(options.out, 'files', '0006_skills_market_snapshot.up.sql'),
+    migration.replace(/\r\n/g, '\n'),
+  )
 
   const module = JSON.parse(await readFile(join(root, 'database', 'manifest.json'), 'utf8'))
   await writeFile(join(options.out, 'files', 'index.json'), `${JSON.stringify({
