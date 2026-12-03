@@ -2397,6 +2397,7 @@ dependencies = [
  "sdkwork-database-spi",
  "sdkwork-database-sqlx",
  "sqlx",
+ "tracing",
 ]
 
 [[package]]

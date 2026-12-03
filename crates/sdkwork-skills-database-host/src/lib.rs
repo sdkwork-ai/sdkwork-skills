@@ -72,6 +72,23 @@ pub async fn bootstrap_skills_database(pool: DatabasePool) -> Result<SkillsDatab
             .map_err(|error| format!("skills database migrate failed: {error}"))?;
     }
 
+    // A deployed database is migrated but never initialized otherwise: without
+    // this the marketplace, category and artifact seeds stay unapplied and the
+    // skills catalog serves empty pages, so nothing can be installed. The
+    // lifecycle ledger makes the step a no-op once the seeds are recorded.
+    if options.seed_on_boot {
+        let applied = orchestrator
+            .seed(&options.seed_locale, &options.seed_profile)
+            .await
+            .map_err(|error| format!("skills database seed failed: {error}"))?;
+        tracing::info!(
+            locale = %options.seed_locale.0,
+            profile = %options.seed_profile.0,
+            applied,
+            "skills database seed applied"
+        );
+    }
+
     // DATABASE_SPEC §35: readiness must fail when required migrations are
     // missing or the schema drifts from the contract. Drift is observation only
     // (DATABASE_FRAMEWORK_SPEC §4.2); repair runs `db:migrate`. This gate must
