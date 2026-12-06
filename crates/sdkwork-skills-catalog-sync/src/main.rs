@@ -322,11 +322,11 @@ fn read_skill_lines(dir: &Path) -> Result<impl Iterator<Item = Result<SkillRow>>
     };
     // Hand the decoder the bytes already consumed by the magic sniff: a
     // `File` positioned two bytes in is not a gzip stream from its start, and
-    // `GzDecoder::new` would reject the header.
-    if is_gzip {
-        std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(0))
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-    }
+    // `GzDecoder::new` would reject the header. The plain-file path needs the
+    // same rewind, otherwise the first staged row loses its leading `{"` and
+    // fails to parse.
+    std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(0))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
     let label = path.clone();
     let lines: Box<dyn Iterator<Item = std::io::Result<String>>> = if is_gzip {
         Box::new(BufReader::new(GzDecoder::new(file)).lines())
