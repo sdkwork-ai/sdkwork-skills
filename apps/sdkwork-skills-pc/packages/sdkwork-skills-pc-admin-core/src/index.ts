@@ -14,6 +14,7 @@ export type {
   FeaturedShelvesPageData,
   SkillCapabilityRecord,
   UpsertFeaturedShelfCommand,
+  VisibilityPolicyRecord,
 } from '@sdkwork/skills-backend-sdk';
 
 export {

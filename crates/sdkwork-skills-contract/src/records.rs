@@ -8,6 +8,31 @@ use crate::enums::{
     SkillInvocationKind, SkillLifecycleStatus, SkillVisibility,
 };
 
+/// Upper bound of one uploaded skill archive, measured on the decoded ZIP bytes.
+///
+/// The App API accepts the archive inside a JSON body as base64, and the Web
+/// Framework caps the whole request body at 16 MiB by default. Base64 inflates
+/// the archive by about 4/3, so a larger decoded limit could never be reached:
+/// the platform would answer `413` before the upload handler ever ran. Keeping
+/// the decoded cap at 10 MiB leaves room for the JSON envelope while keeping
+/// the oversize answer an explicit `400` from this operation.
+pub const MAX_UPLOADED_ARCHIVE_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Whether `value` is the storage key of an uploaded archive: the archive's
+/// lowercase hexadecimal SHA-256 followed by `.zip`.
+///
+/// The key is a bare file name. It never carries a separator or a parent
+/// segment, so a stored artifact descriptor cannot address a path outside the
+/// configured archive root.
+pub fn is_valid_archive_storage_key(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 68
+        && bytes.ends_with(b".zip")
+        && bytes[..64]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum SkillArtifactSource {
@@ -37,6 +62,17 @@ pub enum SkillArtifactSource {
         repository_path: String,
         #[serde(default, rename = "gitRef")]
         git_ref: Option<String>,
+    },
+    /// A ZIP archive uploaded through the Skills App API and stored by this
+    /// service. `storageKey` is the safe local file name of the stored archive.
+    #[serde(rename = "upload")]
+    Upload {
+        #[serde(rename = "storageKey")]
+        storage_key: String,
+        #[serde(rename = "checksumSha256")]
+        checksum_sha256: String,
+        #[serde(rename = "sizeBytes", with = "sdkwork_utils_rust::serde_uint64")]
+        size_bytes: u64,
     },
 }
 
@@ -89,6 +125,12 @@ pub struct SkillPackageRecord {
     /// IAM role codes allowed to see this package. An empty list means every
     /// role, which is the default for existing and newly created packages.
     pub allowed_role_codes: Vec<String>,
+    /// Drive or `http(s)` reference of the package cover image. Empty means the
+    /// package has no cover and the catalog renders a placeholder.
+    pub cover_ref: String,
+    /// Ordered screenshot references (at most eight) shown as the package
+    /// gallery, mirroring an App Store screenshot strip.
+    pub screenshot_refs: Vec<String>,
     pub status: SkillLifecycleStatus,
     pub visibility: SkillVisibility,
     pub featured: bool,

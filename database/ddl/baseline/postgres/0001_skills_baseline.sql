@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS skills_package (
     display_name VARCHAR(255) NOT NULL,
     summary TEXT,
     description TEXT,
+    cover_ref VARCHAR(512) NOT NULL DEFAULT '',
+    screenshot_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
     tags_json TEXT NOT NULL DEFAULT '[]',
     allowed_role_codes TEXT NOT NULL DEFAULT '[]',
     status SMALLINT NOT NULL DEFAULT 0,
@@ -86,6 +88,7 @@ CREATE TABLE IF NOT EXISTS skills_package (
     CONSTRAINT ck_skills_package_tags CHECK (jsonb_typeof(tags_json::jsonb) = 'array'),
     CONSTRAINT ck_skills_package_allowed_roles CHECK (jsonb_typeof(allowed_role_codes::jsonb) = 'array'),
     CONSTRAINT ck_skills_package_labels CHECK (jsonb_typeof(labels_json::jsonb) = 'array'),
+    CONSTRAINT ck_skills_package_screenshots CHECK (jsonb_typeof(screenshot_refs) = 'array'),
     CONSTRAINT ck_skills_package_status CHECK (status IN (0, 1, 2, 3, 4)),
     CONSTRAINT ck_skills_package_visibility CHECK (visibility IN (0, 1, 2, 3)),
     CONSTRAINT ck_skills_package_featured CHECK (featured IN (0, 1)),
@@ -218,7 +221,7 @@ CREATE TABLE IF NOT EXISTS skills_artifact (
     CONSTRAINT uk_skills_artifact_version UNIQUE (package_id, version_label),
     CONSTRAINT uk_skills_artifact_tenant_package_id UNIQUE (tenant_id, package_id, id),
     CONSTRAINT ck_skills_artifact_source CHECK (jsonb_typeof(source_json::jsonb) = 'object'),
-    CONSTRAINT ck_skills_artifact_source_kind CHECK (source_json::jsonb ->> 'kind' IN ('drive_file', 'drive_directory', 'git', 'skillhub')),
+    CONSTRAINT ck_skills_artifact_source_kind CHECK (source_json::jsonb ->> 'kind' IN ('drive_file', 'drive_directory', 'git', 'skillhub', 'upload')),
     CONSTRAINT ck_skills_artifact_size CHECK (size_bytes IS NULL OR size_bytes >= 0),
     CONSTRAINT ck_skills_artifact_invocation CHECK (invocation_kind IN ('local-workflow', 'process-adapter', 'mcp-tool', 'kernel-provider')),
     CONSTRAINT ck_skills_artifact_input_schema CHECK (jsonb_typeof(input_schema_json::jsonb) = 'object'),
@@ -857,5 +860,101 @@ END $$;
 ALTER TABLE skills_artifact DROP CONSTRAINT IF EXISTS ck_skills_artifact_source_kind;
 ALTER TABLE skills_artifact ADD CONSTRAINT ck_skills_artifact_source_kind
     CHECK (source_json::jsonb ->> 'kind' IN ('drive_file', 'drive_directory', 'git', 'skillhub'));
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0008_skills_catalog_read_indexes.up.sql
+-- sdkwork:migration
+-- id: 0008_skills_catalog_read_indexes
+-- engine: postgres
+-- module: sdkwork-skills
+-- purpose: Give the marketplace listing plan the access paths its statement
+--   asks for. The skill list pages by the definition order key, joins the
+--   package for visibility, and filters a keyword across `display_name`,
+--   `summary`, and `skill_key`; without these indexes every page walked the
+--   tenant's whole definition set and evaluated three unindexed ILIKEs per row.
+-- reversible: true
+-- rollback: down-migration
+-- transactional: true
+-- lock: access-exclusive
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+
+BEGIN;
+
+-- Order key of the skill list (`ORDER BY featured DESC, updated_at DESC,
+-- skill_key`) with the equality scope and the market/review filters in front.
+-- The existing `idx_skills_definition_market` cannot serve it because
+-- `recommend_weight` sits between `featured` and `updated_at`.
+CREATE INDEX IF NOT EXISTS idx_skills_definition_catalog_order
+    ON skills_definition (tenant_id, enabled, market_status, review_status, featured DESC, updated_at DESC, skill_key)
+    WHERE deleted_at IS NULL;
+
+-- Keyword search over the skill catalog matches the package copy and the skill
+-- key. Trigram GIN makes `ILIKE '%term%'` an index lookup instead of a per-row
+-- scan of the joined package heap.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_trgm')
+       AND NOT EXISTS (
+           SELECT 1 FROM pg_extension e
+             JOIN pg_namespace n ON n.oid = e.extnamespace
+            WHERE e.extname = 'pg_trgm' AND n.nspname = current_schema()
+       )
+    THEN
+        EXECUTE format('CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA %I', current_schema());
+    END IF;
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE WARNING 'pg_trgm unavailable to the migration role; keyword trigger indexes are skipped';
+END $$;
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') THEN
+        EXECUTE 'CREATE INDEX IF NOT EXISTS idx_skills_package_name_trgm '
+                'ON skills_package USING GIN (display_name gin_trgm_ops)';
+        EXECUTE 'CREATE INDEX IF NOT EXISTS idx_skills_package_summary_trgm '
+                'ON skills_package USING GIN (summary gin_trgm_ops)';
+        EXECUTE 'CREATE INDEX IF NOT EXISTS idx_skills_definition_key_trgm '
+                'ON skills_definition USING GIN (skill_key gin_trgm_ops)';
+    ELSE
+        RAISE WARNING 'pg_trgm is not installed; skip the keyword trigger indexes and rerun this migration after CREATE EXTENSION pg_trgm';
+    END IF;
+END $$;
+
+-- Visibility branches of the list predicate address `owner_user_id`, which had
+-- no access path, so the planner paid a full package scan per tenant.
+CREATE INDEX IF NOT EXISTS idx_skills_package_owner_visibility
+    ON skills_package (tenant_id, owner_user_id, visibility)
+    WHERE deleted_at IS NULL;
+
+-- Covering index for the per-row category code projection (`b.skill_id`), so a
+-- page of 48 rows is 48 index-only probes instead of heap fetches.
+CREATE INDEX IF NOT EXISTS idx_skills_category_binding_skill
+    ON skills_category_binding (skill_id) INCLUDE (category_id);
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0009_skills_upload_artifact_source.up.sql
+-- sdkwork:migration
+-- id: 0009_skills_upload_artifact_source
+-- engine: postgres
+-- module: sdkwork-skills
+-- purpose: Open skills_artifact.source_json to the `upload` descriptor so a ZIP
+--   uploaded through the Skills App API becomes an immutable artifact row this
+--   service stores and serves back, instead of a parallel file-lifecycle table.
+-- reversible: true
+-- rollback: down-migration
+-- transactional: true
+-- lock: lightweight
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+
+BEGIN;
+
+ALTER TABLE skills_artifact DROP CONSTRAINT IF EXISTS ck_skills_artifact_source_kind;
+ALTER TABLE skills_artifact ADD CONSTRAINT ck_skills_artifact_source_kind
+    CHECK (source_json::jsonb ->> 'kind' IN ('drive_file', 'drive_directory', 'git', 'skillhub', 'upload'));
 
 COMMIT;

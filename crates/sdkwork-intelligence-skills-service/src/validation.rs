@@ -3,8 +3,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use regex_lite::Regex;
 use sdkwork_drive_contract::DriveUri;
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus, SkillCapabilityRecord,
-    SkillCategoryRecord, SkillInstallationRecord, SkillInstallationSubjectKind, SkillPackageRecord,
+    is_valid_archive_storage_key, SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus,
+    SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
+    SkillInstallationSubjectKind, SkillPackageRecord, MAX_UPLOADED_ARCHIVE_BYTES,
 };
 use sdkwork_utils_rust::trim;
 
@@ -39,6 +40,12 @@ fn role_code_pattern() -> Regex {
     Regex::new(r"^[a-z][a-z0-9_.-]{0,127}$").expect("valid IAM role code regex")
 }
 
+/// A package cover is a single image reference and a gallery holds at most
+/// eight, mirroring an App Store screenshot strip.
+const MAX_PACKAGE_COVER_LENGTH: usize = 512;
+const MAX_PACKAGE_SCREENSHOT_REFS: usize = 8;
+const MAX_PACKAGE_SCREENSHOT_LENGTH: usize = 512;
+
 pub fn validate_skill_key(value: &str) -> SkillsResult<()> {
     let value = trim(value);
     if !skill_key_pattern().is_match(&value) {
@@ -60,6 +67,40 @@ fn validate_drive_uri(drive_uri: &str) -> SkillsResult<()> {
     DriveUri::parse(drive_uri)
         .map_err(|error| invalid(format!("drive source URI is invalid: {error}")))?;
     Ok(())
+}
+
+/// A package media reference is either a stable Drive reference or an absolute
+/// `http(s)` image URL; anything else (including a bare path) is rejected so the
+/// catalog never renders an unusable source.
+fn validate_package_media_ref(reference: &str, field: &str) -> SkillsResult<()> {
+    let value = trim(reference);
+    if value.is_empty() {
+        return Err(invalid(format!("{field} must not be empty")));
+    }
+    if value.len() > MAX_PACKAGE_SCREENSHOT_LENGTH {
+        return Err(invalid(format!(
+            "{field} must be at most {MAX_PACKAGE_SCREENSHOT_LENGTH} characters"
+        )));
+    }
+    if value.starts_with("drive://") {
+        DriveUri::parse(&value).map_err(|error| {
+            invalid(format!(
+                "{field} is not a valid drive:// reference: {error}"
+            ))
+        })?;
+        return Ok(());
+    }
+    if value.starts_with("http://") || value.starts_with("https://") {
+        if value.chars().any(char::is_whitespace) || value.chars().any(char::is_control) {
+            return Err(invalid(format!(
+                "{field} must be a URL without whitespace or control characters"
+            )));
+        }
+        return Ok(());
+    }
+    Err(invalid(format!(
+        "{field} must be a drive:// or http(s) image reference"
+    )))
 }
 
 fn validate_git_repository_url(repository_url: &str) -> SkillsResult<()> {
@@ -142,6 +183,27 @@ fn validate_artifact_source(source: &SkillArtifactSource) -> SkillsResult<()> {
                 validate_git_ref(value)?;
             }
         }
+        SkillArtifactSource::Upload {
+            storage_key,
+            checksum_sha256,
+            size_bytes,
+        } => {
+            if !is_valid_archive_storage_key(storage_key) {
+                return Err(invalid(
+                    "storage_key must be the archive's lowercase sha256 followed by .zip",
+                ));
+            }
+            if !sha256_pattern().is_match(checksum_sha256) {
+                return Err(invalid(
+                    "checksum_sha256 must be 64 lowercase hexadecimal characters",
+                ));
+            }
+            if *size_bytes == 0 || *size_bytes > MAX_UPLOADED_ARCHIVE_BYTES {
+                return Err(invalid(format!(
+                    "size_bytes must be between 1 and {MAX_UPLOADED_ARCHIVE_BYTES}"
+                )));
+            }
+        }
     }
     Ok(())
 }
@@ -205,6 +267,23 @@ pub fn validate_skill_package_record(record: &SkillPackageRecord) -> SkillsResul
         if !role_code_pattern().is_match(&trim(code)) {
             return Err(invalid(format!("invalid allowed role code: {code}")));
         }
+    }
+    let cover_ref = trim(&record.cover_ref);
+    if cover_ref.len() > MAX_PACKAGE_COVER_LENGTH {
+        return Err(invalid(format!(
+            "cover_ref must be at most {MAX_PACKAGE_COVER_LENGTH} characters"
+        )));
+    }
+    if !cover_ref.is_empty() {
+        validate_package_media_ref(&cover_ref, "cover_ref")?;
+    }
+    if record.screenshot_refs.len() > MAX_PACKAGE_SCREENSHOT_REFS {
+        return Err(invalid(format!(
+            "screenshot_refs cannot contain more than {MAX_PACKAGE_SCREENSHOT_REFS} entries"
+        )));
+    }
+    for reference in &record.screenshot_refs {
+        validate_package_media_ref(reference, "screenshot_refs")?;
     }
     Ok(())
 }

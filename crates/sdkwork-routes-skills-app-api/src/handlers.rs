@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
+use std::sync::Arc;
 
 use axum::{
     extract::{Extension, Path, Query, State},
@@ -12,12 +12,12 @@ use sdkwork_routes_skills_common::{
     create_artifact, create_skill_package, delete_skill_package, ensure_app_package_visible,
     finish_api_json, finish_created_api_json, finish_no_content, get_marketplace_skill_package,
     get_skill, install_skill, list_categories, list_featured_shelves, list_hub_skills,
-    list_installable_artifacts,
-    list_installations, list_marketplace_skill_packages, list_owned_skill_packages, ok_json,
-    parse_resource_id, update_installation as update_skill_installation, update_skill_package,
-    ApiProblem, CreateSkillArtifactCommand, CreateSkillInstallationCommand,
-    CreateSkillPackageCommand, SdkWorkListQuery, SkillCategoryListQuery,
-    SkillInstallationListQuery, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand,
+    list_installable_artifacts, list_installations, list_marketplace_skill_packages,
+    list_owned_skill_packages, ok_json, parse_resource_id,
+    update_installation as update_skill_installation, update_skill_package, ApiProblem,
+    CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand,
+    SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
+    UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand,
 };
 use sdkwork_skills_contract::{
     SkillCategoryType, SkillInstallationStatus, SkillInstallationSubjectKind, SkillPackageRecord,
@@ -26,12 +26,16 @@ use sdkwork_skills_contract::{
 use sdkwork_web_core::WebRequestContext;
 
 use crate::mapper::installation_record;
+use crate::upload::SkillArchiveStore;
 use crate::{SkillInstallationTargetAuthorizer, SkillsAppRequestContext};
 
 #[derive(Clone)]
 pub struct AppState<R: SkillsRepository> {
     pub service: Arc<SkillsService<R>>,
     pub target_authorizer: Arc<dyn SkillInstallationTargetAuthorizer>,
+    /// Local storage of uploaded archives. Shared so the upload and download
+    /// operations always address the same root.
+    pub archive_store: Arc<SkillArchiveStore>,
 }
 
 pub(crate) async fn list_package_artifacts<R>(
@@ -263,6 +267,15 @@ where
             }
             if let Some(value) = body.tags {
                 record.tags = value;
+            }
+            if let Some(value) = body.cover_ref {
+                record.cover_ref = value.trim().to_string();
+            }
+            if let Some(value) = body.screenshot_refs {
+                record.screenshot_refs = value
+                    .iter()
+                    .map(|reference| reference.trim().to_string())
+                    .collect();
             }
             update_skill_package(state.service.as_ref(), record).await
         }
@@ -675,6 +688,8 @@ mod package_visibility_tests {
             categories: Vec::new(),
             tags: Vec::new(),
             allowed_role_codes: Vec::new(),
+            cover_ref: String::new(),
+            screenshot_refs: Vec::new(),
             status: SkillLifecycleStatus::Active,
             visibility: SkillVisibility::Public,
             featured: false,
@@ -907,7 +922,8 @@ mod package_visibility_tests {
             &self,
             _tenant_id: u64,
             _scope: &str,
-        ) -> SkillsResult<Vec<sdkwork_intelligence_skills_service::FeaturedShelfAdminRecord>> {
+        ) -> SkillsResult<Vec<sdkwork_intelligence_skills_service::FeaturedShelfAdminRecord>>
+        {
             unused()
         }
 
@@ -1001,6 +1017,15 @@ mod package_visibility_tests {
             _package_id: u64,
             _params: OffsetListPageParams,
         ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)> {
+            unused()
+        }
+
+        async fn get_artifact(
+            &self,
+            _tenant_id: u64,
+            _package_id: u64,
+            _artifact_id: u64,
+        ) -> SkillsResult<SkillArtifactRecord> {
             unused()
         }
 
@@ -1118,6 +1143,7 @@ mod package_visibility_tests {
         AppState {
             service: Arc::new(SkillsService::new(stub.clone())),
             target_authorizer: Arc::new(DenyExternalInstallationTargets),
+            archive_store: Arc::new(SkillArchiveStore::from_env()),
         }
     }
 
@@ -1126,17 +1152,16 @@ mod package_visibility_tests {
         let stub = StubSkillsRepository::invisible();
         let service = SkillsService::new(stub.clone());
 
-        let problem =
-            ensure_app_package_visible(
-                &service,
-                TENANT_ID,
-                ORGANIZATION_ID,
-                ACTOR_ID,
-                PACKAGE_ID,
-                &[],
-            )
-                .await
-                .expect_err("an invisible package must be rejected");
+        let problem = ensure_app_package_visible(
+            &service,
+            TENANT_ID,
+            ORGANIZATION_ID,
+            ACTOR_ID,
+            PACKAGE_ID,
+            &[],
+        )
+        .await
+        .expect_err("an invisible package must be rejected");
 
         let response = problem.into_response_for(&request_context());
         assert_eq!(StatusCode::NOT_FOUND, response.status());
@@ -1156,8 +1181,8 @@ mod package_visibility_tests {
             PACKAGE_ID,
             &[],
         )
-            .await
-            .expect("a catalog-visible package passes the guard");
+        .await
+        .expect("a catalog-visible package passes the guard");
         assert_eq!(1, stub.marketplace_reads());
     }
 
@@ -1340,7 +1365,9 @@ mod featured_scope_tests {
     fn featured_shelves_default_to_the_skills_catalog() {
         assert_eq!(featured_scope(&FeaturedScopeQuery::default()), "skill");
         assert_eq!(
-            featured_scope(&FeaturedScopeQuery { scope: Some("expert".to_string()) }),
+            featured_scope(&FeaturedScopeQuery {
+                scope: Some("expert".to_string())
+            }),
             "expert"
         );
     }

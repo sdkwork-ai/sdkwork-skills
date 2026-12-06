@@ -3438,6 +3438,42 @@
         },
         "description": "A path inside an https Git repository. The backend stores the descriptor; the skill runtime clones at installation time."
       },
+      "SkillArtifactUploadSource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "storageKey",
+          "checksumSha256",
+          "sizeBytes"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upload"
+            ]
+          },
+          "storageKey": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}\\.zip$",
+            "description": "Bare file name of the stored archive: its lowercase SHA-256 followed by .zip. The key never carries a directory separator."
+          },
+          "checksumSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "sizeBytes": {
+            "type": "string",
+            "format": "int64",
+            "pattern": "^[0-9]+$",
+            "minLength": 1,
+            "x-sdkwork-int64-string": true,
+            "x-sdkwork-rust-type": "u64"
+          }
+        },
+        "description": "A ZIP archive uploaded through the Skills App API and stored by this service. The checksum is the SHA-256 of the uploaded archive bytes."
+      },
       "SkillArtifactSource": {
         "oneOf": [
           {
@@ -3448,12 +3484,15 @@
           },
           {
             "$ref": "#/components/schemas/SkillArtifactGitSource"
+          },
+          {
+            "$ref": "#/components/schemas/SkillArtifactUploadSource"
           }
         ],
         "discriminator": {
           "propertyName": "kind"
         },
-        "description": "Artifact content source: a Drive archive, an existing Drive directory, or a Git repository path."
+        "description": "Artifact content source: a Drive archive, an existing Drive directory, a Git repository path, or an archive stored by the Skills App API after an upload."
       },
       "FeaturedShelfItemRecord": {
         "type": "object",
@@ -4031,6 +4070,8 @@
           "visibility",
           "featured",
           "sortWeight",
+          "coverRef",
+          "screenshotRefs",
           "version",
           "createdAt",
           "updatedAt"
@@ -4120,6 +4161,22 @@
             },
             "default": [],
             "description": "IAM role codes allowed to see this resource. An empty list means every role (the default)."
+          },
+          "coverRef": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Image reference: a drive://spaces/{spaceId}/nodes/{nodeId} Drive reference or an absolute http(s) URL."
+          },
+          "screenshotRefs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "Image reference: a drive://spaces/{spaceId}/nodes/{nodeId} Drive reference or an absolute http(s) URL.",
+              "minLength": 1
+            },
+            "maxItems": 8,
+            "description": "Ordered screenshot gallery of the skill package (at most eight images), shown like App Store screenshots."
           },
           "status": {
             "type": "string",
@@ -4650,6 +4707,23 @@
             "default": [],
             "description": "IAM role codes allowed to see this resource. An empty list means every role (the default)."
           },
+          "coverRef": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Image reference: a drive://spaces/{spaceId}/nodes/{nodeId} Drive reference or an absolute http(s) URL."
+          },
+          "screenshotRefs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "Image reference: a drive://spaces/{spaceId}/nodes/{nodeId} Drive reference or an absolute http(s) URL.",
+              "minLength": 1
+            },
+            "maxItems": 8,
+            "description": "Ordered screenshot gallery of the skill package (at most eight images), shown like App Store screenshots.",
+            "default": []
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -4735,6 +4809,22 @@
             },
             "default": [],
             "description": "IAM role codes allowed to see this resource. An empty list means every role (the default)."
+          },
+          "coverRef": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Cover image reference. Omitted leaves it unchanged; an empty string clears it."
+          },
+          "screenshotRefs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "Image reference: a drive://spaces/{spaceId}/nodes/{nodeId} Drive reference or an absolute http(s) URL.",
+              "minLength": 1
+            },
+            "maxItems": 8,
+            "description": "Full screenshot gallery replacement. Omitted leaves it unchanged; an empty array clears it."
           },
           "status": {
             "type": "string",

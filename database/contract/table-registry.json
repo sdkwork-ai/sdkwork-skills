@@ -61,6 +61,30 @@
       "owner": "skills-platform",
       "compliance_level": "L2",
       "lifecycle_status": "active"
+    },
+    {
+      "table_name": "skills_featured_shelf",
+      "owner": "skills-platform",
+      "compliance_level": "L2",
+      "lifecycle_status": "active"
+    },
+    {
+      "table_name": "skills_featured_shelf_item",
+      "owner": "skills-platform",
+      "compliance_level": "L2",
+      "lifecycle_status": "active"
+    },
+    {
+      "table_name": "skills_visibility_policy",
+      "owner": "skills-platform",
+      "compliance_level": "L2",
+      "lifecycle_status": "active"
+    },
+    {
+      "table_name": "skills_visibility_grant",
+      "owner": "skills-platform",
+      "compliance_level": "L2",
+      "lifecycle_status": "active"
     }
   ]
 }

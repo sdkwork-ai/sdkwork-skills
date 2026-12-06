@@ -1,17 +1,17 @@
-use std::collections::BTreeMap;
-use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
 use sdkwork_database_id::SnowflakeIdGenerator;
+use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
 use sdkwork_intelligence_skills_service::{
     FeaturedShelfAdminRecord, SkillsResult, SkillsServiceError, UpsertFeaturedShelfCommand,
 };
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillCapabilityRecord,
-    SkillCategoryRecord, SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord,
-    SkillRecord, VisibilityPolicyRecord, normalize_allowed_role_codes,
+    normalize_allowed_role_codes, SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord,
+    SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord, SkillRecord,
+    VisibilityPolicyRecord,
 };
-use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams, LIST_TOTAL_SQL_COLUMN};
 use sdkwork_utils_rust::data_visibility::{role_restricted_predicate, VisibilityFilter};
+use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams, LIST_TOTAL_SQL_COLUMN};
 use sqlx::{PgPool, Postgres, Row, Transaction};
+use std::collections::BTreeMap;
 
 use crate::json_util::{
     json_value_from_text, json_value_to_text, string_list_from_json, string_list_to_json,
@@ -55,6 +55,12 @@ fn row_to_package(row: &sqlx::postgres::PgRow) -> SkillsResult<SkillPackageRecor
             &row.try_get::<String, _>("allowed_role_codes_json")
                 .map_err(map_sqlx)?,
             "allowed_role_codes_json",
+        )?,
+        cover_ref: row.try_get("cover_ref").map_err(map_sqlx)?,
+        screenshot_refs: string_list_from_json(
+            &row.try_get::<String, _>("screenshot_refs_json")
+                .map_err(map_sqlx)?,
+            "screenshot_refs_json",
         )?,
         status: lifecycle(row.try_get("status").map_err(map_sqlx)?)?,
         visibility: visibility(row.try_get("visibility").map_err(map_sqlx)?)?,
@@ -279,6 +285,7 @@ const PACKAGE_SELECT: &str = r#"
                FROM skills_visibility_grant vg
                WHERE vg.tenant_id = p.tenant_id AND vg.resource_id = p.id
            ), '[]') AS allowed_role_codes_json,
+           p.cover_ref, p.screenshot_refs::text AS screenshot_refs_json,
            p.status, p.visibility, p.featured,
            p.sort_weight, p.version,
            p.created_at, p.updated_at, p.deleted_at
@@ -353,6 +360,42 @@ fn catalog_category_predicate(category_param: &str) -> String {
               WHERE filter_binding.skill_id = s.id
                 AND lower(filter_category.code) = {category_param}::text
           ))"
+    )
+}
+
+/// Keyword half of the skill catalog view.
+///
+/// A blank keyword keeps every row: the caller passes `'%'`, and the leading
+/// equality lets the planner fold the whole predicate away instead of running
+/// three `ILIKE` branches per joined row. A real keyword matches the package
+/// copy or the skill key.
+///
+/// The blank-keyword fold is what keeps the unindexed-text cost out of the
+/// common listing: without it every joined row would evaluate three `ILIKE`s.
+/// A real keyword still evaluates them per row, because `display_name` and
+/// `summary` live on the joined package and the visibility branches already
+/// force a scan; the trigram indexes from `0008_skills_catalog_read_indexes`
+/// serve the standalone keyword path.
+///
+/// `keyword_param` is a compile-time constant of the calling statement (a
+/// positional placeholder such as `$4`); never pass caller input.
+fn skill_keyword_predicate(keyword_param: &str) -> String {
+    format!(
+        "({keyword_param}::text = '%'
+          OR p.display_name ILIKE {keyword_param}
+          OR s.skill_key ILIKE {keyword_param}
+          OR COALESCE(p.summary, '') ILIKE {keyword_param})"
+    )
+}
+
+/// Keyword half of the package catalog view, mirroring
+/// [`skill_keyword_predicate`] for statements that never join a definition.
+fn package_keyword_predicate(keyword_param: &str) -> String {
+    format!(
+        "({keyword_param}::text = '%'
+          OR p.display_name ILIKE {keyword_param}
+          OR p.package_key ILIKE {keyword_param}
+          OR p.code ILIKE {keyword_param})"
     )
 }
 
@@ -1007,9 +1050,13 @@ async fn replace_visibility_grants(
 /// enabled, so a deployment that never opted in pays no subquery cost.
 fn marketplace_skill_packages_page_sql(role_restriction_enabled: bool) -> String {
     let category_predicate = catalog_category_predicate("$7");
+    let keyword_predicate = package_keyword_predicate("$4");
     let role_predicate = role_restriction_enabled
         .then(|| {
-            format!("AND {}", role_restricted_predicate("p", "skills_visibility_grant", "$8"))
+            format!(
+                "AND {}",
+                role_restricted_predicate("p", "skills_visibility_grant", "$8")
+            )
         })
         .unwrap_or_default();
     format!(
@@ -1019,7 +1066,7 @@ fn marketplace_skill_packages_page_sql(role_restriction_enabled: bool) -> String
                  AND (p.visibility IN (1, 3)
                       OR (p.visibility = 2 AND p.organization_id = $2)
                   OR (p.visibility = 0 AND p.owner_user_id = $3))
-                 AND ($4 = '%' OR p.display_name ILIKE $4 OR p.package_key ILIKE $4 OR p.code ILIKE $4)
+                 AND {keyword_predicate}
                  AND {category_predicate}
                  {role_predicate}
          ) package_rows
@@ -1049,10 +1096,7 @@ pub async fn list_marketplace_skill_packages_page(
     if visibility.is_enabled() {
         query = query.bind(visibility.viewer().role_codes().to_vec());
     }
-    let rows = query
-        .fetch_all(pool)
-        .await
-        .map_err(map_sqlx)?;
+    let rows = query.fetch_all(pool).await.map_err(map_sqlx)?;
     let (items, mut total) = page(rows, row_to_package)?;
     if needs_first_page_refetch(items.len(), params.offset) {
         let mut first_page_query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
@@ -1085,7 +1129,12 @@ pub async fn get_marketplace_skill_package(
 ) -> SkillsResult<SkillPackageRecord> {
     let role_predicate = visibility
         .is_enabled()
-        .then(|| format!("AND {}", role_restricted_predicate("p", "skills_visibility_grant", "$5")))
+        .then(|| {
+            format!(
+                "AND {}",
+                role_restricted_predicate("p", "skills_visibility_grant", "$5")
+            )
+        })
         .unwrap_or_default();
     let sql = format!(
         "{PACKAGE_SELECT}
@@ -1104,10 +1153,7 @@ pub async fn get_marketplace_skill_package(
     if visibility.is_enabled() {
         query = query.bind(visibility.viewer().role_codes().to_vec());
     }
-    let row = query
-        .fetch_optional(pool)
-        .await
-        .map_err(map_sqlx)?;
+    let row = query.fetch_optional(pool).await.map_err(map_sqlx)?;
     row.as_ref()
         .map(row_to_package)
         .transpose()?
@@ -1117,9 +1163,13 @@ pub async fn get_marketplace_skill_package(
 /// Paged marketplace skill listing over `SKILL_SELECT`.
 fn skills_page_sql(role_restriction_enabled: bool) -> String {
     let category_predicate = catalog_category_predicate("$7");
+    let keyword_predicate = skill_keyword_predicate("$4");
     let role_predicate = role_restriction_enabled
         .then(|| {
-            format!("AND {}", role_restricted_predicate("p", "skills_visibility_grant", "$8"))
+            format!(
+                "AND {}",
+                role_restricted_predicate("p", "skills_visibility_grant", "$8")
+            )
         })
         .unwrap_or_default();
     format!(
@@ -1130,7 +1180,7 @@ fn skills_page_sql(role_restriction_enabled: bool) -> String {
                  AND (p.visibility IN (1, 3)
                       OR (p.visibility = 2 AND p.organization_id = $2)
                       OR (p.visibility = 0 AND p.owner_user_id = $3))
-                 AND ($4 = '%' OR p.display_name ILIKE $4 OR s.skill_key ILIKE $4 OR COALESCE(p.summary, '') ILIKE $4)
+                 AND {keyword_predicate}
                  AND {category_predicate}
                  {role_predicate}
          ) skill_rows
@@ -1160,10 +1210,7 @@ pub async fn list_skills_page(
     if visibility.is_enabled() {
         query = query.bind(visibility.viewer().role_codes().to_vec());
     }
-    let rows = query
-        .fetch_all(pool)
-        .await
-        .map_err(map_sqlx)?;
+    let rows = query.fetch_all(pool).await.map_err(map_sqlx)?;
     let (items, mut total) = page(rows, row_to_skill)?;
     if needs_first_page_refetch(items.len(), params.offset) {
         let mut first_page_query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
@@ -1196,7 +1243,12 @@ pub async fn get_skill(
 ) -> SkillsResult<SkillRecord> {
     let role_predicate = visibility
         .is_enabled()
-        .then(|| format!("AND {}", role_restricted_predicate("p", "skills_visibility_grant", "$5")))
+        .then(|| {
+            format!(
+                "AND {}",
+                role_restricted_predicate("p", "skills_visibility_grant", "$5")
+            )
+        })
         .unwrap_or_default();
     let sql = format!(
         "{SKILL_SELECT}
@@ -1216,10 +1268,7 @@ pub async fn get_skill(
     if visibility.is_enabled() {
         query = query.bind(visibility.viewer().role_codes().to_vec());
     }
-    let row = query
-        .fetch_optional(pool)
-        .await
-        .map_err(map_sqlx)?;
+    let row = query.fetch_optional(pool).await.map_err(map_sqlx)?;
     row.as_ref()
         .map(row_to_skill)
         .transpose()?
@@ -1648,6 +1697,28 @@ pub async fn list_artifacts_page(
     Ok((items, total))
 }
 
+/// One artifact of one package, scoped by tenant and package.
+pub async fn get_scoped_artifact(
+    pool: &PgPool,
+    tenant_id: u64,
+    package_id: u64,
+    artifact_id: u64,
+) -> SkillsResult<SkillArtifactRecord> {
+    let sql =
+        format!("{ARTIFACT_SELECT} WHERE a.tenant_id=$1 AND a.package_id=$2 AND a.id=$3 LIMIT 1");
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(uint64_to_int64(package_id, "package_id")?)
+        .bind(uint64_to_int64(artifact_id, "artifact_id")?)
+        .fetch_optional(pool)
+        .await
+        .map_err(map_sqlx)?;
+    row.as_ref()
+        .map(row_to_artifact)
+        .transpose()?
+        .ok_or_else(|| SkillsServiceError::NotFound(format!("skill artifact {artifact_id}")))
+}
+
 /// Paged installable artifact listing for a package visible to the caller.
 fn installable_artifacts_page_sql() -> String {
     format!(
@@ -1737,14 +1808,15 @@ pub async fn create_skill_package(
 ) -> SkillsResult<SkillPackageRecord> {
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
     let tags_json = string_list_to_json(&record.tags, "tags")?;
+    let screenshot_refs_json = string_list_to_json(&record.screenshot_refs, "screenshot_refs")?;
     let package_id = next_id(id_generator)?;
     let skill_id = next_id(id_generator)?;
     sqlx::query(
         "INSERT INTO skills_package (
              id, uuid, tenant_id, organization_id, owner_user_id, package_key, code,
-             display_name, summary, description, tags_json, role_restricted, status,
-             visibility, featured, sort_weight, version
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,1)",
+             display_name, summary, description, cover_ref, screenshot_refs, tags_json,
+             role_restricted, status, visibility, featured, sort_weight, version
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,1)",
     )
     .bind(package_id)
     .bind(new_uuid())
@@ -1756,6 +1828,8 @@ pub async fn create_skill_package(
     .bind(&record.display_name)
     .bind(&record.summary)
     .bind(&record.description)
+    .bind(&record.cover_ref)
+    .bind(screenshot_refs_json)
     .bind(tags_json)
     .bind(!record.allowed_role_codes.is_empty())
     .bind(record.status.as_db_code())
@@ -1818,10 +1892,11 @@ pub async fn update_skill_package(
 ) -> SkillsResult<SkillPackageRecord> {
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
     let tags_json = string_list_to_json(&record.tags, "tags")?;
+    let screenshot_refs_json = string_list_to_json(&record.screenshot_refs, "screenshot_refs")?;
     let updated = sqlx::query(
         "UPDATE skills_package SET display_name=$4, summary=$5, description=$6,
-                tags_json=$7, role_restricted=$8, status=$9, visibility=$10,
-                featured=$11, sort_weight=$12,
+                cover_ref=$7, screenshot_refs=$8::jsonb, tags_json=$9, role_restricted=$10,
+                status=$11, visibility=$12, featured=$13, sort_weight=$14,
                 version=version+1, updated_at=CURRENT_TIMESTAMP
          WHERE id=$1 AND tenant_id=$2 AND version=$3 AND deleted_at IS NULL",
     )
@@ -1831,6 +1906,8 @@ pub async fn update_skill_package(
     .bind(&record.display_name)
     .bind(&record.summary)
     .bind(&record.description)
+    .bind(&record.cover_ref)
+    .bind(screenshot_refs_json)
     .bind(tags_json)
     .bind(!record.allowed_role_codes.is_empty())
     .bind(record.status.as_db_code())
@@ -2400,6 +2477,18 @@ mod page_tests {
         assert!(needs_first_page_refetch(0, 20));
         assert!(!needs_first_page_refetch(0, 0));
         assert!(!needs_first_page_refetch(1, 20));
+    }
+
+    /// A delegated keyword predicate has to keep the blank-keyword fold and
+    /// stay bound to the keyword placeholder the reader binds.
+    #[test]
+    fn skill_keyword_predicate_folds_a_blank_keyword() {
+        let predicate = skill_keyword_predicate("$4");
+        assert!(predicate.contains("$4::text = '%'"));
+        assert!(predicate.contains("p.display_name ILIKE $4"));
+        assert!(predicate.contains("s.skill_key ILIKE $4"));
+        assert!(predicate.contains("COALESCE(p.summary, '') ILIKE $4"));
+        assert_eq!(predicate.matches("$4").count(), 4);
     }
 
     /// The role predicate is a policy decision: with the switch off the

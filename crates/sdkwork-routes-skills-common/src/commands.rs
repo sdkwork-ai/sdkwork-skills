@@ -158,6 +158,12 @@ pub struct CreateSkillPackageCommand {
     /// IAM role codes allowed to see the package; empty means every role.
     #[serde(default)]
     pub allowed_role_codes: Vec<String>,
+    /// Single cover image reference; omitted or empty means no cover.
+    #[serde(default)]
+    pub cover_ref: Option<String>,
+    /// Ordered screenshot references; at most eight entries.
+    #[serde(default)]
+    pub screenshot_refs: Vec<String>,
     #[serde(default)]
     pub status: Option<SkillLifecycleStatus>,
     #[serde(default)]
@@ -197,6 +203,13 @@ pub struct UpdateSkillPackageCommand {
     /// Full replacement list; omitted leaves the assignment unchanged.
     #[serde(default)]
     pub allowed_role_codes: Option<Vec<String>>,
+    /// Omitted leaves the cover unchanged; an empty string clears it.
+    #[serde(default)]
+    pub cover_ref: Option<String>,
+    /// Full replacement list; omitted leaves it unchanged and an empty array
+    /// clears the gallery.
+    #[serde(default)]
+    pub screenshot_refs: Option<Vec<String>>,
     #[serde(default)]
     pub status: Option<SkillLifecycleStatus>,
     #[serde(default)]
@@ -237,6 +250,13 @@ pub struct UpdateOwnSkillPackageCommand {
     pub categories: Option<Vec<String>>,
     #[serde(default)]
     pub tags: Option<Vec<String>>,
+    /// Omitted leaves the cover unchanged; an empty string clears it.
+    #[serde(default)]
+    pub cover_ref: Option<String>,
+    /// Full replacement list; omitted leaves it unchanged and an empty array
+    /// clears the gallery.
+    #[serde(default)]
+    pub screenshot_refs: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]

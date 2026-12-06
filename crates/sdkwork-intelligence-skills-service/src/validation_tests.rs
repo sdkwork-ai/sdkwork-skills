@@ -1,6 +1,7 @@
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus, SkillCategoryRecord,
     SkillInvocationKind, SkillLifecycleStatus, SkillPackageRecord, SkillVisibility,
+    MAX_UPLOADED_ARCHIVE_BYTES,
 };
 
 use super::validation::{
@@ -50,6 +51,18 @@ fn git(repository_url: &str, repository_path: &str, git_ref: Option<&str>) -> Sk
     })
 }
 
+fn upload_archive(
+    storage_key: impl Into<String>,
+    checksum: &str,
+    size_bytes: u64,
+) -> SkillArtifactRecord {
+    artifact(SkillArtifactSource::Upload {
+        storage_key: storage_key.into(),
+        checksum_sha256: checksum.to_string(),
+        size_bytes,
+    })
+}
+
 fn package() -> SkillPackageRecord {
     SkillPackageRecord {
         id: 0,
@@ -66,6 +79,8 @@ fn package() -> SkillPackageRecord {
         categories: Vec::new(),
         tags: Vec::new(),
         allowed_role_codes: Vec::new(),
+        cover_ref: String::new(),
+        screenshot_refs: Vec::new(),
         status: SkillLifecycleStatus::Active,
         visibility: SkillVisibility::Tenant,
         featured: false,
@@ -156,6 +171,21 @@ fn artifact_source_wire_shape_is_a_camel_case_discriminated_union() {
     let parsed: SkillArtifactSource =
         serde_json::from_value(git_json).expect("deserialize git source");
     assert_eq!(parsed, git);
+
+    let upload = SkillArtifactSource::Upload {
+        storage_key: format!("{SHA256}.zip"),
+        checksum_sha256: SHA256.to_string(),
+        size_bytes: 1024,
+    };
+    let upload_json = serde_json::to_value(&upload).expect("serialize upload source");
+    assert_eq!(upload_json["kind"], "upload");
+    assert_eq!(upload_json["storageKey"], format!("{SHA256}.zip"));
+    assert_eq!(upload_json["checksumSha256"], SHA256);
+    // The int64 wire contract carries `sizeBytes` as a decimal string.
+    assert_eq!(upload_json["sizeBytes"], "1024");
+    let parsed: SkillArtifactSource =
+        serde_json::from_value(upload_json).expect("deserialize upload source");
+    assert_eq!(parsed, upload);
 }
 
 #[test]
@@ -193,6 +223,31 @@ fn rejects_unsafe_git_repository_artifact() {
 }
 
 #[test]
+fn accepts_uploaded_archive_artifact() {
+    let record = upload_archive(format!("{SHA256}.zip"), SHA256, 1024);
+    validate_artifact_record(&record).expect("valid uploaded archive artifact");
+}
+
+#[test]
+fn rejects_unscoped_or_oversized_uploaded_archive_artifact() {
+    // The storage key is a bare file name; anything that could address a path
+    // outside the archive root is not a storable descriptor.
+    for record in [
+        upload_archive("../escape.zip", SHA256, 1024),
+        upload_archive(format!("{SHA256}.ZIP"), SHA256, 1024),
+        upload_archive(format!("{SHA256}.zip"), "bad", 1024),
+        upload_archive(format!("{SHA256}.zip"), SHA256, 0),
+        upload_archive(
+            format!("{SHA256}.zip"),
+            SHA256,
+            MAX_UPLOADED_ARCHIVE_BYTES + 1,
+        ),
+    ] {
+        assert!(validate_artifact_record(&record).is_err());
+    }
+}
+
+#[test]
 fn rejects_artifact_created_directly_in_yanked_state() {
     let mut record = drive_file("drive://spaces/skills-dev/nodes/yanked-package", SHA256);
     record.status = SkillArtifactStatus::Yanked;
@@ -222,6 +277,38 @@ fn validates_allowed_role_codes() {
     assert!(validate_skill_package_record(&record).is_err());
 
     record.allowed_role_codes = (0..65).map(|index| format!("role_{index}")).collect();
+    assert!(validate_skill_package_record(&record).is_err());
+}
+
+#[test]
+fn validates_package_cover_and_screenshot_references() {
+    let mut record = package();
+    record.cover_ref = "drive://spaces/skills/nodes/cover".to_string();
+    record.screenshot_refs = vec![
+        "drive://spaces/skills/nodes/shot-1".to_string(),
+        "https://cdn.example.com/skill/shot-2.png".to_string(),
+    ];
+    validate_skill_package_record(&record).expect("Drive and http(s) media references");
+
+    record.cover_ref = "https://cdn.example.com/skill/cover.png".to_string();
+    validate_skill_package_record(&record).expect("an http(s) cover is allowed");
+
+    record.cover_ref = "covers/skill.png".to_string();
+    assert!(validate_skill_package_record(&record).is_err());
+
+    record.cover_ref = String::new();
+    record.screenshot_refs = vec!["ftp://cdn.example.com/shot.png".to_string()];
+    assert!(validate_skill_package_record(&record).is_err());
+
+    record.screenshot_refs = vec![String::new()];
+    assert!(validate_skill_package_record(&record).is_err());
+
+    record.screenshot_refs = (0..9)
+        .map(|index| format!("drive://spaces/skills/nodes/shot-{index}"))
+        .collect();
+    assert!(validate_skill_package_record(&record).is_err());
+
+    record.screenshot_refs = vec![format!("https://cdn.example.com/{}", "a".repeat(512))];
     assert!(validate_skill_package_record(&record).is_err());
 }
 

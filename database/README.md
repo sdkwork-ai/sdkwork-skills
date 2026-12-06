@@ -16,7 +16,7 @@ exactly the ten tables below. Skills does not own a client-local database.
 | `skills_definition` | Marketplace publication and review state for one package |
 | `skills_category_binding` | Normalized Skill-to-category relationship |
 | `skills_capability` | Governed capability dictionary and risk level |
-| `skills_artifact` | Immutable versioned release metadata and structured artifact source (Drive archive, Drive directory, or Git repository) |
+| `skills_artifact` | Immutable versioned release metadata and structured artifact source (Drive archive, Drive directory, Git repository, or archive uploaded to this service) |
 | `skills_artifact_capability` | Normalized artifact-to-capability relationship |
 | `skills_installation` | Exact artifact installed for an IAM user/organization or Agents project/agent |
 | `skills_asset` | Skill, package, or artifact media references |
@@ -78,6 +78,14 @@ discriminated descriptor:
 | `drive_file` | `driveUri`, `checksumSha256`, optional `sizeBytes` | Archive uploaded to sdkwork-drive |
 | `drive_directory` | `driveUri` | Existing sdkwork-drive folder; no archive checksum |
 | `git` | `repositoryUrl`, `repositoryPath`, optional `gitRef` | Path inside an https Git repository |
+| `upload` | `storageKey`, `checksumSha256`, `sizeBytes` | ZIP uploaded through the Skills App API and stored by this service |
+
+An `upload` source fixes the package release to the archive bytes uploaded in
+the same request: `storageKey` is the archive's lowercase SHA-256 followed by
+`.zip`, a bare file name under the service's configured archive root. The kind
+is widened onto `skills_artifact.source_json` by
+`database/migrations/postgres/0009_skills_upload_artifact_source.up.sql` and is
+part of the baseline for fresh installations.
 
 The legacy `artifact_ref`, `checksum_sha256`, and `size_bytes` columns remain
 nullable for pre-`source_json` compatibility. New writes populate only

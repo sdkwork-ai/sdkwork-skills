@@ -10,9 +10,9 @@ mod validation_tests;
 use async_trait::async_trait;
 use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillArtifactStatus, SkillCapabilityRecord,
-    SkillCategoryRecord, SkillInstallationRecord, SkillInstallationStatus, SkillLifecycleStatus,
-    SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
+    SkillArtifactRecord, SkillArtifactStatus, SkillCapabilityRecord, SkillCategoryRecord,
+    SkillInstallationRecord, SkillInstallationStatus, SkillLifecycleStatus, SkillPackageRecord,
+    SkillRecord, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -210,6 +210,13 @@ pub trait SkillsRepository: Send + Sync {
         package_id: u64,
         params: OffsetListPageParams,
     ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)>;
+    /// One artifact of a package, addressed by its id.
+    async fn get_artifact(
+        &self,
+        tenant_id: u64,
+        package_id: u64,
+        artifact_id: u64,
+    ) -> SkillsResult<SkillArtifactRecord>;
     async fn list_installable_artifacts_page(
         &self,
         tenant_id: u64,
@@ -352,7 +359,9 @@ impl<R: SkillsRepository> SkillsService<R> {
                 "unsupported featured scope: {scope}"
             )));
         }
-        self.repository.list_featured_shelves(tenant_id, scope).await
+        self.repository
+            .list_featured_shelves(tenant_id, scope)
+            .await
     }
 
     pub async fn list_marketplace_skill_packages_page(
@@ -696,6 +705,22 @@ impl<R: SkillsRepository> SkillsService<R> {
     ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)> {
         self.repository
             .list_artifacts_page(tenant_id, package_id, params)
+            .await
+    }
+
+    pub async fn get_artifact(
+        &self,
+        tenant_id: u64,
+        package_id: u64,
+        artifact_id: u64,
+    ) -> SkillsResult<SkillArtifactRecord> {
+        if package_id == 0 || artifact_id == 0 {
+            return Err(SkillsServiceError::InvalidArgument(
+                "package_id and artifact_id must be positive Snowflake ids".to_string(),
+            ));
+        }
+        self.repository
+            .get_artifact(tenant_id, package_id, artifact_id)
             .await
     }
 

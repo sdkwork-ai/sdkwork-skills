@@ -384,6 +384,15 @@ impl SkillsRepository for InMemorySkillsRepository {
         unsupported("list_artifacts_page")
     }
 
+    async fn get_artifact(
+        &self,
+        _tenant_id: u64,
+        _package_id: u64,
+        _artifact_id: u64,
+    ) -> SkillsResult<SkillArtifactRecord> {
+        unsupported("get_artifact")
+    }
+
     async fn list_installable_artifacts_page(
         &self,
         _tenant_id: u64,

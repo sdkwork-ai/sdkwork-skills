@@ -114,8 +114,33 @@ function errorMessage(cause: unknown): string {
  * exactly one Skill package, and a collection holds one or more in an explicit
  * order. The server enforces the same rule, so the form's checks are an early
  * answer rather than the final contract.
+ *
+ * The page carries no title header: its tab already names the section. Its one
+ * primary action belongs to the tab strip of whichever surface composes it, so
+ * it is published through the `actions` slot; an owner that moves the button
+ * out of this subtree asks to open the create drawer through `createRequest`,
+ * and the empty state keeps its own create button so the action stays reachable
+ * without any owner at all.
  */
-export function SkillsFeaturedPage({ embedded = false }: { embedded?: boolean } = {}) {
+export function SkillsFeaturedPage({
+  embedded = false,
+  actions,
+  createRequest = 0,
+  onCreateRequestHandled,
+}: {
+  embedded?: boolean;
+  actions?: ReactNode;
+  /**
+   * Incrementing counter; every change opens the create drawer once.
+   *
+   * The trigger may live outside this page (the Skills management tab strip
+   * renders it), so the request is a value the owner controls rather than a
+   * callback the page could call outwards.
+   */
+  createRequest?: number;
+  /** Acknowledges a handled request so the owner can reset its counter. */
+  onCreateRequestHandled?: () => void;
+} = {}) {
   const copy = useSkillsAdminCopy();
   const clients = useSkillsClients();
   const [shelves, setShelves] = useState<FeaturedShelfAdminRecord[]>([]);
@@ -175,6 +200,20 @@ export function SkillsFeaturedPage({ embedded = false }: { embedded?: boolean } 
     setDraft(draftFromRecord(record));
     setDrawerOpen(true);
   }
+
+  // An owner-held request opens the create drawer, then the owner resets its
+  // counter so the same token never reopens a drawer the operator closed.
+  useEffect(() => {
+    if (createRequest <= 0) return;
+    setError(null);
+    setNotice(null);
+    setEditingCode(null);
+    setDraft(emptyDraft());
+    setDrawerOpen(true);
+    onCreateRequestHandled?.();
+    // `emptyDraft` is a module constant factory with no props; the request
+    // token and the acknowledgement are the only inputs.
+  }, [createRequest, onCreateRequestHandled]);
 
   function closeDrawer() {
     if (saving) return;
@@ -319,17 +358,7 @@ export function SkillsFeaturedPage({ embedded = false }: { embedded?: boolean } 
 
   const content = (
     <>
-      <header className="admin-page-header">
-        <div>
-          <h2 className="admin-page-header__title">{copy.featured.title}</h2>
-          <p className="admin-page-header__description">{copy.featured.description}</p>
-        </div>
-        <div className="admin-page-header__actions">
-          <button type="button" className="admin-button admin-button--primary" onClick={openCreate}>
-            {copy.featured.create}
-          </button>
-        </div>
-      </header>
+      {actions ? <div className="admin-page-toolbar">{actions}</div> : null}
 
       {error && !drawerOpen ? (
         <div role="alert" className={ALERT_CLASS}>

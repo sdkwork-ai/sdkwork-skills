@@ -10,8 +10,8 @@ use sdkwork_skills_contract::{
     SkillInstallationSubjectKind, SkillInvocationKind, SkillLifecycleStatus, SkillPackageRecord,
     SkillVisibility,
 };
-use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use sdkwork_utils_rust::data_visibility::{VisibilityFilter, VisibilityPolicy, VisibilityViewer};
+use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 
@@ -222,6 +222,8 @@ fn package(tenant_id: u64, suffix: &str) -> SkillPackageRecord {
         categories: vec!["coding".to_string()],
         tags: vec!["automation".to_string(), "coding".to_string()],
         allowed_role_codes: Vec::new(),
+        cover_ref: format!("drive://spaces/skills/nodes/{suffix}-cover"),
+        screenshot_refs: vec![format!("drive://spaces/skills/nodes/{suffix}-shot-1")],
         status: SkillLifecycleStatus::Active,
         visibility: SkillVisibility::Public,
         featured: true,
@@ -292,6 +294,14 @@ async fn verify_marketplace_and_subject_installations(
         .expect("create second package aggregate");
     assert_ne!(first.id, second.id);
     assert_eq!(first.categories, vec!["coding"]);
+    assert_eq!(
+        first.cover_ref,
+        "drive://spaces/skills/nodes/code-review-cover"
+    );
+    assert_eq!(
+        first.screenshot_refs,
+        vec!["drive://spaces/skills/nodes/code-review-shot-1"]
+    );
 
     let (packages, package_total) = service
         .list_skill_packages_page(tenant_id, page(1, 1), None, &CatalogViewFilter::all_data())
@@ -363,7 +373,13 @@ async fn verify_marketplace_and_subject_installations(
     assert_eq!(reinstalled.version, 2);
 
     let skill = service
-        .get_skill(tenant_id, 17, 23, "skill.code-review", &all_roles_visibility())
+        .get_skill(
+            tenant_id,
+            17,
+            23,
+            "skill.code-review",
+            &all_roles_visibility(),
+        )
         .await
         .expect("retrieve marketplace skill");
     assert_eq!(skill.install_count, 4);

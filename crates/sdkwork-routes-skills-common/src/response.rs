@@ -31,7 +31,9 @@ fn success_response<T: Serialize>(
     Ok(response)
 }
 
-fn attach_trace_header(response: &mut Response, trace_id: &str) {
+/// Copies the resolved trace id onto the response, including non-JSON responses
+/// such as a raw archive download.
+pub fn attach_trace_header(response: &mut Response, trace_id: &str) {
     if let Ok(value) = HeaderValue::from_str(trace_id) {
         response
             .headers_mut()

@@ -193,7 +193,20 @@ function checkDocument(filePath, authority, prefix, manifestPath) {
     }
     const successSchema = operation.responses?.[successStatus]?.content?.["application/json"]?.schema;
     if (!successSchema) {
-      fail(`${operation.operationId} must declare ${successStatus} application/json success schema`);
+      // A file-download operation answers the stored bytes themselves, so it
+      // declares one non-JSON media type with a string (binary) schema instead
+      // of the SdkWorkApiResponse envelope. Errors still use ProblemDetail.
+      const content = operation.responses?.[successStatus]?.content ?? {};
+      const mediaTypes = Object.keys(content);
+      const binary =
+        mediaTypes.length === 1 &&
+        mediaTypes[0] !== "application/json" &&
+        content[mediaTypes[0]]?.schema?.type === "string";
+      if (!binary) {
+        fail(`${operation.operationId} must declare ${successStatus} application/json success schema`);
+      }
+      openapiOps.set(operationKey(method, pathKey, operation.operationId), true);
+      continue;
     }
     if (!usesSdkWorkEnvelope(successSchema, components)) {
       fail(`${operation.operationId} ${successStatus} must use SdkWorkApiResponse envelope`);

@@ -16,8 +16,8 @@ pub use list_query::{
     FeaturedShelfListQuery, SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
 };
 pub use response::{
-    finish_api_json, finish_created_api_json, finish_no_content, item_data, ok_json, ApiProblem,
-    ApiResult,
+    attach_trace_header, finish_api_json, finish_created_api_json, finish_no_content, item_data,
+    ok_json, ApiProblem, ApiResult,
 };
 pub use service_ops::{
     create_artifact, create_capability, create_category, create_skill_package, delete_category,

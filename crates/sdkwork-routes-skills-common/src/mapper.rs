@@ -56,6 +56,17 @@ pub fn package_aggregate(
         categories: command.categories,
         tags: command.tags,
         allowed_role_codes: normalize_allowed_role_codes(&command.allowed_role_codes),
+        cover_ref: command
+            .cover_ref
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        screenshot_refs: command
+            .screenshot_refs
+            .into_iter()
+            .map(|value| value.trim().to_string())
+            .collect(),
         status: command.status.unwrap_or(SkillLifecycleStatus::Draft),
         visibility: command.visibility.unwrap_or(SkillVisibility::Tenant),
         featured: command.featured,
@@ -100,6 +111,17 @@ pub fn self_service_package_aggregate(
         // start visible to every role and are narrowed through the backend
         // package-management surface.
         allowed_role_codes: Vec::new(),
+        cover_ref: command
+            .cover_ref
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        screenshot_refs: command
+            .screenshot_refs
+            .into_iter()
+            .map(|value| value.trim().to_string())
+            .collect(),
         status: SkillLifecycleStatus::Active,
         visibility: SkillVisibility::Tenant,
         featured: false,

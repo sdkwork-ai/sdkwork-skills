@@ -214,6 +214,15 @@ where
             if let Some(value) = body.allowed_role_codes {
                 record.allowed_role_codes = normalize_allowed_role_codes(&value);
             }
+            if let Some(value) = body.cover_ref {
+                record.cover_ref = value.trim().to_string();
+            }
+            if let Some(value) = body.screenshot_refs {
+                record.screenshot_refs = value
+                    .iter()
+                    .map(|reference| reference.trim().to_string())
+                    .collect();
+            }
             if let Some(value) = body.status {
                 record.status = value;
             }

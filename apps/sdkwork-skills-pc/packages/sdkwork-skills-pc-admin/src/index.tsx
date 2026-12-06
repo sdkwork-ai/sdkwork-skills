@@ -6,6 +6,13 @@ import {
   type SkillCategoryRecord,
   type SkillPackageRecord,
 } from '@sdkwork/skills-pc-core';
+import type { DriveUploadImageService, DriveUploadImageValue } from '@sdkwork/drive-upload-image-core';
+import {
+  DriveUploadImage,
+  DriveUploadImageList,
+  useDriveUploadImageController,
+  useDriveUploadImageSnapshot,
+} from 'sdkwork-drive-pc-upload-image';
 import {
   canManagePackagesInCategories,
   createSkillPackage,
@@ -16,9 +23,9 @@ import {
   normalizeAllowedRoleCodes,
   updateSkillPackage,
   updateVisibilityPolicy,
+  type VisibilityPolicyRecord,
 } from '@sdkwork/skills-pc-admin-core';
 import type { ManagedSkillPackagesListParams } from '@sdkwork/skills-pc-admin-core';
-import type { VisibilityPolicyRecord } from '@sdkwork/skills-backend-sdk';
 
 import {
   AdminListPagination,
@@ -30,6 +37,10 @@ import { CategoryMultiSelect } from './components/CategoryMultiSelect.tsx';
 import { RoleMultiSelect } from './components/RoleMultiSelect.tsx';
 import { useSkillsAdminCopy } from './copy/skillsAdminCopy';
 import { SkillsFeaturedPage } from './pages/SkillsFeaturedPage';
+import {
+  createSkillPackageCoverService,
+  createSkillPackageScreenshotService,
+} from './services/skillPackageMediaService';
 
 export {
   SKILLS_ADMIN_COPY,
@@ -56,7 +67,6 @@ export { SkillsFeaturedPage } from './pages/SkillsFeaturedPage';
 
 const INPUT_CLASS =
   'w-full rounded-md border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60';
-const LABEL_CLASS = 'grid gap-1.5 text-sm';
 const LABEL_TEXT_CLASS = 'text-xs font-medium text-zinc-400';
 const SECONDARY_BUTTON_CLASS =
   'rounded-md border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-700/60 disabled:opacity-60';
@@ -66,15 +76,147 @@ const ALERT_CLASS = 'admin-alert admin-alert--error';
 const VISIBILITY_OPTIONS = ['private', 'organization', 'tenant', 'public'] as const;
 type SkillVisibility = (typeof VISIBILITY_OPTIONS)[number];
 
+/**
+ * The tab strip's primary action, as a host sees it.
+ *
+ * `id` names the tab the action belongs to, so a host that renders the action
+ * itself (rather than the ready-made `node`) can build its own button without
+ * re-deriving "which tab is active" from page internals.
+ */
+export interface SkillAdminTabAction {
+  tab: 'catalog' | 'featured';
+  id: 'create-package' | 'create-featured-shelf';
+  label: string;
+  run: () => void;
+  /** The page's own primary button; a host slot may render it as-is. */
+  node: ReactNode;
+}
+
 type CreatePackageForm = Omit<CreatePackageInput, 'initialArtifact'> & {
   initialArtifact: Omit<CreatePackageInput['initialArtifact'], 'source'> & {
     source: SkillArtifactSource | null;
   };
 };
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/**
+ * `drive://` references are stable Drive identities, not delivery URLs, so they
+ * cannot be used as an `<img>` source. Only an absolute http(s) URL is rendered
+ * directly; every other reference falls back to a placeholder.
+ */
+function isHttpImageRef(reference: string): boolean {
+  return /^https?:\/\//i.test(reference);
+}
+
+/**
+ * Cover thumbnail of one skill package row.
+ *
+ * `http(s)` references render directly; a `drive://` identity is resolved
+ * through the package cover service's bounded preview reader so the uploaded
+ * cover renders instead of falling back to the placeholder.
+ */
+function SkillCoverThumb({
+  reference,
+  name,
+  service,
+  alt,
+  noCover,
+}: {
+  reference: string;
+  name: string;
+  service: DriveUploadImageService;
+  alt: string;
+  noCover: string;
+}): ReactNode {
+  const [preview, setPreview] = useState<string | null>(() =>
+    isHttpImageRef(reference) ? reference : null,
+  );
+
+  useEffect(() => {
+    if (!reference) {
+      setPreview(null);
+      return;
+    }
+    if (isHttpImageRef(reference)) {
+      setPreview(reference);
+      return;
+    }
+    let active = true;
+    service
+      .resolvePreview({ uri: reference })
+      .then((url) => {
+        if (active) setPreview(url);
+      })
+      .catch(() => {
+        if (active) setPreview(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reference, service]);
+
+  if (preview !== null) {
+    return (
+      <img
+        src={preview}
+        alt={alt}
+        className="h-10 w-10 rounded object-cover transition-transform duration-200 hover:scale-110"
+        loading="lazy"
+      />
+    );
+  }
   return (
-    <label className={LABEL_CLASS}>
+    <span
+      role="img"
+      aria-label={reference ? alt : noCover}
+      title={reference ? name : noCover}
+      className="flex h-10 w-10 items-center justify-center rounded border border-slate-200 bg-slate-50 text-slate-400 dark:border-zinc-700 dark:bg-zinc-800"
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        className="h-5 w-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      >
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <circle cx="9" cy="10" r="1.5" />
+        <path d="m4 18 5-5 3 3 3-3 4 4" />
+      </svg>
+    </span>
+  );
+}
+
+/** Maps a stored reference back into the controlled upload-field value. */
+function packageMediaValue(uri: string): DriveUploadImageValue {
+  return {
+    uri,
+    source: isHttpImageRef(uri) ? 'external' : 'drive',
+    metadata: {},
+  };
+}
+
+/**
+ * One form field.
+ *
+ * The label sits in a fixed leading column beside the control so a stack of
+ * fields reads as one aligned form and every control starts on the same left
+ * edge. `stacked` keeps the label above the control for a field that genuinely
+ * needs the whole drawer width.
+ */
+function Field({
+  label,
+  hint,
+  children,
+  layout = 'inline',
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+  layout?: 'inline' | 'stacked';
+}) {
+  return (
+    <label className={layout === 'inline' ? 'admin-field--inline' : 'admin-field--stacked'}>
       <span className={LABEL_TEXT_CLASS}>{label}</span>
       {children}
       {hint ? <span className="text-xs text-zinc-500">{hint}</span> : null}
@@ -111,6 +253,8 @@ export function AdminSkillsPage({
   assignableRoles,
   initialEditPackageId = null,
   capabilityActions,
+  actions,
+  actionsSlot,
 }: {
   grantedPermissions?: readonly string[];
   roleCodes?: readonly string[];
@@ -127,9 +271,39 @@ export function AdminSkillsPage({
    * row with its own edit/delete actions only.
    */
   capabilityActions?: ReactNode | ((item: SkillPackageRecord) => ReactNode);
+  /**
+   * Host actions rendered at the right end of the tab strip, for a host that
+   * already draws the page frame and wants its own primary actions there.
+   *
+   * The page's own primary action ("Create package") is published through
+   * {@link AdminSkillsPageProps.actionsSlot} instead of a duplicated header
+   * button, so the action always sits beside the tab it belongs to.
+   */
+  actions?: ReactNode;
+  /**
+   * Renders the active tab's primary action beside the tab strip.
+   *
+   * The host receives the action of the tab in front of the operator — create
+   * package for the catalog, create shelf for the featured curation — and
+   * decides where it lives. This is the slot form of
+   * {@link AdminSkillsPageProps.actions}; when both are given, the slot wins.
+   */
+  actionsSlot?: (action: SkillAdminTabAction) => ReactNode;
 }) {
   const copy = useSkillsAdminCopy();
   const clients = useSkillsClients();
+  const coverPreviewService = useMemo(
+    () => createSkillPackageCoverService(clients.drive),
+    [clients.drive],
+  );
+  const coverUploadService = useMemo(
+    () => createSkillPackageCoverService(clients.drive),
+    [clients.drive],
+  );
+  const screenshotUploadService = useMemo(
+    () => createSkillPackageScreenshotService(clients.drive),
+    [clients.drive],
+  );
   const createFormId = useId();
   const editFormId = useId();
   const [packages, setPackages] = useState<SkillPackageRecord[]>([]);
@@ -140,11 +314,28 @@ export function AdminSkillsPage({
   const [artifactSourceKey, setArtifactSourceKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<SkillPackageRecord | null>(null);
+  const [coverUploading, setCoverUploading] = useState(false);
+  /**
+   * Gallery controller owned by the page so Save can observe an in-flight
+   * upload; saving mid-upload would persist the previous gallery.
+   */
+  const screenshotController = useDriveUploadImageController({
+    service: screenshotUploadService,
+    maxFiles: 8,
+    replaceOnMax: false,
+    accept: ['image/*'],
+    resolveAppResourceId: () => editTarget?.id ?? null,
+    onUploaded: (values) =>
+      setEditTarget((current) =>
+        current ? { ...current, screenshotRefs: values.map((value) => value.uri) } : current,
+      ),
+  });
+  const screenshotSnapshot = useDriveUploadImageSnapshot(screenshotController);
+  const editUploading = saving || coverUploading || screenshotSnapshot.isUploading;
   const [deleteTarget, setDeleteTarget] = useState<SkillPackageRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [categoryCode, setCategoryCode] = useState('');
-  const [roleScope, setRoleScope] = useState<'all' | 'mine'>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_LIST_PAGE_SIZE);
   const [totalItems, setTotalItems] = useState(0);
@@ -157,13 +348,15 @@ export function AdminSkillsPage({
   // The management page hosts the catalog and the featured curation of that
   // catalog side by side; the standalone /admin/featured route stays available.
   const [activeTab, setActiveTab] = useState<'catalog' | 'featured'>('catalog');
-  // The category chips, the keyword, and the role scope all travel to the list
-  // endpoint: the backend filters and paginates, so the totals stay honest and
-  // a role-scoped view is one request rather than a client-side judgement.
-  const usableRoleCodes = useMemo(
-    () => roleCodes.map((code) => code.trim()).filter((code) => code.length > 0),
-    [roleCodes],
-  );
+  // The featured-curation tab owns its create drawer, but its trigger is the tab
+  // strip's action slot; this token asks the embedded page to open that drawer
+  // once, and the page acknowledges it by calling `onFeaturedCreateHandled`.
+  const [featuredCreateRequest, setFeaturedCreateRequest] = useState(0);
+  // The category chip and the keyword travel to the list endpoint: the backend
+  // filters and paginates, so the totals stay honest. The management catalog is
+  // not scoped by the operator's own roles — an administrator curates the whole
+  // catalog, and which roles a package is restricted to is a property of the row
+  // (its own role column), not a view of it.
   const listParams = useMemo<ManagedSkillPackagesListParams | undefined>(() => {
     // The catalog is paged on the server: the request carries the current page
     // and page size, and the footer bar under the table drives both, so the
@@ -175,11 +368,8 @@ export function AdminSkillsPage({
     if (categoryCode.length > 0) {
       params.categoryCode = categoryCode;
     }
-    if (roleScope === 'mine' && usableRoleCodes.length > 0) {
-      params.roleCodes = [...usableRoleCodes].sort().join(',');
-    }
     return params;
-  }, [keyword, categoryCode, roleScope, usableRoleCodes, page, pageSize]);
+  }, [keyword, categoryCode, page, pageSize]);
   const [form, setForm] = useState<CreatePackageForm>({
     skillKey: 'skill.demo.sample',
     packageKey: 'demo-sample',
@@ -275,6 +465,11 @@ export function AdminSkillsPage({
 
   function openCreate() {
     setError(null);
+    // The action is published for whichever tab is in front of the operator.
+    // Opening the create drawer while the featured section renders would mount
+    // it inside a subtree the page is not showing, so a create request always
+    // lands on the catalog that owns the drawer.
+    setActiveTab('catalog');
     setCreateOpen(true);
   }
 
@@ -333,6 +528,7 @@ export function AdminSkillsPage({
 
   async function onUpdatePackage(event: FormEvent) {
     event.preventDefault();
+    if (editUploading) return;
     const current = editTarget;
     if (!current) return;
     setError(null);
@@ -347,6 +543,8 @@ export function AdminSkillsPage({
         ...(current.tags.length > 0 ? { tags: current.tags } : {}),
         allowedRoleCodes: normalizeAllowedRoleCodes(current.allowedRoleCodes ?? []),
         visibility: current.visibility,
+        coverRef: current.coverRef ?? '',
+        screenshotRefs: current.screenshotRefs ?? [],
       });
       setEditTarget(null);
       await reload();
@@ -372,102 +570,100 @@ export function AdminSkillsPage({
     }
   }
 
+  function openFeaturedCreate() {
+    setFeaturedCreateRequest((request) => request + 1);
+  }
+
+  /**
+   * Primary action of the tab in front of the operator.
+   *
+   * The catalog and the featured curation each own exactly one create action,
+   * and both are built here so the inline strip and a host slot render the same
+   * button: the console keeps its action region without re-deriving which tab
+   * owns the drawer behind it.
+   */
+  const tabAction: SkillAdminTabAction =
+    activeTab === 'catalog'
+      ? {
+          tab: 'catalog',
+          id: 'create-package',
+          label: copy.admin.createPackage,
+          run: openCreate,
+          node: (
+            <button
+              type="button"
+              className="admin-button admin-button--primary"
+              onClick={openCreate}
+            >
+              {copy.admin.createPackage}
+            </button>
+          ),
+        }
+      : {
+          tab: 'featured',
+          id: 'create-featured-shelf',
+          label: copy.featured.create,
+          run: openFeaturedCreate,
+          node: (
+            <button
+              type="button"
+              className="admin-button admin-button--primary"
+              onClick={openFeaturedCreate}
+            >
+              {copy.featured.create}
+            </button>
+          ),
+        };
+  const hostTabActions = actionsSlot ? actionsSlot(tabAction) : actions;
+
   return (
     <section className="embedded-fill-page">
-      <nav
-        className="flex gap-1 border-b border-slate-200 pb-2 dark:border-zinc-700"
-        role="tablist"
-        aria-label={copy.admin.tabs.label}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'catalog'}
-          className={
-            activeTab === 'catalog'
-              ? 'rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white'
-              : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800'
-          }
-          onClick={() => setActiveTab('catalog')}
-        >
-          {copy.admin.tabs.catalog}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'featured'}
-          className={
-            activeTab === 'featured'
-              ? 'rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white'
-              : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800'
-          }
-          onClick={() => setActiveTab('featured')}
-        >
-          {copy.admin.tabs.featured}
-        </button>
-      </nav>
-
-      {activeTab === 'featured' ? (
-        <SkillsFeaturedPage embedded />
-      ) : (
-        <>
-      <header className="admin-page-header">
-        <div>
-          <h2 className="admin-page-header__title">{copy.admin.title}</h2>
-          <p className="admin-page-header__description">{copy.admin.description}</p>
-        </div>
-        <div className="admin-page-header__actions">
+      {/* The tab strip is the page frame: tabs on the left, the active tab's one
+          primary action on the right. A composing host may hand its own action
+          region in through `actionsSlot`/`actions`, so the create buttons live
+          beside the tab they create into instead of in a second header row. */}
+      <div className="admin-page-tabs">
+        <nav className="admin-page-tabs__list" role="tablist" aria-label={copy.admin.tabs.label}>
           <button
             type="button"
-            className="admin-button admin-button--primary"
-            onClick={openCreate}
+            role="tab"
+            aria-selected={activeTab === 'catalog'}
+            className="admin-page-tabs__tab"
+            onClick={() => setActiveTab('catalog')}
           >
-            {copy.admin.createPackage}
+            {copy.admin.tabs.catalog}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'featured'}
+            className="admin-page-tabs__tab"
+            onClick={() => setActiveTab('featured')}
+          >
+            {copy.admin.tabs.featured}
+          </button>
+        </nav>
+        {/* An action region supplied by the composing host wins; otherwise the
+            page renders its own primary action for the active tab. */}
+        <div className="admin-page-tabs__actions">
+          {hostTabActions ?? tabAction.node}
         </div>
-      </header>
+      </div>
 
+      <div className="admin-page-tabs__panel">
+      {activeTab === 'featured' ? (
+        <SkillsFeaturedPage
+          embedded
+          createRequest={featuredCreateRequest}
+          onCreateRequestHandled={() => setFeaturedCreateRequest(0)}
+        />
+      ) : (
+        <>
       {error && !createOpen && editTarget === null ? (
         <div role="alert" className={ALERT_CLASS}>
           {error}
         </div>
       ) : null}
-
-      {/* Tenant policy: off keeps the catalog identical for every viewer; on
-          narrows each restricted package to its granted IAM roles. The server
-          enforces it, so this switch is a governance decision, not a client
-          filter. */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-              {copy.admin.visibilityPolicy.title}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-              {!policy
-                ? copy.admin.visibilityPolicy.loading
-                : policy.roleRestrictionEnabled
-                  ? copy.admin.visibilityPolicy.on
-                  : copy.admin.visibilityPolicy.off}
-            </p>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={policy?.roleRestrictionEnabled ?? false}
-              disabled={!policy || policySaving}
-              onChange={(event) => {
-                void toggleRoleRestriction(event.target.checked);
-              }}
-            />
-            <span>
-              {policySaving
-                ? copy.admin.visibilityPolicy.saving
-                : copy.admin.visibilityPolicy.toggle}
-            </span>
-          </label>
-        </div>
-      </div>
 
       <div className="data-surface">
         {/* Catalog filters: keyword, category, and the operator's role scope.
@@ -508,36 +704,42 @@ export function AdminSkillsPage({
                 ))}
               </select>
             </label>
-            <div className="admin-field">
-              <span className="admin-field__label">{copy.admin.filters.roleScopeLabel}</span>
-              <div
-                className="admin-segmented"
-                role="group"
-                aria-label={copy.admin.filters.roleScopeLabel}
-              >
-                {(['all', 'mine'] as const).map((scope) => {
-                  const disabled = scope === 'mine' && usableRoleCodes.length === 0;
-                  return (
-                    <button
-                      key={scope}
-                      type="button"
-                      className="admin-segmented__item"
-                      aria-pressed={roleScope === scope}
-                      disabled={disabled}
-                      title={disabled ? copy.admin.filters.roleScopeUnavailable : undefined}
-                      onClick={() => {
-                        setRoleScope(scope);
-                        setPage(1);
-                      }}
-                    >
-                      {scope === 'all'
-                        ? copy.admin.filters.roleScopeAll
-                        : copy.admin.filters.roleScopeMine}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          </div>
+          {/* Tenant policy: off keeps the catalog identical for every viewer; on
+              narrows each restricted package to its granted IAM roles. The
+              server enforces it, so this is a governance decision, not a client
+              filter — but it is a single switch, so it belongs at the right end
+              of the catalog's own header band beside the filters, not in a
+              column of its own that would leave the rest of that column empty.
+              Its current state rides on the visible toggle label. */}
+          <div className="admin-list-toolbar__actions">
+            <label className="admin-policy-toggle">
+              <input
+                type="checkbox"
+                checked={policy?.roleRestrictionEnabled ?? false}
+                disabled={!policy || policySaving}
+                onChange={(event) => {
+                  void toggleRoleRestriction(event.target.checked);
+                }}
+              />
+              <span className="admin-policy-toggle__label">
+                {copy.admin.visibilityPolicy.title}
+              </span>
+              <span className="admin-policy-toggle__state" aria-live="polite">
+                {!policy
+                  ? copy.admin.visibilityPolicy.loading
+                  : policySaving
+                    ? copy.admin.visibilityPolicy.saving
+                    : policy.roleRestrictionEnabled
+                      ? copy.admin.visibilityPolicy.stateOn
+                      : copy.admin.visibilityPolicy.stateOff}
+              </span>
+              <span className="admin-policy-toggle__hint">
+                {policy?.roleRestrictionEnabled
+                  ? copy.admin.visibilityPolicy.on
+                  : copy.admin.visibilityPolicy.off}
+              </span>
+            </label>
           </div>
         </div>
 
@@ -558,6 +760,7 @@ export function AdminSkillsPage({
               <thead>
                 <tr>
                   <th>{copy.admin.table.name}</th>
+                  <th>{copy.admin.table.cover}</th>
                   <th>{copy.admin.table.skillKey}</th>
                   <th>{copy.admin.table.categories}</th>
                   <th>{copy.admin.table.visibility}</th>
@@ -569,6 +772,30 @@ export function AdminSkillsPage({
                 {packages.map((item) => (
                   <tr key={item.id} className="align-top">
                     <td className="font-medium">{item.displayName}</td>
+                    <td>
+                      <div className="flex items-center gap-2">
+                        <SkillCoverThumb
+                          reference={item.coverRef ?? ''}
+                          name={item.displayName}
+                          service={coverPreviewService}
+                          alt={copy.admin.table.coverAlt(item.displayName)}
+                          noCover={copy.admin.table.noCover}
+                        />
+                        {(item.screenshotRefs?.length ?? 0) > 0 ? (
+                          <span
+                            className="admin-badge admin-badge--info"
+                            aria-label={copy.admin.table.screenshotCount(
+                              item.screenshotRefs?.length ?? 0,
+                            )}
+                            title={copy.admin.table.screenshotCount(
+                              item.screenshotRefs?.length ?? 0,
+                            )}
+                          >
+                            {item.screenshotRefs?.length ?? 0}
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
                     <td>
                       <code className="font-mono text-xs">{item.skillKey}</code>
                     </td>
@@ -637,7 +864,7 @@ export function AdminSkillsPage({
             }}
           />
         ) : null}
-      </div>
+        </div>
 
       <SurfaceDrawer
         open={createOpen}
@@ -768,7 +995,7 @@ export function AdminSkillsPage({
                 type="button"
                 className={SECONDARY_BUTTON_CLASS}
                 onClick={closeEdit}
-                disabled={saving}
+                disabled={editUploading}
               >
                 {copy.admin.editDrawer.cancel}
               </button>
@@ -776,7 +1003,7 @@ export function AdminSkillsPage({
                 type="submit"
                 form={editFormId}
                 className={PRIMARY_BUTTON_CLASS}
-                disabled={saving}
+                disabled={editUploading}
               >
                 {saving ? copy.admin.editDrawer.saving : copy.admin.editDrawer.save}
               </button>
@@ -808,7 +1035,8 @@ export function AdminSkillsPage({
                 placeholder={copy.admin.editDrawer.summaryPlaceholder}
               />
             </Field>
-            <Field label={copy.admin.editDrawer.description}>
+            {/* A description runs to several lines, so it keeps the full width. */}
+            <Field label={copy.admin.editDrawer.description} layout="stacked">
               <textarea
                 className={`${INPUT_CLASS} min-h-24`}
                 value={editTarget.description ?? ''}
@@ -817,6 +1045,44 @@ export function AdminSkillsPage({
                 rows={4}
               />
             </Field>
+            <div className="grid gap-1.5 text-sm">
+              <span className={LABEL_TEXT_CLASS}>{copy.admin.editDrawer.cover}</span>
+              <DriveUploadImage
+                accept={['image/*']}
+                appResourceId={editTarget.id}
+                copy={copy.admin.mediaUpload}
+                disabled={saving}
+                onUploadingChange={setCoverUploading}
+                onChange={(value) =>
+                  setEditTarget({ ...editTarget, coverRef: value?.uri ?? '' })
+                }
+                service={coverUploadService}
+                shape="rounded"
+                sizePx={96}
+                value={
+                  editTarget.coverRef ? packageMediaValue(editTarget.coverRef) : null
+                }
+              />
+              <small className="text-xs text-zinc-500">{copy.admin.editDrawer.coverHint}</small>
+            </div>
+            <div className="grid gap-1.5 text-sm">
+              <span className={LABEL_TEXT_CLASS}>{copy.admin.editDrawer.screenshots}</span>
+              <DriveUploadImageList
+                accept={['image/*']}
+                appResourceId={editTarget.id}
+                copy={copy.admin.mediaUpload}
+                controller={screenshotController}
+                disabled={saving}
+                maxFiles={8}
+                service={screenshotUploadService}
+                value={(editTarget.screenshotRefs ?? [])
+                  .filter((reference) => reference.length > 0)
+                  .map(packageMediaValue)}
+              />
+              <small className="text-xs text-zinc-500">
+                {copy.admin.editDrawer.screenshotsHint}
+              </small>
+            </div>
             <RoleMultiSelect
               value={editTarget.allowedRoleCodes ?? []}
               onChange={(allowedRoleCodes) => setEditTarget({ ...editTarget, allowedRoleCodes })}
@@ -860,6 +1126,7 @@ export function AdminSkillsPage({
       />
         </>
       )}
+      </div>
     </section>
   );
 }

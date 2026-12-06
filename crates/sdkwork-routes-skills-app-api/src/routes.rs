@@ -13,6 +13,7 @@ use crate::handlers::{
     update_package, AppState,
 };
 use crate::paths;
+use crate::upload::{download_package_artifact, upload_package};
 use crate::{DenyExternalInstallationTargets, SkillInstallationTargetAuthorizer};
 
 pub fn router<R>(state: AppState<R>) -> Router
@@ -27,6 +28,7 @@ where
             get(list_packages::<R>).post(create_package::<R>),
         )
         .route(paths::SKILL_PACKAGES_OWNED, get(list_owned_packages::<R>))
+        .route(paths::SKILL_PACKAGE_UPLOAD, post(upload_package::<R>))
         .route(
             paths::SKILL_PACKAGE,
             get(retrieve_package::<R>)
@@ -36,6 +38,10 @@ where
         .route(
             paths::PACKAGE_ARTIFACTS,
             get(list_package_artifacts::<R>).post(create_package_artifact::<R>),
+        )
+        .route(
+            paths::ARTIFACT_DOWNLOAD,
+            get(download_package_artifact::<R>),
         )
         .route(paths::SKILL_CATEGORIES, get(list_skill_categories::<R>))
         .route(paths::PACKAGE_INSTALLATIONS, post(create_installation::<R>))
@@ -57,6 +63,7 @@ where
     router(AppState {
         service,
         target_authorizer,
+        archive_store: Arc::new(crate::upload::SkillArchiveStore::from_env()),
     })
 }
 

@@ -4,6 +4,9 @@ mod mapper;
 mod paths;
 mod ports;
 mod routes;
+mod upload;
+#[cfg(test)]
+mod upload_tests;
 
 pub use handlers::AppState;
 pub use http_route_manifest::app_route_manifest;
@@ -11,6 +14,7 @@ pub use ports::{
     DenyExternalInstallationTargets, SkillInstallationTargetAuthorizer, SkillsAppRequestContext,
 };
 pub use routes::{build_router, build_router_with_target_authorizer, router};
+pub use upload::SkillArchiveStore;
 
 use std::sync::Arc;
 

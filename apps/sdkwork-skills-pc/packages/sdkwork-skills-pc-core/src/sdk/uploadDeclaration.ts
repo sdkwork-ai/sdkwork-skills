@@ -43,7 +43,46 @@ export const SKILLS_PACKAGE_ARTIFACT_UPLOAD = {
   uploadProfileCode: 'archive',
 } as const satisfies SkillsUploadDeclarationEntry;
 
+/** Logo of one Skill category. */
+export const SKILLS_CATEGORY_ICON_UPLOAD = {
+  appResourceIdKind: SKILLS_APP_RESOURCE_ID_KIND,
+  appResourceType: 'skill.category_icon',
+  purpose:
+    'Skill category logo shown in the admin taxonomy and the console category picker.',
+  retention: SKILLS_RETENTION,
+  scene: 'skill-category-icon',
+  source: SKILLS_UPLOAD_SOURCE,
+  uploadProfileCode: 'image',
+} as const satisfies SkillsUploadDeclarationEntry;
+
+/** Single cover image of one Skill package. */
+export const SKILLS_PACKAGE_COVER_UPLOAD = {
+  appResourceIdKind: SKILLS_APP_RESOURCE_ID_KIND,
+  appResourceType: 'skill.package_cover',
+  purpose:
+    'Skill package cover image shown on the catalog card and the admin package list.',
+  retention: SKILLS_RETENTION,
+  scene: 'skill-package-cover',
+  source: SKILLS_UPLOAD_SOURCE,
+  uploadProfileCode: 'image',
+} as const satisfies SkillsUploadDeclarationEntry;
+
+/** Screenshot gallery entries of one Skill package (at most eight). */
+export const SKILLS_PACKAGE_SCREENSHOT_UPLOAD = {
+  appResourceIdKind: SKILLS_APP_RESOURCE_ID_KIND,
+  appResourceType: 'skill.package_screenshot',
+  purpose:
+    'Skill package screenshot shown in the package gallery, like an App Store screenshot strip.',
+  retention: SKILLS_RETENTION,
+  scene: 'skill-package-screenshot',
+  source: SKILLS_UPLOAD_SOURCE,
+  uploadProfileCode: 'image',
+} as const satisfies SkillsUploadDeclarationEntry;
+
 /** Every declared upload purpose for this application. */
 export const SKILLS_UPLOAD_DECLARATIONS: readonly SkillsUploadDeclarationEntry[] = [
   SKILLS_PACKAGE_ARTIFACT_UPLOAD,
+  SKILLS_CATEGORY_ICON_UPLOAD,
+  SKILLS_PACKAGE_COVER_UPLOAD,
+  SKILLS_PACKAGE_SCREENSHOT_UPLOAD,
 ];

@@ -12,12 +12,19 @@ workspace = true
 sdkwork-featured-contract = { workspace = true }
 async-trait.workspace = true
 axum.workspace = true
+base64.workspace = true
+hex.workspace = true
 sdkwork-intelligence-skills-service.workspace = true
 sdkwork-routes-skills-common.workspace = true
 sdkwork-skills-contract.workspace = true
 sdkwork-web-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zip.workspace = true
 
 [lib]
 path = "src/lib.rs"

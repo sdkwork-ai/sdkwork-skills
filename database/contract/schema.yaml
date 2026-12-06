@@ -39,3 +39,15 @@ tables:
   - name: skills_action
     lifecycle_status: active
     owner: skills-platform
+  - name: skills_featured_shelf
+    lifecycle_status: active
+    owner: skills-platform
+  - name: skills_featured_shelf_item
+    lifecycle_status: active
+    owner: skills-platform
+  - name: skills_visibility_policy
+    lifecycle_status: active
+    owner: skills-platform
+  - name: skills_visibility_grant
+    lifecycle_status: active
+    owner: skills-platform

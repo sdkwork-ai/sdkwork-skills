@@ -19,6 +19,24 @@
       "uploadProfileCode": "image",
       "retention": "long_term",
       "purpose": "Skill category logo shown in the admin taxonomy and the console category picker."
+    },
+    {
+      "appResourceType": "skill.package_cover",
+      "appResourceIdKind": "entity",
+      "scene": "skill-package-cover",
+      "source": "sdkwork-skills-pc",
+      "uploadProfileCode": "image",
+      "retention": "long_term",
+      "purpose": "Skill package cover image shown on the catalog card and the admin package list."
+    },
+    {
+      "appResourceType": "skill.package_screenshot",
+      "appResourceIdKind": "entity",
+      "scene": "skill-package-screenshot",
+      "source": "sdkwork-skills-pc",
+      "uploadProfileCode": "image",
+      "retention": "long_term",
+      "purpose": "Skill package screenshot shown in the package gallery, like an App Store screenshot strip."
     }
   ]
 }

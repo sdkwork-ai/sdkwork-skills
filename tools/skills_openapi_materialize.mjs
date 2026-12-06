@@ -19,6 +19,8 @@ const capabilityRisk = ["standard", "sensitive", "privileged"];
 const categoryType = ["skill_market", "skills_collection"];
 const featuredScope = ["plugin", "skill", "mcp", "expert"];
 const featuredKind = ["item", "collection"];
+/** Upper bound of an uploaded ZIP, matching the Rust contract. */
+const maxUploadedArchiveBytes = 10 * 1024 * 1024;
 
 function uint64StringProperty() {
   return {
@@ -48,6 +50,23 @@ const roleCodeArray = {
   default: [],
   description:
     "IAM role codes allowed to see this resource. An empty list means every role (the default).",
+};
+/**
+ * Skill package artwork reference. A cover may be empty (no cover), while a
+ * gallery entry must name a real image, hence the stricter item schema below.
+ */
+const packageMediaRef = {
+  type: "string",
+  maxLength: 512,
+  description:
+    "Image reference: a drive://spaces/{spaceId}/nodes/{nodeId} Drive reference or an absolute http(s) URL.",
+};
+const packageScreenshotRefs = {
+  type: "array",
+  items: { ...packageMediaRef, minLength: 1 },
+  maxItems: 8,
+  description:
+    "Ordered screenshot gallery of the skill package (at most eight images), shown like App Store screenshots.",
 };
 const jsonObject = { type: "object", additionalProperties: true };
 const driveUri = {
@@ -129,15 +148,34 @@ const artifactSourceSchemas = {
     description:
       "A path inside an https Git repository. The backend stores the descriptor; the skill runtime clones at installation time.",
   },
+  SkillArtifactUploadSource: {
+    ...strictObject(
+      ["kind", "storageKey", "checksumSha256", "sizeBytes"],
+      {
+        kind: { type: "string", enum: ["upload"] },
+        storageKey: {
+          type: "string",
+          pattern: "^[0-9a-f]{64}\\.zip$",
+          description:
+            "Bare file name of the stored archive: its lowercase SHA-256 followed by .zip. The key never carries a directory separator.",
+        },
+        checksumSha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+        sizeBytes: uint64StringProperty(),
+      },
+    ),
+    description:
+      "A ZIP archive uploaded through the Skills App API and stored by this service. The checksum is the SHA-256 of the uploaded archive bytes.",
+  },
   SkillArtifactSource: {
     oneOf: [
       { $ref: "#/components/schemas/SkillArtifactDriveFileSource" },
       { $ref: "#/components/schemas/SkillArtifactDriveDirectorySource" },
       { $ref: "#/components/schemas/SkillArtifactGitSource" },
+      { $ref: "#/components/schemas/SkillArtifactUploadSource" },
     ],
     discriminator: { propertyName: "kind" },
     description:
-      "Artifact content source: a Drive archive, an existing Drive directory, or a Git repository path.",
+      "Artifact content source: a Drive archive, an existing Drive directory, a Git repository path, or an archive stored by the Skills App API after an upload.",
   },
 };
 
@@ -177,7 +215,8 @@ const domainSchemas = {
     [
       "id", "uuid", "tenantId", "organizationId", "ownerUserId", "skillKey", "packageKey",
       "code", "displayName", "categories", "tags", "allowedRoleCodes", "status",
-      "visibility", "featured", "sortWeight", "version", "createdAt", "updatedAt",
+      "visibility", "featured", "sortWeight", "coverRef", "screenshotRefs", "version",
+      "createdAt", "updatedAt",
     ],
     {
       id: uint64StringProperty(),
@@ -194,6 +233,8 @@ const domainSchemas = {
       categories: stringArray,
       tags: stringArray,
       allowedRoleCodes: roleCodeArray,
+      coverRef: packageMediaRef,
+      screenshotRefs: packageScreenshotRefs,
       status: { type: "string", enum: lifecycleStatus },
       visibility: { type: "string", enum: visibility },
       featured: { type: "boolean" },
@@ -351,6 +392,8 @@ const domainSchemas = {
       categories: stringArray,
       tags: stringArray,
       allowedRoleCodes: roleCodeArray,
+      coverRef: packageMediaRef,
+      screenshotRefs: { ...packageScreenshotRefs, default: [] },
       status: { type: "string", enum: lifecycleStatus, default: "draft" },
       visibility: { type: "string", enum: visibility, default: "tenant" },
       featured: { type: "boolean", default: false },
@@ -358,6 +401,34 @@ const domainSchemas = {
       initialArtifact: { $ref: "#/components/schemas/CreateSkillArtifactCommand" },
     },
   ),
+  UploadSkillPackageCommand: strictObject(["fileName", "archive"], {
+    fileName: {
+      type: "string",
+      minLength: 1,
+      maxLength: 255,
+      description:
+        "Original archive file name. Also the fallback package name when the SKILL.md frontmatter names none.",
+    },
+    archive: {
+      type: "string",
+      minLength: 4,
+      maxLength: Math.ceil(maxUploadedArchiveBytes / 3) * 4,
+      contentEncoding: "base64",
+      description:
+        "Base64 of the ZIP archive bytes. The decoded archive is capped at 10 MiB; a larger payload or an undecodable value is rejected with the 40003 problem code.",
+    },
+    displayName: { type: "string", minLength: 1, maxLength: 255 },
+    summary: nullable({ type: "string" }),
+    categories: stringArray,
+    tags: stringArray,
+    visibility: {
+      type: "string",
+      enum: visibility,
+      default: "tenant",
+      description:
+        "Accepted for wire compatibility. The self-service upload always publishes tenant visibility.",
+    },
+  }),
   UpdateSkillPackageCommand: strictObject(["version"], {
     version: uint64StringProperty(),
     displayName: { type: "string", minLength: 1, maxLength: 255 },
@@ -366,6 +437,16 @@ const domainSchemas = {
     categories: stringArray,
     tags: stringArray,
     allowedRoleCodes: roleCodeArray,
+    coverRef: {
+      ...packageMediaRef,
+      description:
+        "Cover image reference. Omitted leaves it unchanged; an empty string clears it.",
+    },
+    screenshotRefs: {
+      ...packageScreenshotRefs,
+      description:
+        "Full screenshot gallery replacement. Omitted leaves it unchanged; an empty array clears it.",
+    },
     status: { type: "string", enum: lifecycleStatus },
     visibility: { type: "string", enum: visibility },
     featured: { type: "boolean" },
@@ -378,6 +459,16 @@ const domainSchemas = {
     description: nullable({ type: "string" }),
     categories: stringArray,
     tags: stringArray,
+    coverRef: {
+      ...packageMediaRef,
+      description:
+        "Cover image reference. Omitted leaves it unchanged; an empty string clears it.",
+    },
+    screenshotRefs: {
+      ...packageScreenshotRefs,
+      description:
+        "Full screenshot gallery replacement. Omitted leaves it unchanged; an empty array clears it.",
+    },
   }),
   CreateSkillCategoryCommand: strictObject(["code", "name"], {
     categoryType: { type: "string", enum: categoryType, default: "skill_market" },
@@ -621,6 +712,23 @@ const appSchemas = {
   SkillRecord: domainSchemas.SkillRecord,
   SkillPackageRecord: domainSchemas.SkillPackageRecord,
   SkillArtifactRecord: domainSchemas.SkillArtifactRecord,
+  UploadSkillPackageCommand: domainSchemas.UploadSkillPackageCommand,
+  SkillPackageUploadData: strictObject(["package", "artifact"], {
+    package: { $ref: "#/components/schemas/SkillPackageRecord" },
+    artifact: { $ref: "#/components/schemas/SkillArtifactRecord" },
+  }),
+  SkillPackageUploadResponse: {
+    allOf: [
+      { $ref: "#/components/schemas/SdkWorkApiResponse" },
+      {
+        type: "object",
+        required: ["data"],
+        properties: {
+          data: { $ref: "#/components/schemas/SkillPackageUploadData" },
+        },
+      },
+    ],
+  },
   SkillCategoryRecord: domainSchemas.SkillCategoryRecord,
   SkillInstallationRecord: domainSchemas.SkillInstallationRecord,
   SkillInstallationTargetCommand: domainSchemas.SkillInstallationTargetCommand,
@@ -719,10 +827,15 @@ function route(
   parameters = [],
   bodySchemaName = null,
   permission = null,
-  { successStatus = 200, rateLimitTier = null } = {},
+  { successStatus = 200, rateLimitTier = null, binaryContentType = null } = {},
 ) {
   const successResponse = successStatus === 204
     ? { description: "No Content" }
+    : binaryContentType
+      ? {
+          description: "OK",
+          content: { [binaryContentType]: { schema: { type: "string", format: "binary" } } },
+        }
     : {
         description: successStatus === 201 ? "Created" : "OK",
         content: { "application/json": { schema: responseSchema } },
@@ -770,12 +883,14 @@ const appRoutes = [
   route("get", "/app/v3/api/skills/{skillKey}", "marketplace.retrieve", resourceResponse("Skill"), [pathParam("skillKey")], null, "skills.marketplace.read"),
   route("get", "/app/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), catalogListParameters(), null, "skills.marketplace.read"),
   route("post", "/app/v3/api/skill_packages", "skillPackages.create", resourceResponse("SkillPackage"), [], "CreateSkillPackageCommand", "skills.packages.create", { successStatus: 201 }),
+  route("post", "/app/v3/api/skill_packages/upload", "skillPackages.upload", { $ref: "#/components/schemas/SkillPackageUploadResponse" }, [], "UploadSkillPackageCommand", "skills.packages.create"),
   route("get", "/app/v3/api/skill_packages/owned", "skillPackages.owned.list", listResponse("SkillPackages"), listQueryParameters(), null, "skills.marketplace.read"),
   route("get", "/app/v3/api/skill_packages/{packageId}", "skillPackages.retrieve", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], null, "skills.marketplace.read"),
   route("patch", "/app/v3/api/skill_packages/{packageId}", "skillPackages.update", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], "UpdateOwnSkillPackageCommand", "skills.packages.update"),
   route("delete", "/app/v3/api/skill_packages/{packageId}", "skillPackages.delete", null, [pathParam("packageId", uint64StringProperty())], null, "skills.packages.delete", { successStatus: 204 }),
   route("get", "/app/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.list", listResponse("SkillArtifacts"), [pathParam("packageId", uint64StringProperty()), ...listQueryParameters()], null, "skills.marketplace.read"),
   route("post", "/app/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.create", resourceResponse("SkillArtifact"), [pathParam("packageId", uint64StringProperty())], "CreateSkillArtifactCommand", "skills.artifacts.create", { successStatus: 201 }),
+  route("get", "/app/v3/api/skill_packages/{packageId}/artifacts/{artifactId}/download", "skillArtifactContent.retrieve", null, [pathParam("packageId", uint64StringProperty()), pathParam("artifactId", uint64StringProperty())], null, "skills.marketplace.read", { binaryContentType: "application/zip" }),
   route("get", "/app/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), categoryListParameters(), null, "skills.marketplace.read"),
   route("post", "/app/v3/api/skill_packages/{packageId}/installations", "skillPackages.installations.create", resourceResponse("SkillInstallation"), [pathParam("packageId", uint64StringProperty())], "CreateSkillInstallationCommand", "skills.packages.install", { successStatus: 201 }),
   route("get", "/app/v3/api/skill_installations", "skillInstallations.list", listResponse("SkillInstallations"), installationListParameters(), null, "skills.installations.read"),

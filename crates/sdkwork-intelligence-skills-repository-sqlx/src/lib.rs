@@ -8,14 +8,15 @@ mod json_util_tests;
 mod postgres_tests;
 
 use async_trait::async_trait;
-use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_database_id::SnowflakeIdGenerator;
+use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_intelligence_skills_service::{
     FeaturedShelfAdminRecord, SkillsRepository, SkillsResult, UpsertFeaturedShelfCommand,
 };
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillRecord, VisibilityPolicyRecord};
+    SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
+};
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use sqlx::PgPool;
@@ -214,10 +215,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         .await
     }
 
-    async fn get_visibility_policy(
-        &self,
-        tenant_id: u64,
-    ) -> SkillsResult<VisibilityPolicyRecord> {
+    async fn get_visibility_policy(&self, tenant_id: u64) -> SkillsResult<VisibilityPolicyRecord> {
         postgres::get_visibility_policy(&self.pool, tenant_id).await
     }
 
@@ -327,6 +325,15 @@ impl SkillsRepository for SqlxSkillsRepository {
         params: OffsetListPageParams,
     ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)> {
         postgres::list_artifacts_page(&self.pool, tenant_id, package_id, params).await
+    }
+
+    async fn get_artifact(
+        &self,
+        tenant_id: u64,
+        package_id: u64,
+        artifact_id: u64,
+    ) -> SkillsResult<SkillArtifactRecord> {
+        postgres::get_scoped_artifact(&self.pool, tenant_id, package_id, artifact_id).await
     }
 
     async fn list_installable_artifacts_page(

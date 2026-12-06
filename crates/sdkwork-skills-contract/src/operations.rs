@@ -14,6 +14,10 @@ pub const OP_DELETE_CATEGORY: &str = "skillCategories.delete";
 pub const OP_MOVE_CATEGORY: &str = "skillCategories.move";
 pub const OP_LIST_ARTIFACTS: &str = "skillPackages.artifacts.list";
 pub const OP_CREATE_ARTIFACT: &str = "skillPackages.artifacts.create";
+/// One-shot upload of a skill package ZIP archive.
+pub const OP_UPLOAD_SKILL_PACKAGE: &str = "skillPackages.upload";
+/// Raw download of an artifact archive uploaded through the App API.
+pub const OP_DOWNLOAD_ARTIFACT: &str = "skillArtifactContent.retrieve";
 pub const OP_LIST_CAPABILITIES: &str = "skillCapabilities.list";
 pub const OP_GET_CAPABILITY: &str = "skillCapabilities.retrieve";
 pub const OP_CREATE_CAPABILITY: &str = "skillCapabilities.create";
