@@ -1,6 +1,10 @@
+mod catalog_snapshot;
 mod json_util;
 mod postgres;
 mod support;
+
+pub use catalog_snapshot::{SkillCatalogLoader, SkillCatalogSnapshot};
+pub use postgres::refresh_catalog_card;
 
 #[cfg(test)]
 mod json_util_tests;
@@ -8,6 +12,8 @@ mod json_util_tests;
 mod postgres_tests;
 
 use async_trait::async_trait;
+use std::sync::Arc;
+
 use sdkwork_database_id::SnowflakeIdGenerator;
 use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_intelligence_skills_service::{
@@ -19,17 +25,42 @@ use sdkwork_skills_contract::{
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
+use sdkwork_web_bootstrap::CatalogCache;
 use sqlx::PgPool;
 
 #[derive(Clone)]
 pub struct SqlxSkillsRepository {
     pool: PgPool,
     id_generator: SnowflakeIdGenerator,
+    /// Process catalog snapshot. `None` keeps every page on the statement,
+    /// which is the right shape for a caller that never wires a refresher.
+    catalog_cache: Option<Arc<CatalogCache<SkillCatalogSnapshot>>>,
 }
 
 impl SqlxSkillsRepository {
     pub fn new(pool: PgPool, id_generator: SnowflakeIdGenerator) -> Self {
-        Self { pool, id_generator }
+        Self {
+            pool,
+            id_generator,
+            catalog_cache: None,
+        }
+    }
+
+    /// Attach the process catalog snapshot so an unfiltered marketplace page is
+    /// answered from memory instead of the read-model statement.
+    pub fn with_catalog_cache(mut self, cache: Arc<CatalogCache<SkillCatalogSnapshot>>) -> Self {
+        self.catalog_cache = Some(cache);
+        self
+    }
+
+    /// Best-effort invalidation after a committed catalog write.
+    ///
+    /// The flag only asks the refresher to rebuild soon; the refresh task owns
+    /// every failure, so a write never fails because of it.
+    fn invalidate_catalog(&self) {
+        if let Some(cache) = &self.catalog_cache {
+            cache.mark_dirty();
+        }
     }
 }
 
@@ -158,19 +189,31 @@ impl SkillsRepository for SqlxSkillsRepository {
         package: SkillPackageRecord,
         initial_artifact: SkillArtifactRecord,
     ) -> SkillsResult<SkillPackageRecord> {
-        postgres::create_skill_package(&self.pool, &self.id_generator, package, initial_artifact)
-            .await
+        let record = postgres::create_skill_package(
+            &self.pool,
+            &self.id_generator,
+            package,
+            initial_artifact,
+        )
+        .await?;
+        self.invalidate_catalog();
+        Ok(record)
     }
 
     async fn update_skill_package(
         &self,
         package: SkillPackageRecord,
     ) -> SkillsResult<SkillPackageRecord> {
-        postgres::update_skill_package(&self.pool, &self.id_generator, package).await
+        let record =
+            postgres::update_skill_package(&self.pool, &self.id_generator, package).await?;
+        self.invalidate_catalog();
+        Ok(record)
     }
 
     async fn delete_skill_package(&self, tenant_id: u64, package_id: u64) -> SkillsResult<()> {
-        postgres::delete_skill_package(&self.pool, tenant_id, package_id).await
+        let result = postgres::delete_skill_package(&self.pool, tenant_id, package_id).await?;
+        self.invalidate_catalog();
+        Ok(result)
     }
 
     async fn list_skills_page(
@@ -185,6 +228,7 @@ impl SkillsRepository for SqlxSkillsRepository {
     ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
         postgres::list_skills_page(
             &self.pool,
+            self.catalog_cache.as_deref(),
             tenant_id,
             organization_id,
             user_id,
@@ -267,7 +311,9 @@ impl SkillsRepository for SqlxSkillsRepository {
         &self,
         record: SkillCategoryRecord,
     ) -> SkillsResult<SkillCategoryRecord> {
-        postgres::upsert_category(&self.pool, &self.id_generator, record).await
+        let record = postgres::upsert_category(&self.pool, &self.id_generator, record).await?;
+        self.invalidate_catalog();
+        Ok(record)
     }
 
     async fn delete_category(
@@ -275,7 +321,9 @@ impl SkillsRepository for SqlxSkillsRepository {
         tenant_id: u64,
         category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord> {
-        postgres::delete_category(&self.pool, tenant_id, category_id).await
+        let record = postgres::delete_category(&self.pool, tenant_id, category_id).await?;
+        self.invalidate_catalog();
+        Ok(record)
     }
 
     async fn apply_category_order(
@@ -283,7 +331,9 @@ impl SkillsRepository for SqlxSkillsRepository {
         tenant_id: u64,
         orders: &[(u64, i32)],
     ) -> SkillsResult<()> {
-        postgres::apply_category_order(&self.pool, tenant_id, orders).await
+        let result = postgres::apply_category_order(&self.pool, tenant_id, orders).await?;
+        self.invalidate_catalog();
+        Ok(result)
     }
 
     async fn count_skills_in_category(
@@ -366,7 +416,9 @@ impl SkillsRepository for SqlxSkillsRepository {
         &self,
         record: SkillInstallationRecord,
     ) -> SkillsResult<SkillInstallationRecord> {
-        postgres::install_skill(&self.pool, &self.id_generator, record).await
+        let record = postgres::install_skill(&self.pool, &self.id_generator, record).await?;
+        self.invalidate_catalog();
+        Ok(record)
     }
 
     async fn get_installation(

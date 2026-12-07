@@ -958,3 +958,59 @@ ALTER TABLE skills_artifact ADD CONSTRAINT ck_skills_artifact_source_kind
     CHECK (source_json::jsonb ->> 'kind' IN ('drive_file', 'drive_directory', 'git', 'skillhub', 'upload'));
 
 COMMIT;
+
+-- folded migration: migrations/postgres/0010_skills_catalog_read_indexes.up.sql
+-- Read paths for the marketplace listing: the seek index for the live page
+-- statement and the per-tenant count row that avoids COUNT(*) OVER().
+BEGIN;
+
+CREATE INDEX IF NOT EXISTS idx_skills_definition_catalog_seek
+    ON skills_definition (tenant_id, featured DESC, updated_at DESC, skill_key)
+    INCLUDE (install_count)
+    WHERE deleted_at IS NULL AND enabled = 1
+      AND market_status = 'published' AND review_status = 'approved';
+
+CREATE TABLE IF NOT EXISTS skills_catalog_read_state (
+    tenant_id    BIGINT PRIMARY KEY,
+    revision     BIGINT NOT NULL DEFAULT 1,
+    item_count   BIGINT NOT NULL DEFAULT 0,
+    refreshed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0011_skills_catalog_rank.up.sql
+-- Materialized card projection with a stable per-tenant catalog rank, so deep
+-- pages are an index range scan instead of a LIMIT/OFFSET walk.
+BEGIN;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS skill_catalog_card AS
+SELECT s.tenant_id, s.id AS skill_id, p.id AS package_id, s.skill_key,
+       s.uuid, p.display_name, p.summary, p.description, p.icon_url, p.tags_json,
+       s.install_count, s.featured, p.sort_weight, p.code,
+       p.visibility, p.organization_id, p.owner_user_id, p.role_restricted, s.updated_at,
+       s.version, s.created_at, s.organization_id AS definition_organization_id,
+       COALESCE(cat.codes,'[]'::jsonb) AS category_codes,
+       COALESCE(gr.roles ,'[]'::jsonb) AS allowed_role_codes,
+       row_number() OVER (PARTITION BY s.tenant_id
+         ORDER BY s.featured DESC, s.updated_at DESC, s.skill_key) AS catalog_rank
+FROM skills_definition s
+JOIN skills_package p ON p.id = s.package_id AND p.deleted_at IS NULL
+LEFT JOIN LATERAL (SELECT jsonb_agg(c.code ORDER BY c.code) codes FROM skills_category_binding b
+                   JOIN skills_category c ON c.id = b.category_id AND c.deleted_at IS NULL
+                   WHERE b.skill_id = s.id) cat ON TRUE
+LEFT JOIN LATERAL (SELECT jsonb_agg(vg.role_code ORDER BY vg.role_code) roles FROM skills_visibility_grant vg
+                   WHERE vg.tenant_id = p.tenant_id AND vg.resource_id = p.id) gr ON TRUE
+WHERE s.deleted_at IS NULL AND s.enabled = 1
+  AND s.market_status = 'published' AND s.review_status = 'approved' AND p.status = 1
+WITH DATA;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_skill_catalog_card
+    ON skill_catalog_card (tenant_id, skill_id);
+CREATE INDEX IF NOT EXISTS idx_skill_catalog_card_rank
+    ON skill_catalog_card (tenant_id, catalog_rank);
+CREATE INDEX IF NOT EXISTS idx_skill_catalog_card_visibility
+    ON skill_catalog_card (tenant_id)
+    WHERE visibility NOT IN (1, 3);
+
+COMMIT;

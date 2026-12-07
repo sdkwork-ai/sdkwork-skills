@@ -15,7 +15,8 @@ use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 
-use crate::SqlxSkillsRepository;
+use crate::{refresh_catalog_card, SkillCatalogLoader, SqlxSkillsRepository};
+use sdkwork_web_bootstrap::CatalogLoader;
 
 const POSTGRES_BASELINE: &str =
     include_str!("../../../database/ddl/baseline/postgres/0001_skills_baseline.sql");
@@ -23,6 +24,10 @@ const POSTGRES_VISIBILITY_MIGRATION: &str =
     include_str!("../../../database/migrations/postgres/0005_skills_role_visibility_policy.up.sql");
 const POSTGRES_FEATURED_MIGRATION: &str =
     include_str!("../../../database/migrations/postgres/0002_skills_featured_curation.up.sql");
+const POSTGRES_CATALOG_READ_MIGRATION: &str =
+    include_str!("../../../database/migrations/postgres/0010_skills_catalog_read_indexes.up.sql");
+const POSTGRES_CATALOG_CARD_MIGRATION: &str =
+    include_str!("../../../database/migrations/postgres/0011_skills_catalog_rank.up.sql");
 const POSTGRES_TEST_URL_ENV: &str = "SDKWORK_SKILLS_POSTGRES_URL";
 
 struct PostgresTestContext {
@@ -89,6 +94,14 @@ impl PostgresTestContext {
             .execute(&pool)
             .await
             .expect("apply Skills featured curation migration");
+        sqlx::raw_sql(POSTGRES_CATALOG_READ_MIGRATION)
+            .execute(&pool)
+            .await
+            .expect("apply Skills catalog read migration");
+        sqlx::raw_sql(POSTGRES_CATALOG_CARD_MIGRATION)
+            .execute(&pool)
+            .await
+            .expect("apply Skills catalog card migration");
 
         let generator = SnowflakeIdGenerator::new(731).expect("create test Snowflake generator");
         let service = SkillsService::new(SqlxSkillsRepository::new(pool.clone(), generator));
@@ -1138,4 +1151,403 @@ async fn postgres_enforces_skills_repository_contracts() {
     verify_featured_curation(&context.service).await;
 
     context.cleanup().await;
+}
+
+/// A state row holds the unfiltered tenant catalog size. Filtered requests must
+/// not read it, or `total_pages`/`has_more` would paginate past the real end.
+async fn verify_catalog_state_total_scope(
+    service: &SkillsService<SqlxSkillsRepository>,
+    pool: &PgPool,
+) {
+    let tenant_id = 47;
+    service
+        .create_category(category(tenant_id))
+        .await
+        .expect("create the coding category");
+    let mut writing = category(tenant_id);
+    writing.code = "writing".to_string();
+    writing.name = "Writing".to_string();
+    service
+        .create_category(writing)
+        .await
+        .expect("create the writing category");
+    service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create the catalog capability");
+
+    service
+        .create_skill_package(
+            package(tenant_id, "alpha-state"),
+            artifact(tenant_id, 0, "1.0.0"),
+        )
+        .await
+        .expect("create the coding package");
+    let mut writing_package = package(tenant_id, "beta-state");
+    writing_package.categories = vec!["writing".to_string()];
+    service
+        .create_skill_package(writing_package, artifact(tenant_id, 0, "1.0.0"))
+        .await
+        .expect("create the writing package");
+
+    sqlx::query("INSERT INTO skills_catalog_read_state (tenant_id, item_count) VALUES ($1, $2)")
+        .bind(tenant_id as i64)
+        .bind(4242_i64)
+        .execute(pool)
+        .await
+        .expect("seed the tenant catalog state");
+
+    let (all_items, all_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            None,
+            &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list the unfiltered catalog");
+    assert_eq!(all_items.len(), 2);
+    assert_eq!(
+        all_total, 4242,
+        "the unfiltered listing must read the maintained state count"
+    );
+
+    let (keyword_items, keyword_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            Some("alpha"),
+            &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list the keyword-filtered catalog");
+    assert_eq!(keyword_items.len(), 1);
+    assert_eq!(
+        keyword_total, 1,
+        "a keyword listing must return the exact filtered count"
+    );
+
+    let (category_items, category_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            None,
+            &CatalogViewFilter::from_query(Some("writing"), None),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list the category-filtered catalog");
+    assert_eq!(category_items.len(), 1);
+    assert_eq!(
+        category_total, 1,
+        "a category listing must return the exact filtered count"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_catalog_state_total_scope() {
+    let Some(context) = PostgresTestContext::from_env().await else {
+        return;
+    };
+
+    verify_catalog_state_total_scope(&context.service, &context.pool).await;
+
+    context.cleanup().await;
+}
+
+/// The materialized card serves an unfiltered page after refresh; before the
+/// refresh (empty view) the listing falls back to the live statement.
+async fn verify_catalog_card_read_model(
+    service: &SkillsService<SqlxSkillsRepository>,
+    pool: &PgPool,
+) {
+    let tenant_id = 53;
+    service
+        .create_category(category(tenant_id))
+        .await
+        .expect("create the coding category");
+    let mut writing = category(tenant_id);
+    writing.code = "writing".to_string();
+    writing.name = "Writing".to_string();
+    service
+        .create_category(writing)
+        .await
+        .expect("create the writing category");
+    service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create the catalog capability");
+
+    service
+        .create_skill_package(
+            package(tenant_id, "alpha-card"),
+            artifact(tenant_id, 0, "1.0.0"),
+        )
+        .await
+        .expect("create the coding package");
+    let mut writing_package = package(tenant_id, "beta-card");
+    writing_package.categories = vec!["writing".to_string()];
+    service
+        .create_skill_package(writing_package, artifact(tenant_id, 0, "1.0.0"))
+        .await
+        .expect("create the writing package");
+
+    // The view has not been refreshed yet, so the unfiltered page must come
+    // from the live statement and still return every row.
+    let (before_items, before_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            None,
+            &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list before the view refresh");
+    assert_eq!(before_items.len(), 2);
+    assert_eq!(before_total, 2);
+
+    let (_elapsed_ms, rows) = refresh_catalog_card(pool)
+        .await
+        .expect("refresh the materialized catalog card");
+    assert_eq!(rows, 2, "the refreshed view holds this schema's catalog");
+
+    let (page_items, page_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            None,
+            &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list from the materialized view");
+    assert_eq!(page_items.len(), 2);
+    assert_eq!(page_total, 2);
+
+    let (deep_items, deep_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(101, 48),
+            None,
+            &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list a deep page from the materialized view");
+    assert!(deep_items.is_empty());
+    assert_eq!(deep_total, 2);
+
+    let (keyword_items, keyword_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            Some("alpha"),
+            &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list a keyword page");
+    assert_eq!(keyword_items.len(), 1);
+    assert_eq!(keyword_total, 1);
+
+    let (category_items, category_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            None,
+            &CatalogViewFilter::from_query(Some("writing"), None),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list a category page");
+    assert_eq!(category_items.len(), 1);
+    assert_eq!(category_total, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_catalog_card_read_model() {
+    let Some(context) = PostgresTestContext::from_env().await else {
+        return;
+    };
+
+    verify_catalog_card_read_model(&context.service, &context.pool).await;
+
+    context.cleanup().await;
+}
+
+/// The process snapshot loader reads the same rank-ordered card rows the page
+/// returns, and reports the read-state generation once that row exists.
+async fn verify_catalog_snapshot_loader(
+    service: &SkillsService<SqlxSkillsRepository>,
+    pool: &PgPool,
+) {
+    let tenant_id = 61;
+    service
+        .create_category(category(tenant_id))
+        .await
+        .expect("create the coding category");
+    service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create the catalog capability");
+    service
+        .create_skill_package(
+            package(tenant_id, "alpha-snapshot"),
+            artifact(tenant_id, 0, "1.0.0"),
+        )
+        .await
+        .expect("create the alpha package");
+    service
+        .create_skill_package(
+            package(tenant_id, "beta-snapshot"),
+            artifact(tenant_id, 0, "1.0.0"),
+        )
+        .await
+        .expect("create the beta package");
+    refresh_catalog_card(pool)
+        .await
+        .expect("refresh the materialized catalog card");
+
+    let loader = SkillCatalogLoader::new(pool.clone(), tenant_id);
+    // No read-state row yet: the loader reports "no generation" and fills.
+    assert_eq!(loader.probe().await.expect("probe"), None);
+    let (generation, snapshot) = loader.fill().await.expect("fill");
+    assert_eq!(generation, 0);
+    assert!(
+        snapshot.card_usable,
+        "the refreshed view is entirely visible to the unfiltered page"
+    );
+    assert_eq!(snapshot.rows.len(), 2);
+    assert_eq!(snapshot.total_items, 2);
+
+    let rank_order: Vec<String> = sqlx::query_scalar(
+        "SELECT skill_key FROM skill_catalog_card WHERE tenant_id = $1 ORDER BY catalog_rank",
+    )
+    .bind(tenant_id as i64)
+    .fetch_all(pool)
+    .await
+    .expect("read the rank order");
+    let snapshot_order: Vec<String> = snapshot
+        .rows
+        .iter()
+        .map(|row| row.skill_key.clone())
+        .collect();
+    assert_eq!(
+        snapshot_order, rank_order,
+        "the snapshot keeps the page's catalog_rank order"
+    );
+
+    sqlx::query("INSERT INTO skills_catalog_read_state (tenant_id, item_count) VALUES ($1, $2)")
+        .bind(tenant_id as i64)
+        .bind(4_242_i64)
+        .execute(pool)
+        .await
+        .expect("seed the tenant catalog state");
+    assert_eq!(
+        loader.probe().await.expect("probe"),
+        Some(1),
+        "the state revision is the generation the refresher probes"
+    );
+    let (generation, snapshot) = loader.fill().await.expect("refill");
+    assert_eq!(generation, 1);
+    assert_eq!(
+        snapshot.total_items, 4_242,
+        "the page total stays the maintained state count"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_catalog_snapshot_loader() {
+    let database_url = match std::env::var(POSTGRES_TEST_URL_ENV) {
+        Ok(value) if !value.trim().is_empty() => value,
+        _ => {
+            eprintln!(
+                "skip Skills catalog snapshot loader contract: {POSTGRES_TEST_URL_ENV} is not set"
+            );
+            return;
+        }
+    };
+    let admin_pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&database_url)
+        .await
+        .expect("connect Skills PostgreSQL test database");
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system time after Unix epoch")
+        .as_nanos();
+    let schema = format!("skills_snapshot_{}_{}", std::process::id(), nonce);
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA \"{schema}\"")))
+        .execute(&admin_pool)
+        .await
+        .expect("create isolated Skills snapshot schema");
+    // `pg_trgm` is installed once per database, possibly by an earlier test
+    // schema you cannot drop from here. Keep that schema on the search path so
+    // `gin_trgm_ops` resolves even though the baseline does not re-create it.
+    let trigram_schema: Option<String> = sqlx::query_scalar(
+        "SELECT n.nspname FROM pg_extension e
+         JOIN pg_namespace n ON n.oid = e.extnamespace
+         WHERE e.extname = 'pg_trgm'",
+    )
+    .fetch_optional(&admin_pool)
+    .await
+    .expect("read the pg_trgm schema");
+    let connection_schema = match trigram_schema {
+        Some(trigram) if trigram != schema => format!("\"{schema}\", \"{trigram}\""),
+        _ => format!("\"{schema}\""),
+    };
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .after_connect(move |connection, _metadata| {
+            let statement = format!("SET search_path TO {connection_schema}");
+            Box::pin(async move {
+                sqlx::query(sqlx::AssertSqlSafe(statement))
+                    .execute(connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&database_url)
+        .await
+        .expect("connect isolated Skills snapshot pool");
+    // Applied once: the shared context re-applies the baseline to prove
+    // idempotence, and that reapply currently trips on a column an earlier
+    // folded statement still indexes. The loader needs one clean schema.
+    sqlx::raw_sql(POSTGRES_BASELINE)
+        .execute(&pool)
+        .await
+        .expect("apply Skills PostgreSQL baseline once");
+
+    let generator = SnowflakeIdGenerator::new(736).expect("create snapshot Snowflake generator");
+    let service = SkillsService::new(SqlxSkillsRepository::new(pool.clone(), generator));
+    verify_catalog_snapshot_loader(&service, &pool).await;
+
+    drop(service);
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA \"{schema}\" CASCADE"
+    )))
+    .execute(&admin_pool)
+    .await
+    .expect("drop isolated Skills snapshot schema");
+    admin_pool.close().await;
 }

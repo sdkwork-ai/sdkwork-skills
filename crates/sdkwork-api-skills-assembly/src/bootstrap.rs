@@ -5,16 +5,35 @@ use std::sync::Arc;
 use crate::{skills_api_route_manifest, SkillsDomainContextInjector};
 use axum::Router;
 use sdkwork_database_sqlx::DatabasePool;
-use sdkwork_intelligence_skills_repository_sqlx::SqlxSkillsRepository;
+use sdkwork_intelligence_skills_repository_sqlx::{
+    SkillCatalogLoader, SkillCatalogSnapshot, SqlxSkillsRepository,
+};
 use sdkwork_intelligence_skills_service::SkillsService;
 use sdkwork_routes_skills_app_api::{
     DenyExternalInstallationTargets, SkillInstallationTargetAuthorizer,
 };
 use sdkwork_skills_database_host::SkillsDatabaseHost;
 pub use sdkwork_web_bootstrap::ApiAssemblyContribution;
-use sdkwork_web_bootstrap::{ReadinessCheck, ReadinessFuture, WebModule};
+use sdkwork_web_bootstrap::{
+    describe_catalog_state, CatalogCache, CatalogRefreshConfig, CatalogRefresher, ReadinessCheck,
+    ReadinessFuture, WebModule,
+};
 
 pub type ApiAssembly = ApiAssemblyContribution;
+
+/// Environment prefix of `SDKWORK_SKILLS_CATALOG_REFRESH_SECONDS`.
+const CATALOG_REFRESH_ENV_PREFIX: &str = "SDKWORK_SKILLS";
+/// Snapshot refresh interval when the environment does not set one. The skills
+/// read model is a materialized view, so the snapshot is read far less often
+/// than the plugin catalog's.
+const CATALOG_REFRESH_DEFAULT_SECONDS: u64 = 900;
+/// Separate, slower cadence of the `skills_catalog_card` rebuild.
+///
+/// `REFRESH MATERIALIZED VIEW CONCURRENTLY` measured 148.2 s, so it must never
+/// run on the 900 s snapshot tick; an hourly view rebuild is enough for the
+/// catalog-sync cadence.
+const CATALOG_CARD_REFRESH_ENV: &str = "SDKWORK_SKILLS_CATALOG_CARD_REFRESH_SECONDS";
+const CATALOG_CARD_REFRESH_DEFAULT_SECONDS: u64 = 3_600;
 
 #[derive(Clone)]
 struct SkillsReadiness {
@@ -179,11 +198,14 @@ async fn bootstrap_owner_runtime_from_env() -> Result<
 > {
     let database_host =
         Arc::new(sdkwork_skills_database_host::bootstrap_skills_database_from_env().await?);
+    let cache = skill_catalog_cache();
     let repository = SqlxSkillsRepository::new(
         database_host.postgres_pool().clone(),
         database_host.id_generator().clone(),
-    );
+    )
+    .with_catalog_cache(cache.clone());
     let service = Arc::new(SkillsService::new(repository));
+    start_catalog_refresher(cache, database_host.postgres_pool().clone()).await;
     Ok((service, database_host))
 }
 
@@ -198,11 +220,118 @@ async fn bootstrap_owner_runtime_with_pool(
 > {
     let database_host =
         Arc::new(sdkwork_skills_database_host::bootstrap_skills_database(pool).await?);
+    let cache = skill_catalog_cache();
     let repository = SqlxSkillsRepository::new(
         database_host.postgres_pool().clone(),
         database_host.id_generator().clone(),
-    );
+    )
+    .with_catalog_cache(cache.clone());
+    start_catalog_refresher(cache, database_host.postgres_pool().clone()).await;
     Ok((Arc::new(SkillsService::new(repository)), database_host))
+}
+
+/// The process catalog snapshot, before its first fill.
+fn skill_catalog_cache() -> Arc<CatalogCache<SkillCatalogSnapshot>> {
+    Arc::new(CatalogCache::new("skills"))
+}
+
+/// The tenant the marketplace catalog snapshot belongs to.
+///
+/// A single-tenant-per-process deployment serves one snapshot; a request for
+/// another tenant keeps the read-model statement, which is why the snapshot is
+/// bounded to one tenant instead of a per-tenant map.
+fn resolve_catalog_tenant_id() -> u64 {
+    std::env::var("SDKWORK_SKILLS_TENANT_ID")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(100_001)
+}
+
+/// Warm the snapshot, start the refresh timer, and start the slower view rebuild.
+///
+/// The assembler returns an `ApiAssemblyContribution` without a lifecycle hook,
+/// so the refresher starts here, after the pool exists and before any router is
+/// handed to the host. `start` warms the cache first; the timer task it spawns
+/// only holds a `Weak` reference to the refresher, so the strong reference is
+/// parked in a task that lives as long as the process runtime.
+///
+/// In-process catalog writes mark the cache dirty, the catalog-sync loader bumps
+/// the read-state revision after its mirror commit, and a rebuilt card view marks
+/// it dirty again. Both background tasks are skipped when the interval is `0`.
+async fn start_catalog_refresher(
+    cache: Arc<CatalogCache<SkillCatalogSnapshot>>,
+    pool: sqlx::PgPool,
+) {
+    let tenant_id = resolve_catalog_tenant_id();
+    let config =
+        CatalogRefreshConfig::from_env(CATALOG_REFRESH_ENV_PREFIX, CATALOG_REFRESH_DEFAULT_SECONDS);
+    let loader = Arc::new(SkillCatalogLoader::new(pool.clone(), tenant_id));
+    let refresher = Arc::new(CatalogRefresher::new(cache.clone(), loader, config.clone()));
+    refresher.start().await;
+    tracing::info!(
+        target: "sdkwork.api.skills",
+        tenant_id,
+        "{}",
+        describe_catalog_state(cache.as_ref(), config.interval)
+    );
+    tokio::spawn(async move {
+        let _refresher = refresher;
+        std::future::pending::<()>().await;
+    });
+    if config.enabled() {
+        spawn_catalog_card_refresher(pool, cache);
+    }
+}
+
+/// Rebuild the materialized card read model on its own slower cadence.
+///
+/// The snapshot is a copy of the view, so a rebuilt view marks the cache dirty
+/// and the refresher republishes it immediately instead of waiting for the next
+/// tick. A failed rebuild keeps the current view and the current snapshot.
+fn spawn_catalog_card_refresher(
+    pool: sqlx::PgPool,
+    cache: Arc<CatalogCache<SkillCatalogSnapshot>>,
+) {
+    let seconds = std::env::var(CATALOG_CARD_REFRESH_ENV)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .unwrap_or(CATALOG_CARD_REFRESH_DEFAULT_SECONDS);
+    if seconds == 0 {
+        tracing::info!(
+            target: "sdkwork.api.skills",
+            "skills catalog card read-model refresh disabled by configuration"
+        );
+        return;
+    }
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(seconds));
+        // The first tick fires immediately; consume it so the rebuild runs
+        // after one full period instead of blocking the boot path.
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            match sdkwork_intelligence_skills_repository_sqlx::refresh_catalog_card(&pool).await {
+                Ok((elapsed_ms, row_count)) => {
+                    tracing::info!(
+                        target: "sdkwork.api.skills",
+                        elapsed_ms,
+                        row_count,
+                        "refreshed the skills catalog card read model"
+                    );
+                    // The snapshot holds view rows, so a rebuilt view is a new
+                    // catalog even when the state revision did not move.
+                    cache.mark_dirty();
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        target: "sdkwork.api.skills",
+                        error = %error,
+                        "refreshing the skills catalog card read model failed; keeping the current view and snapshot"
+                    );
+                }
+            }
+        }
+    });
 }
 
 /// Canonical Web Module definition for this application

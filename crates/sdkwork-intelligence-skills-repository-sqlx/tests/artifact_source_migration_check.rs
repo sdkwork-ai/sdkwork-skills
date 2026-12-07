@@ -30,8 +30,7 @@ CREATE TABLE skills_artifact (
 );
 "#;
 
-const MIGRATION: &str =
-    include_str!("../../../database/migrations/postgres/0003_skill_artifact_sources.up.sql");
+const MIGRATION: &str = include_str!("fixtures/0003_skill_artifact_sources.up.sql");
 
 #[tokio::test]
 async fn backfills_legacy_drive_artifact_source() {

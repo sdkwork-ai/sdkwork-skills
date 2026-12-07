@@ -17,6 +17,7 @@ sdkwork-skills-contract.workspace = true
 sdkwork-database-id.workspace = true
 sdkwork-database-sqlx.workspace = true
 sdkwork-utils-rust.workspace = true
+sdkwork-web-bootstrap.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 

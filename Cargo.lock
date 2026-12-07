@@ -2058,7 +2058,9 @@ dependencies = [
  "sdkwork-web-contract",
  "sdkwork-web-core",
  "serde_json",
+ "sqlx",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2292,6 +2294,7 @@ dependencies = [
  "sha1 0.10.6",
  "sha2 0.10.9",
  "sqlx",
+ "tokio",
  "tracing",
  "urlencoding",
  "uuid",
@@ -2316,6 +2319,7 @@ dependencies = [
  "sdkwork-intelligence-skills-service",
  "sdkwork-skills-contract",
  "sdkwork-utils-rust",
+ "sdkwork-web-bootstrap",
  "serde_json",
  "sqlx",
  "tokio",

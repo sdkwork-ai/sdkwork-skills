@@ -10,9 +10,11 @@ use sdkwork_skills_contract::{
 };
 use sdkwork_utils_rust::data_visibility::{role_restricted_predicate, VisibilityFilter};
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams, LIST_TOTAL_SQL_COLUMN};
+use sdkwork_web_bootstrap::CatalogCache;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
 
+use crate::catalog_snapshot::{page_from_snapshot, SkillCatalogSnapshot};
 use crate::json_util::{
     json_value_from_text, json_value_to_text, string_list_from_json, string_list_to_json,
     string_map_from_json, timestamp_to_rfc3339,
@@ -76,7 +78,7 @@ fn row_to_package(row: &sqlx::postgres::PgRow) -> SkillsResult<SkillPackageRecor
     })
 }
 
-fn row_to_skill(row: &sqlx::postgres::PgRow) -> SkillsResult<SkillRecord> {
+pub(crate) fn row_to_skill(row: &sqlx::postgres::PgRow) -> SkillsResult<SkillRecord> {
     Ok(SkillRecord {
         id: int64_to_uint64(row.try_get("id").map_err(map_sqlx)?, "id")?,
         uuid: row.try_get("uuid").map_err(map_sqlx)?,
@@ -1044,6 +1046,27 @@ async fn replace_visibility_grants(
     Ok(())
 }
 
+/// Marks one tenant's cached catalog count stale after a catalog write.
+///
+/// The state row is owned by the read model that maintains `item_count`; until
+/// that row exists there is nothing to invalidate, and the listing reader falls
+/// back to the exact count. The bump stays in the caller's transaction so a
+/// rolled-back write cannot stale the cache.
+async fn bump_catalog_read_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: u64,
+) -> SkillsResult<()> {
+    sqlx::query(
+        "UPDATE skills_catalog_read_state SET revision = revision + 1
+         WHERE tenant_id = $1",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .execute(&mut **tx)
+    .await
+    .map_err(map_sqlx)?;
+    Ok(())
+}
+
 /// Paged marketplace skill package listing over `PACKAGE_SELECT`.
 ///
 /// The role predicate is only in the statement when the tenant's policy is
@@ -1160,36 +1183,164 @@ pub async fn get_marketplace_skill_package(
         .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))
 }
 
-/// Paged marketplace skill listing over `SKILL_SELECT`.
-fn skills_page_sql(role_restriction_enabled: bool) -> String {
-    let category_predicate = catalog_category_predicate("$7");
-    let keyword_predicate = skill_keyword_predicate("$4");
+/// Matching rows of the marketplace skill catalog.
+///
+/// The page and the fallback count share this predicate so the two statements
+/// can never disagree about which rows the listing contains. The keyword and
+/// category placeholders move with the caller's bind order; the role predicate
+/// only appears when the tenant opted into role restriction.
+fn skills_catalog_predicate(
+    role_restriction_enabled: bool,
+    category_param: &str,
+    keyword_param: &str,
+    role_param: &str,
+) -> String {
+    let category_predicate = catalog_category_predicate(category_param);
+    let keyword_predicate = skill_keyword_predicate(keyword_param);
     let role_predicate = role_restriction_enabled
         .then(|| {
             format!(
                 "AND {}",
-                role_restricted_predicate("p", "skills_visibility_grant", "$8")
+                role_restricted_predicate("p", "skills_visibility_grant", role_param)
             )
         })
         .unwrap_or_default();
     format!(
-        "SELECT skill_rows.*, COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
-         FROM ({SKILL_SELECT}
-               WHERE s.tenant_id = $1 AND s.deleted_at IS NULL AND s.enabled = 1
-                 AND s.market_status = 'published' AND s.review_status = 'approved'
-                 AND (p.visibility IN (1, 3)
-                      OR (p.visibility = 2 AND p.organization_id = $2)
-                      OR (p.visibility = 0 AND p.owner_user_id = $3))
-                 AND {keyword_predicate}
-                 AND {category_predicate}
-                 {role_predicate}
-         ) skill_rows
-         ORDER BY featured DESC, updated_at DESC, skill_key ASC LIMIT $5 OFFSET $6"
+        "s.tenant_id = $1 AND s.deleted_at IS NULL AND s.enabled = 1
+         AND s.market_status = 'published' AND s.review_status = 'approved'
+         AND (p.visibility IN (1, 3)
+              OR (p.visibility = 2 AND p.organization_id = $2)
+              OR (p.visibility = 0 AND p.owner_user_id = $3))
+         AND {keyword_predicate}
+         AND {category_predicate}
+         {role_predicate}"
+    )
+}
+
+/// Paged marketplace skill listing over `SKILL_SELECT`.
+///
+/// The statement applies `LIMIT` directly to the catalog join instead of
+/// wrapping it in a derived table that also computes `COUNT(*) OVER()`. A
+/// window total above `LIMIT` has to materialize every matching row first,
+/// which makes the package join run once per catalog row; the direct ordered
+/// scan lets PostgreSQL walk `idx_skills_definition_catalog_seek` and stop
+/// after the requested page.
+fn skills_page_sql(role_restriction_enabled: bool) -> String {
+    format!(
+        "{SKILL_SELECT}
+         WHERE {}
+         ORDER BY s.featured DESC, s.updated_at DESC, s.skill_key ASC LIMIT $5 OFFSET $6",
+        skills_catalog_predicate(role_restriction_enabled, "$7", "$4", "$8")
+    )
+}
+
+/// Exact row count of the marketplace skill catalog page predicate.
+///
+/// This is the last-resort total for a tenant whose state row is absent. It is
+/// exact but scans the joined predicate, so the maintained
+/// `skills_catalog_read_state.item_count` normally answers instead.
+fn skills_total_sql(role_restriction_enabled: bool) -> String {
+    format!(
+        "SELECT COUNT(*)
+         FROM skills_definition s
+         JOIN skills_package p ON p.id = s.package_id AND p.deleted_at IS NULL
+         WHERE {}",
+        skills_catalog_predicate(role_restriction_enabled, "$5", "$4", "$6")
+    )
+}
+
+/// Page fetch from the materialized catalog card read model.
+///
+/// Aliases match [`SKILL_SELECT`] so [`row_to_skill`] maps the read model
+/// exactly like the live join. The view carries the definition fields the live
+/// projection returned; the published/approved predicate guarantees the
+/// constant status columns, and the view rows are already non-deleted.
+///
+/// The projection is one macro so the paged statement and the whole-tenant
+/// snapshot statement decode every row through the same aliases.
+macro_rules! catalog_card_columns {
+    () => {
+        "skill_id AS id,
+                uuid,
+                tenant_id,
+                definition_organization_id AS organization_id,
+                skill_key,
+                package_id,
+                display_name,
+                summary,
+                description,
+                1::smallint AS enabled,
+                featured,
+                install_count,
+                tags_json,
+                version,
+                created_at,
+                updated_at,
+                NULL::timestamptz AS deleted_at,
+                'published'::text AS market_status,
+                visibility,
+                'approved'::text AS review_status,
+                category_codes::text AS category_codes_json,
+                allowed_role_codes::text AS allowed_role_codes_json"
+    };
+}
+
+const CATALOG_CARD_PAGE_SQL: &str = concat!(
+    "SELECT ",
+    catalog_card_columns!(),
+    "
+    FROM skill_catalog_card
+    WHERE tenant_id = $1 AND catalog_rank > $2 AND catalog_rank <= $3
+    ORDER BY catalog_rank"
+);
+
+/// Whole-tenant card read for the process snapshot: the same projection in the
+/// same `catalog_rank` order, with no limit or offset.
+pub(crate) const CATALOG_CARD_SNAPSHOT_SQL: &str = concat!(
+    "SELECT ",
+    catalog_card_columns!(),
+    "
+    FROM skill_catalog_card
+    WHERE tenant_id = $1
+    ORDER BY catalog_rank"
+);
+
+const CATALOG_CARD_COUNT_SQL: &str = "SELECT COUNT(*) FROM skill_catalog_card WHERE tenant_id = $1";
+
+/// Which statement serves one skills page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SkillsPageSource {
+    CatalogCard,
+    Live,
+}
+
+/// The read model only serves an unfiltered, role-unrestricted page whose
+/// tenant view is populated and contains no visibility-scoped rows the live
+/// predicate would hide.
+fn skills_page_source(
+    keyword: Option<&str>,
+    filter: &CatalogViewFilter,
+    visibility: &VisibilityFilter,
+    catalog_card_usable: bool,
+) -> SkillsPageSource {
+    if catalog_card_usable && catalog_state_count_applies(keyword, filter, visibility) {
+        SkillsPageSource::CatalogCard
+    } else {
+        SkillsPageSource::Live
+    }
+}
+
+/// Inclusive rank bounds for one offset page: `(after_rank, through_rank)`.
+fn catalog_rank_bounds(params: &OffsetListPageParams) -> (i64, i64) {
+    (
+        params.offset,
+        params.offset.saturating_add(params.page_size),
     )
 }
 
 pub async fn list_skills_page(
     pool: &PgPool,
+    cache: Option<&CatalogCache<SkillCatalogSnapshot>>,
     tenant_id: u64,
     organization_id: u64,
     user_id: u64,
@@ -1198,6 +1349,35 @@ pub async fn list_skills_page(
     filter: &CatalogViewFilter,
     visibility: &VisibilityFilter,
 ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
+    // The process snapshot already holds this tenant's cards in rank order, so
+    // an unfiltered, policy-open page skips the usability, page and total round
+    // trips. Every other shape keeps the read-model/live statement below.
+    if let Some(snapshot) = cache.and_then(|cache| cache.load()) {
+        if let Some(page) =
+            page_from_snapshot(&snapshot, tenant_id, params, keyword, filter, visibility)
+        {
+            return Ok(page);
+        }
+    }
+    let card_usable = if catalog_state_count_applies(keyword, filter, visibility) {
+        catalog_card_usable(pool, tenant_id).await?
+    } else {
+        false
+    };
+    if skills_page_source(keyword, filter, visibility, card_usable) == SkillsPageSource::CatalogCard
+    {
+        let rows = catalog_card_page(pool, tenant_id, params).await?;
+        let items = rows
+            .iter()
+            .map(row_to_skill)
+            .collect::<SkillsResult<Vec<_>>>()?;
+        let total = match catalog_item_count(pool, tenant_id).await? {
+            Some(total) => total,
+            None => count_catalog_card_rows(pool, tenant_id).await?,
+        };
+        return Ok((items, total));
+    }
+
     let sql = skills_page_sql(visibility.is_enabled());
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
@@ -1211,26 +1391,141 @@ pub async fn list_skills_page(
         query = query.bind(visibility.viewer().role_codes().to_vec());
     }
     let rows = query.fetch_all(pool).await.map_err(map_sqlx)?;
-    let (items, mut total) = page(rows, row_to_skill)?;
-    if needs_first_page_refetch(items.len(), params.offset) {
-        let mut first_page_query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
-            .bind(uint64_to_int64(tenant_id, "tenant_id")?)
-            .bind(uint64_to_int64(organization_id, "organization_id")?)
-            .bind(uint64_to_int64(user_id, "user_id")?)
-            .bind(search_pattern(keyword))
-            .bind(1_i64)
-            .bind(0_i64)
-            .bind(filter.category_code());
-        if visibility.is_enabled() {
-            first_page_query = first_page_query.bind(visibility.viewer().role_codes().to_vec());
+    let items = rows
+        .iter()
+        .map(row_to_skill)
+        .collect::<SkillsResult<Vec<_>>>()?;
+    let state_total = if catalog_state_count_applies(keyword, filter, visibility) {
+        catalog_item_count(pool, tenant_id).await?
+    } else {
+        None
+    };
+    let total = match state_total {
+        Some(total) => total,
+        None => {
+            count_skills_catalog_rows(
+                pool,
+                tenant_id,
+                organization_id,
+                user_id,
+                keyword,
+                filter,
+                visibility,
+            )
+            .await?
         }
-        let first_page_row = first_page_query
-            .fetch_optional(pool)
-            .await
-            .map_err(map_sqlx)?;
-        total = first_page_row.as_ref().map(row_total).unwrap_or(0);
-    }
+    };
     Ok((items, total))
+}
+
+/// Whether the tenant's materialized cards are populated and entirely visible
+/// to the unfiltered marketplace predicate.
+///
+/// Visibility-scoped rows (organization or owner-only) would need a viewer
+/// predicate that the precomputed rank cannot apply without leaving holes in
+/// the page, so such tenants keep the live statement instead.
+pub(crate) async fn catalog_card_usable(pool: &PgPool, tenant_id: u64) -> SkillsResult<bool> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM skill_catalog_card WHERE tenant_id = $1)
+            AND NOT EXISTS (
+                SELECT 1 FROM skill_catalog_card
+                WHERE tenant_id = $1 AND visibility NOT IN (1, 3)
+            )",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .fetch_one(pool)
+    .await
+    .map_err(map_sqlx)
+}
+
+async fn catalog_card_page(
+    pool: &PgPool,
+    tenant_id: u64,
+    params: OffsetListPageParams,
+) -> SkillsResult<Vec<sqlx::postgres::PgRow>> {
+    let (after_rank, through_rank) = catalog_rank_bounds(&params);
+    sqlx::query(CATALOG_CARD_PAGE_SQL)
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(after_rank)
+        .bind(through_rank)
+        .fetch_all(pool)
+        .await
+        .map_err(map_sqlx)
+}
+
+async fn count_catalog_card_rows(pool: &PgPool, tenant_id: u64) -> SkillsResult<i64> {
+    sqlx::query_scalar::<_, i64>(CATALOG_CARD_COUNT_SQL)
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .fetch_one(pool)
+        .await
+        .map_err(map_sqlx)
+}
+
+/// Rebuilds the materialized catalog cards and reports `(elapsed_ms, rows)`.
+///
+/// The scheduler is a later phase; this function is the single refresh entry
+/// point. `CONCURRENTLY` needs the unique `(tenant_id, skill_id)` index the
+/// migration creates, and cannot run inside a transaction block.
+pub async fn refresh_catalog_card(pool: &PgPool) -> SkillsResult<(u64, i64)> {
+    let started = std::time::Instant::now();
+    sqlx::query("REFRESH MATERIALIZED VIEW CONCURRENTLY skill_catalog_card")
+        .execute(pool)
+        .await
+        .map_err(map_sqlx)?;
+    let row_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM skill_catalog_card")
+        .fetch_one(pool)
+        .await
+        .map_err(map_sqlx)?;
+    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    Ok((elapsed_ms, row_count))
+}
+
+/// Whether the tenant state row's `item_count` describes this request.
+///
+/// `item_count` is the unfiltered tenant catalog size. A keyword or category
+/// narrows the result set, and an enabled role policy adds a grant predicate;
+/// those requests must use the exact count so `total_pages` and `has_more`
+/// describe the page that was actually returned.
+pub(crate) fn catalog_state_count_applies(
+    keyword: Option<&str>,
+    filter: &CatalogViewFilter,
+    visibility: &VisibilityFilter,
+) -> bool {
+    search_pattern(keyword) == "%" && filter.category_code().is_none() && !visibility.is_enabled()
+}
+
+/// The maintained item count for one tenant, when the read model has a row.
+async fn catalog_item_count(pool: &PgPool, tenant_id: u64) -> SkillsResult<Option<i64>> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT item_count FROM skills_catalog_read_state WHERE tenant_id = $1",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .fetch_optional(pool)
+    .await
+    .map_err(map_sqlx)
+}
+
+/// Exact total used until the tenant's read-model state row exists.
+async fn count_skills_catalog_rows(
+    pool: &PgPool,
+    tenant_id: u64,
+    organization_id: u64,
+    user_id: u64,
+    keyword: Option<&str>,
+    filter: &CatalogViewFilter,
+    visibility: &VisibilityFilter,
+) -> SkillsResult<i64> {
+    let sql = skills_total_sql(visibility.is_enabled());
+    let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
+        .bind(uint64_to_int64(user_id, "user_id")?)
+        .bind(search_pattern(keyword))
+        .bind(filter.category_code());
+    if visibility.is_enabled() {
+        query = query.bind(visibility.viewer().role_codes().to_vec());
+    }
+    query.fetch_one(pool).await.map_err(map_sqlx)
 }
 
 pub async fn get_skill(
@@ -1876,6 +2171,7 @@ pub async fn create_skill_package(
     initial_artifact.tenant_id = record.tenant_id;
     initial_artifact.package_id = int64_to_uint64(package_id, "package_id")?;
     insert_artifact(&mut tx, id_generator, initial_artifact).await?;
+    bump_catalog_read_revision(&mut tx, record.tenant_id).await?;
     tx.commit().await.map_err(map_sqlx)?;
     get_skill_package(
         pool,
@@ -1951,6 +2247,7 @@ pub async fn update_skill_package(
         &record.categories,
     )
     .await?;
+    bump_catalog_read_revision(&mut tx, record.tenant_id).await?;
     tx.commit().await.map_err(map_sqlx)?;
     get_skill_package(pool, record.tenant_id, record.id).await
 }
@@ -2123,6 +2420,7 @@ pub async fn delete_skill_package(
     .execute(&mut *tx)
     .await
     .map_err(map_sqlx)?;
+    bump_catalog_read_revision(&mut tx, tenant_id).await?;
     tx.commit().await.map_err(map_sqlx)
 }
 
@@ -2192,6 +2490,7 @@ pub async fn install_skill(
                 "installed skill aggregate disappeared during the transaction".to_string(),
             ));
         }
+        bump_catalog_read_revision(&mut tx, record.tenant_id).await?;
         candidate_id
     } else {
         sqlx::query_scalar::<_, i64>(
@@ -2445,8 +2744,6 @@ mod page_tests {
             owned_skill_packages_page_sql(),
             marketplace_skill_packages_page_sql(false),
             marketplace_skill_packages_page_sql(true),
-            skills_page_sql(false),
-            skills_page_sql(true),
             categories_page_sql(),
             capabilities_page_sql(),
             artifacts_page_sql(),
@@ -2470,6 +2767,149 @@ mod page_tests {
                 "paged listing must end with its offset placeholder: {sql}"
             );
         }
+    }
+
+    /// The hub listing is the one paged statement that must not select a window
+    /// total: `COUNT(*) OVER()` above `LIMIT` makes the package join run for
+    /// every catalog row, so the total moved to the tenant read-model state and
+    /// this statement has to page the seek index directly.
+    #[test]
+    fn skills_page_pages_the_catalog_without_a_window_total() {
+        for role_restriction_enabled in [false, true] {
+            let sql = skills_page_sql(role_restriction_enabled);
+            assert!(
+                !sql.contains("COUNT(*)"),
+                "hub listing must not count rows in the page statement: {sql}"
+            );
+            assert!(
+                !sql.contains("FROM ("),
+                "hub listing must not wrap the catalog in a derived table: {sql}"
+            );
+            assert!(
+                sql.contains(
+                    "ORDER BY s.featured DESC, s.updated_at DESC, s.skill_key ASC LIMIT $5 OFFSET $6"
+                ),
+                "hub listing must order by the seek index and page directly: {sql}"
+            );
+            assert!(sql.contains("s.tenant_id = $1"), "{sql}");
+            assert!(sql.contains("$4::text = '%'"), "{sql}");
+            assert!(sql.contains("filter_category"), "{sql}");
+            assert_eq!(
+                sql.contains("visibility_grant.role_code = ANY($8::text[])"),
+                role_restriction_enabled,
+                "role predicate follows the policy switch: {sql}"
+            );
+        }
+    }
+
+    /// The fallback total has to count the exact same rows the page statement
+    /// selects, or an absent state row would silently change page info.
+    #[test]
+    fn skills_total_reuses_the_page_predicate() {
+        for role_restriction_enabled in [false, true] {
+            let total = skills_total_sql(role_restriction_enabled);
+            assert!(total.starts_with("SELECT COUNT(*)"), "{total}");
+            assert!(total.contains("s.tenant_id = $1"), "{total}");
+            assert!(total.contains("s.market_status = 'published'"), "{total}");
+            assert!(total.contains("$4::text = '%'"), "{total}");
+            assert!(total.contains("filter_category"), "{total}");
+            assert_eq!(
+                total.contains("visibility_grant.role_code = ANY($6::text[])"),
+                role_restriction_enabled,
+                "role predicate follows the policy switch: {total}"
+            );
+        }
+    }
+
+    /// `item_count` is the unfiltered tenant catalog size, so a request that
+    /// narrows the result set must not read it: doing so would publish a total
+    /// for a different set than the returned page. Blank keywords fold to `'%'`
+    /// and therefore remain unfiltered.
+    #[test]
+    fn catalog_state_count_applies_only_to_unfiltered_requests() {
+        use sdkwork_utils_rust::data_visibility::{VisibilityPolicy, VisibilityViewer};
+
+        let all_data = CatalogViewFilter::all_data();
+        let all_roles =
+            VisibilityFilter::new(&VisibilityPolicy::all_roles(), VisibilityViewer::default());
+        let role_restricted = VisibilityFilter::new(
+            &VisibilityPolicy::role_restricted(),
+            VisibilityViewer::default(),
+        );
+
+        assert!(catalog_state_count_applies(None, &all_data, &all_roles));
+        assert!(catalog_state_count_applies(
+            Some("   "),
+            &all_data,
+            &all_roles
+        ));
+
+        assert!(!catalog_state_count_applies(
+            Some("rust"),
+            &all_data,
+            &all_roles
+        ));
+        let category = CatalogViewFilter::from_query(Some("coding"), None);
+        assert!(!catalog_state_count_applies(None, &category, &all_roles));
+        assert!(!catalog_state_count_applies(
+            Some("rust"),
+            &category,
+            &all_roles
+        ));
+        assert!(!catalog_state_count_applies(
+            None,
+            &all_data,
+            &role_restricted
+        ));
+    }
+
+    /// Deep pages must use the materialized rank window; filtered requests,
+    /// role-restricted viewers, and an unpopulated view stay on the live
+    /// statement.
+    #[test]
+    fn catalog_card_serves_only_unfiltered_pages_with_a_populated_view() {
+        use sdkwork_utils_rust::data_visibility::{VisibilityPolicy, VisibilityViewer};
+
+        let all_data = CatalogViewFilter::all_data();
+        let all_roles =
+            VisibilityFilter::new(&VisibilityPolicy::all_roles(), VisibilityViewer::default());
+        let role_restricted = VisibilityFilter::new(
+            &VisibilityPolicy::role_restricted(),
+            VisibilityViewer::default(),
+        );
+        let deep_page = OffsetListPageParams {
+            page: 101,
+            page_size: 48,
+            offset: 4800,
+        };
+
+        assert_eq!(catalog_rank_bounds(&deep_page), (4800, 4848));
+        assert_eq!(
+            skills_page_source(None, &all_data, &all_roles, true),
+            SkillsPageSource::CatalogCard
+        );
+        assert_eq!(
+            skills_page_source(None, &all_data, &all_roles, false),
+            SkillsPageSource::Live
+        );
+        assert_eq!(
+            skills_page_source(Some("rust"), &all_data, &all_roles, true),
+            SkillsPageSource::Live
+        );
+        let category = CatalogViewFilter::from_query(Some("coding"), None);
+        assert_eq!(
+            skills_page_source(None, &category, &all_roles, true),
+            SkillsPageSource::Live
+        );
+        assert_eq!(
+            skills_page_source(None, &all_data, &role_restricted, true),
+            SkillsPageSource::Live
+        );
+
+        assert!(CATALOG_CARD_PAGE_SQL.contains("FROM skill_catalog_card"));
+        assert!(CATALOG_CARD_PAGE_SQL.contains("catalog_rank > $2 AND catalog_rank <= $3"));
+        assert!(CATALOG_CARD_PAGE_SQL.contains("ORDER BY catalog_rank"));
+        assert!(skills_page_sql(false).contains("FROM skills_definition s"));
     }
 
     #[test]

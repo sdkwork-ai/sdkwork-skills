@@ -149,7 +149,11 @@
     "dependencyApiExports": [],
     "dependencyApiSurfaces": [],
     "events": [],
-    "configKeys": []
+    "configKeys": [
+      "SDKWORK_SKILLS_TENANT_ID",
+      "SDKWORK_SKILLS_CATALOG_REFRESH_SECONDS",
+      "SDKWORK_SKILLS_CATALOG_CARD_REFRESH_SECONDS"
+    ]
   },
   "verification": {
     "commands": [

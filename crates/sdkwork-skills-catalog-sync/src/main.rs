@@ -1080,6 +1080,23 @@ async fn load(options: &Options) -> Result<()> {
     }
     transaction.commit().await?;
 
+    // Announce the committed mirror to every API process: the marketplace
+    // snapshot probes this revision, so a running service refills instead of
+    // waiting for its next interval tick. Best-effort — the read-state row is
+    // optional derived state, so a tenant without one keeps the interval
+    // trigger and a failed bump must not fail the load.
+    let announced = sqlx::query(
+        "UPDATE skills_catalog_read_state
+         SET revision = revision + 1, refreshed_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = $1",
+    )
+    .bind(options.tenant)
+    .execute(&pool)
+    .await;
+    if let Err(error) = announced {
+        eprintln!("[sync] catalog read-state revision bump failed: {error}");
+    }
+
     // Record what this load committed, in the same transaction that wrote the
     // rows: a container start reads it to decide whether the database already
     // holds the image's catalog, and the next sync can compare digests.
