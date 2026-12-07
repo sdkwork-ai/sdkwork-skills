@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import type { DriveUploadImageService } from '@sdkwork/drive-upload-image-core';
 import {
   createSkillCategory,
   deleteSkillCategory,
@@ -11,6 +12,7 @@ import { useSkillsClients, type SkillCategoryRecord } from '@sdkwork/skills-pc-c
 import { ConfirmModal, SurfaceDrawer, useSkillsAdminCopy } from '@sdkwork/skills-pc-admin';
 import {
   DriveUploadImage,
+  type DriveUploadImageHandle,
   type DriveUploadImageProps,
 } from 'sdkwork-drive-pc-upload-image';
 import {
@@ -42,6 +44,24 @@ const LABEL_TEXT_CLASS = 'text-xs font-medium text-zinc-400';
 /** First editable control of a category form; the drawer opens focused on it
  *  instead of on its close button. */
 const DRAWER_FIRST_FIELD_SELECTOR = 'input:not([disabled]), select, textarea';
+
+/**
+ * Image slots of a category logo accept every image mime type.
+ *
+ * The matcher compares `type` against each entry and only understands the
+ * wildcard form (`image/*`); a bare `image/` prefix matches nothing and would
+ * reject every picked file.
+ */
+const CATEGORY_IMAGE_ACCEPT = ['image/*'] as const;
+
+/**
+ * Anchor resolver of the create drawer.
+ *
+ * The category does not exist yet and the upload declaration is entity-anchored
+ * (`DRIVE_SPEC.md` §18.3), so a picked image parks inside the field's own
+ * controller and is flushed against the id the create returns.
+ */
+const PERSIST_FIRST_ANCHOR = () => null;
 
 /**
  * Console ordering of one taxonomy: explicit sort weight first, then display
@@ -165,6 +185,8 @@ export function SkillCategoriesPage() {
   // they address their form by id.
   const createFormId = useId();
   const editFormId = useId();
+  const createLogoRef = useRef<DriveUploadImageHandle | null>(null);
+  const [createLogoPending, setCreateLogoPending] = useState(false);
   const [createForm, setCreateForm] = useState<CreateFormState>(EMPTY_CREATE);
   const [editForm, setEditForm] = useState<EditFormState>({
     name: '',
@@ -319,6 +341,7 @@ export function SkillCategoriesPage() {
 
   function openCreate() {
     setFormError(null);
+    setCreateLogoPending(false);
     setCreateForm({ ...EMPTY_CREATE, categoryType: activeType });
     setCreateOpen(true);
   }
@@ -374,7 +397,10 @@ export function SkillCategoriesPage() {
     setSubmitting(true);
     try {
       const code = createForm.code.trim();
-      await createSkillCategory(clients, {
+      // `iconRef` is deliberately not part of the create command: the image is
+      // optional and, when the operator picked one, it is flushed below against
+      // the id this call returns.
+      const created = await createSkillCategory(clients, {
         categoryType: createForm.categoryType,
         code,
         name: createForm.name.trim(),
@@ -392,16 +418,50 @@ export function SkillCategoriesPage() {
         tags: createForm.tags,
         attributes: attributesRecord(createForm.attributes),
       });
+      // Flush before closing: closing unmounts the upload field, and its
+      // controller destroys the parked file with it.
+      const logoWarning = await flushCreateLogo(created);
       setCreateOpen(false);
+      setCreateLogoPending(false);
       setActiveType(createForm.categoryType);
       // Creating a category of another taxonomy switches the tab, so the table
       // starts from that taxonomy's first page like a manual tab switch.
       setPage(1);
       await reload();
+      // The create succeeded, so this is reported as a failure banner rather
+      // than a success notice: the category exists, its image does not.
+      if (logoWarning) setError(logoWarning);
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  /**
+   * Uploads the image parked in the create drawer against the new category and
+   * stores it as the category's `iconRef`.
+   *
+   * Returns a warning instead of throwing when the category itself was created
+   * but its optional image did not make it: the create is not rolled back, and
+   * the operator needs to hear about the half that failed.
+   */
+  async function flushCreateLogo(created: SkillCategoryRecord): Promise<string | null> {
+    const handle = createLogoRef.current;
+    if (!handle?.hasPending()) return null;
+    try {
+      const values = await handle.uploadPending({ appResourceId: created.id });
+      const uploaded = values[values.length - 1];
+      if (!uploaded) return null;
+      await updateSkillCategory(clients, created.id, {
+        version: created.version,
+        iconRef: uploaded.uri,
+      });
+      return null;
+    } catch (cause) {
+      return copy.categories.notices.logoUploadFailed(
+        cause instanceof Error ? cause.message : String(cause),
+      );
     }
   }
 
@@ -621,6 +681,7 @@ export function SkillCategoriesPage() {
               <thead>
                 <tr>
                   <th>{copy.categories.table.name}</th>
+                  <th>{copy.categories.table.logo}</th>
                   <th>{copy.categories.table.code}</th>
                   <th>{copy.categories.table.parent}</th>
                   <th>{copy.categories.table.permission}</th>
@@ -671,6 +732,14 @@ export function SkillCategoriesPage() {
                           )}
                           <span>{item.name}</span>
                         </div>
+                      </td>
+                      <td>
+                        <CategoryIconThumb
+                          alt=""
+                          emptyLabel={copy.categories.table.noValue}
+                          reference={item.iconRef ?? ''}
+                          service={logoService}
+                        />
                       </td>
                       <td>
                         <code className="font-mono text-xs">{item.code}</code>
@@ -943,7 +1012,33 @@ export function SkillCategoriesPage() {
               onChange={(event) => setCreateForm({ ...createForm, visible: event.target.checked })}
             />
           </label>
-          <p className="text-xs text-zinc-500">{copy.categories.drawer.logoNotPersisted}</p>
+          <div className="grid gap-1.5 text-sm">
+            <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.logo}</span>
+            <DriveUploadImage
+              ref={createLogoRef}
+              accept={CATEGORY_IMAGE_ACCEPT}
+              appResourceId={PERSIST_FIRST_ANCHOR}
+              copy={copy.categories.logoCopy}
+              disabled={submitting}
+              onChange={(value) =>
+                setCreateForm((current) => ({ ...current, iconRef: value?.uri ?? '' }))
+              }
+              onPendingChange={setCreateLogoPending}
+              service={logoService}
+              shape="rounded"
+              sizePx={56}
+              value={
+                createForm.iconRef
+                  ? { source: 'drive', uri: createForm.iconRef, metadata: {} }
+                  : null
+              }
+            />
+            <small className="text-xs text-zinc-500">
+              {createLogoPending
+                ? copy.categories.drawer.logoPending
+                : copy.categories.drawer.logoOptional}
+            </small>
+          </div>
           <TaxonomyFields
             attributes={createForm.attributes}
             copy={copy}
@@ -1097,9 +1192,10 @@ export function SkillCategoriesPage() {
             <div className="grid gap-1.5 text-sm">
               <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.logo}</span>
               <DriveUploadImage
-                accept={['image/']}
+                accept={CATEGORY_IMAGE_ACCEPT}
                 appResourceId={editTarget?.id ?? ''}
                 copy={copy.categories.logoCopy}
+                disabled={submitting}
                 onChange={(value) =>
                   setEditForm((current) => ({ ...current, iconRef: value?.uri ?? '' }))
                 }
@@ -1146,6 +1242,71 @@ export function SkillCategoriesPage() {
         }}
       />
     </section>
+  );
+}
+
+/**
+ * Category image in the list.
+ *
+ * `iconRef` is a `drive://` identity rather than a delivery URL, so it is
+ * resolved through the same Drive image service the upload field uses; an
+ * absolute `http(s)` reference is rendered directly. The cell keeps a constant
+ * height while the preview resolves, and falls back to the empty marker when
+ * the reference cannot be read, so a broken image never leaves a hole in a row.
+ */
+function CategoryIconThumb({
+  reference,
+  service,
+  alt,
+  emptyLabel,
+}: {
+  reference: string;
+  service: DriveUploadImageService;
+  alt: string;
+  emptyLabel: string;
+}) {
+  const [preview, setPreview] = useState<string | null>(null);
+  const [settled, setSettled] = useState(false);
+
+  useEffect(() => {
+    if (!reference) {
+      setPreview(null);
+      setSettled(true);
+      return;
+    }
+    if (/^https?:\/\//i.test(reference)) {
+      setPreview(reference);
+      setSettled(true);
+      return;
+    }
+    let active = true;
+    setSettled(false);
+    service
+      .resolvePreview({ uri: reference })
+      .then((url) => {
+        if (!active) return;
+        setPreview(url);
+        setSettled(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setPreview(null);
+        setSettled(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reference, service]);
+
+  if (!preview) {
+    return settled ? (
+      <span className="text-xs text-zinc-500">{emptyLabel}</span>
+    ) : (
+      <span aria-hidden="true" className="inline-block h-8 w-8 rounded-md bg-zinc-800" />
+    );
+  }
+  return (
+    <img alt={alt} className="h-8 w-8 rounded-md object-cover" loading="lazy" src={preview} />
   );
 }
 
