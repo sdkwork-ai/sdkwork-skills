@@ -59,6 +59,18 @@ export {
   type SelectionModalProps,
   type SelectionOption,
 } from './components/SelectionModal';
+/*
+ * Overlay primitives are part of the admin package's public surface: the
+ * capability admin package (`@sdkwork/skills-pc-admin-skill`) owns sibling
+ * management pages and must render the same right-side drawer and confirm
+ * dialog instead of keeping a second, unstyled copy of its own.
+ */
+export {
+  ConfirmModal,
+  SurfaceDrawer,
+  type ConfirmModalProps,
+  type SurfaceDrawerProps,
+} from './components/SurfaceOverlay';
 export {
   ArtifactSourceField,
   type ArtifactSourceFieldProps,

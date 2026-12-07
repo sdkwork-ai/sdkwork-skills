@@ -11,6 +11,14 @@ export interface SurfaceDrawerProps {
   children: ReactNode;
   footer?: ReactNode;
   size?: 'md' | 'lg';
+  /**
+   * CSS selector of the control that receives focus when the drawer opens.
+   *
+   * Defaults to the first focusable element, which is the close button in the
+   * header. A form drawer should start at its first field instead, so the
+   * operator types straight into the form.
+   */
+  initialFocusSelector?: string;
 }
 
 /**
@@ -29,11 +37,12 @@ export function SurfaceDrawer({
   children,
   footer,
   size = 'lg',
+  initialFocusSelector,
 }: SurfaceDrawerProps) {
   const copy = useSkillsAdminCopy();
   const titleId = useId();
   const descriptionId = useId();
-  const { containerRef, onKeyDown } = useFocusTrap<HTMLElement>(open);
+  const { containerRef, onKeyDown } = useFocusTrap<HTMLElement>(open, initialFocusSelector);
 
   useEffect(() => {
     if (!open) return;
@@ -112,6 +121,14 @@ export interface ConfirmModalProps {
   open: boolean;
   title: string;
   description: string;
+  /**
+   * Failure text of the command the dialog is confirming.
+   *
+   * The dialog is modal, so the page-level alert behind the backdrop is
+   * invisible; a rejected delete has to report itself inside the panel or the
+   * operator sees a dialog that simply did nothing.
+   */
+  error?: string | null;
   confirmLabel: string;
   cancelLabel: string;
   busy?: boolean;
@@ -124,6 +141,7 @@ export function ConfirmModal({
   open,
   title,
   description,
+  error = null,
   confirmLabel,
   cancelLabel,
   busy = false,
@@ -175,6 +193,14 @@ export function ConfirmModal({
         <p id={descriptionId} className="mt-2 text-sm text-zinc-400">
           {description}
         </p>
+        {error ? (
+          <p
+            role="alert"
+            className="mt-3 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+          >
+            {error}
+          </p>
+        ) : null}
         <div className="sdkwork-surface-modal-actions mt-4 flex justify-end gap-2">
           <button
             type="button"

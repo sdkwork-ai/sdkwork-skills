@@ -6,8 +6,11 @@ import {
   type SkillArtifactRecord,
   type SkillArtifactSource,
 } from '@sdkwork/skills-pc-core';
-import { ArtifactSourceField, useSkillsAdminCopy } from '@sdkwork/skills-pc-admin';
-import { SurfaceDrawer } from '../components/SurfaceOverlay.tsx';
+import {
+  ArtifactSourceField,
+  SurfaceDrawer,
+  useSkillsAdminCopy,
+} from '@sdkwork/skills-pc-admin';
 
 export function PackageArtifactsPage() {
   const copy = useSkillsAdminCopy();

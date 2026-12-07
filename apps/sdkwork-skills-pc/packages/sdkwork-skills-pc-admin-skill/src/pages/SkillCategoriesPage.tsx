@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   createSkillCategory,
   deleteSkillCategory,
@@ -8,7 +8,7 @@ import {
   updateSkillCategory,
 } from '@sdkwork/skills-pc-admin-core';
 import { useSkillsClients, type SkillCategoryRecord } from '@sdkwork/skills-pc-core';
-import { useSkillsAdminCopy } from '@sdkwork/skills-pc-admin';
+import { ConfirmModal, SurfaceDrawer, useSkillsAdminCopy } from '@sdkwork/skills-pc-admin';
 import {
   DriveUploadImage,
   type DriveUploadImageProps,
@@ -17,7 +17,6 @@ import {
   AdminListPagination,
   DEFAULT_ADMIN_LIST_PAGE_SIZE,
 } from '../components/AdminListPagination.tsx';
-import { ConfirmModal, SurfaceDrawer } from '../components/SurfaceOverlay.tsx';
 import { createSkillCategoryIconService } from '../uploadDeclaration.ts';
 
 type UploadValue = NonNullable<DriveUploadImageProps['value']>;
@@ -40,6 +39,20 @@ type CategoryType = (typeof CATEGORY_TYPES)[number];
 const INPUT_CLASS =
   'w-full rounded-md border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60';
 const LABEL_TEXT_CLASS = 'text-xs font-medium text-zinc-400';
+/** First editable control of a category form; the drawer opens focused on it
+ *  instead of on its close button. */
+const DRAWER_FIRST_FIELD_SELECTOR = 'input:not([disabled]), select, textarea';
+
+/**
+ * Console ordering of one taxonomy: explicit sort weight first, then display
+ * name. The admin list and the console category picker both read this order, so
+ * they are ordered by the same function instead of each re-deriving it.
+ */
+function bySortWeightThenName(left: SkillCategoryRecord, right: SkillCategoryRecord): number {
+  const byWeight = (left.sortWeight ?? 0) - (right.sortWeight ?? 0);
+  if (byWeight !== 0) return byWeight;
+  return (left.name ?? '').localeCompare(right.name ?? '');
+}
 
 /**
  * Permission code a market category grants.
@@ -139,6 +152,19 @@ export function SkillCategoriesPage() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /**
+   * Failure of the open create/edit drawer. It renders inside the drawer: a
+   * page-level alert behind the drawer backdrop is invisible exactly when the
+   * operator needs it, which made a rejected create look like a dead button.
+   */
+  const [formError, setFormError] = useState<string | null>(null);
+  /** Failure of the delete command, rendered inside the confirm dialog. */
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const formAlertRef = useRef<HTMLDivElement | null>(null);
+  // The submit buttons live in the drawer footer, outside the form element, so
+  // they address their form by id.
+  const createFormId = useId();
+  const editFormId = useId();
   const [createForm, setCreateForm] = useState<CreateFormState>(EMPTY_CREATE);
   const [editForm, setEditForm] = useState<EditFormState>({
     name: '',
@@ -152,6 +178,13 @@ export function SkillCategoriesPage() {
     tags: [],
     attributes: [],
   });
+
+  // A rejected submit reports at the top of the drawer body; bring the message
+  // into view even when the operator had scrolled down to the footer's submit
+  // button before the request failed.
+  useEffect(() => {
+    if (formError) formAlertRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [formError]);
 
   const logoService = useMemo(
     () => createSkillCategoryIconService(clients.drive),
@@ -194,11 +227,7 @@ export function SkillCategoriesPage() {
         ].some((value) => value.toLowerCase().includes(keyword));
       })
       .slice()
-      .sort((a, b) => {
-        const byWeight = (a.sortWeight ?? 0) - (b.sortWeight ?? 0);
-        if (byWeight !== 0) return byWeight;
-        return (a.name ?? '').localeCompare(b.name ?? '');
-      });
+      .sort(bySortWeightThenName);
   }, [categories, activeType, query, statusFilter]);
 
   const childrenByParent = useMemo(() => {
@@ -239,23 +268,45 @@ export function SkillCategoriesPage() {
   const currentPage = Math.min(Math.max(1, page), totalPages);
   const pagedRows = treeRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-  /** Parent options exclude the record being edited and its descendants so a
-   *  category cannot be re-parented onto itself or below itself. */
+  /**
+   * Parent options come from the whole taxonomy, not from the filtered list.
+   *
+   * Deriving them from `visibleCategories` coupled the edit form to the table's
+   * search and status filters: with "disabled" selected, a retired parent
+   * vanished from the select and the operator could not keep the category where
+   * it already lives. The tree exclusion below walks the same full pool, so a
+   * category still cannot be re-parented onto itself or into its own subtree.
+   */
   const parentOptions = useMemo(() => {
-    if (!editTarget) return visibleCategories;
+    const type = editTarget ? editTarget.categoryType ?? 'skill_market' : activeType;
+    const pool = categories
+      .filter((item) => (item.categoryType ?? 'skill_market') === type)
+      .slice()
+      .sort(bySortWeightThenName);
+    if (!editTarget) return pool;
     const excluded = new Set<string>([editTarget.id]);
     const frontier = [editTarget.id];
     while (frontier.length > 0) {
       const current = frontier.pop();
       if (!current) continue;
-      for (const child of childrenByParent.get(current) ?? []) {
-        if (excluded.has(child.id)) continue;
+      for (const child of pool) {
+        if (child.parentId !== current || excluded.has(child.id)) continue;
         excluded.add(child.id);
         frontier.push(child.id);
       }
     }
-    return visibleCategories.filter((item) => !excluded.has(item.id));
-  }, [childrenByParent, editTarget, visibleCategories]);
+    return pool.filter((item) => !excluded.has(item.id));
+  }, [activeType, categories, editTarget]);
+
+  /** Parent options of the create drawer, for the taxonomy it is creating into. */
+  const createParentOptions = useMemo(
+    () =>
+      categories
+        .filter((item) => (item.categoryType ?? 'skill_market') === createForm.categoryType)
+        .slice()
+        .sort(bySortWeightThenName),
+    [categories, createForm.categoryType],
+  );
 
   const counts = useMemo(() => {
     const next: Record<CategoryType, number> = { skill_market: 0, skills_collection: 0 };
@@ -267,11 +318,21 @@ export function SkillCategoriesPage() {
   }, [categories]);
 
   function openCreate() {
+    setFormError(null);
     setCreateForm({ ...EMPTY_CREATE, categoryType: activeType });
     setCreateOpen(true);
   }
 
+  /** Closing is refused while a write is in flight, so a submit can never land
+   *  on a form the operator has already dismissed. */
+  function closeCreate() {
+    if (submitting) return;
+    setCreateOpen(false);
+    setFormError(null);
+  }
+
   function openEdit(category: SkillCategoryRecord) {
+    setFormError(null);
     setEditTarget(category);
     setEditForm({
       name: category.name ?? '',
@@ -291,6 +352,12 @@ export function SkillCategoriesPage() {
     });
   }
 
+  function closeEdit() {
+    if (submitting) return;
+    setEditTarget(null);
+    setFormError(null);
+  }
+
   function attributesRecord(rows: AttributeRow[]): Record<string, string> {
     const record: Record<string, string> = {};
     for (const row of rows) {
@@ -303,6 +370,7 @@ export function SkillCategoriesPage() {
   async function onCreate(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setFormError(null);
     setSubmitting(true);
     try {
       const code = createForm.code.trim();
@@ -331,7 +399,7 @@ export function SkillCategoriesPage() {
       setPage(1);
       await reload();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setFormError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSubmitting(false);
     }
@@ -342,6 +410,7 @@ export function SkillCategoriesPage() {
     const target = editTarget;
     if (!target) return;
     setError(null);
+    setFormError(null);
     setSubmitting(true);
     try {
       await updateSkillCategory(clients, target.id, {
@@ -363,7 +432,7 @@ export function SkillCategoriesPage() {
       setEditTarget(null);
       await reload();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setFormError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSubmitting(false);
     }
@@ -408,15 +477,25 @@ export function SkillCategoriesPage() {
     );
   }
 
-  function confirmDelete() {
-    if (!deleteTarget) return;
+  async function confirmDelete() {
     const target = deleteTarget;
-    void runAction(
-      () => deleteSkillCategory(clients, target.id),
-      copy.categories.notices.deleted(target.name),
-    ).then((succeeded) => {
-      if (succeeded) setDeleteTarget(null);
-    });
+    if (!target || submitting) return;
+    setError(null);
+    setNotice(null);
+    setDeleteError(null);
+    setSubmitting(true);
+    try {
+      await deleteSkillCategory(clients, target.id);
+      setDeleteTarget(null);
+      setNotice(copy.categories.notices.deleted(target.name));
+      await reload();
+    } catch (cause) {
+      // The backend refuses a category that still has a subtree or filed
+      // packages; that reason has to stay readable inside the open dialog.
+      setDeleteError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -433,7 +512,9 @@ export function SkillCategoriesPage() {
         </div>
       </header>
 
-      {error ? (
+      {/* A drawer or dialog covers this band, so its own failure is rendered
+          inside it instead of behind the backdrop. */}
+      {error && !createOpen && editTarget === null ? (
         <div role="alert" className="admin-alert admin-alert--error">
           {error}
         </div>
@@ -666,7 +747,10 @@ export function SkillCategoriesPage() {
                             type="button"
                             className="admin-button admin-button--danger"
                             disabled={submitting}
-                            onClick={() => setDeleteTarget(item)}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteTarget(item);
+                            }}
                           >
                             {copy.categories.table.delete}
                           </button>
@@ -700,9 +784,36 @@ export function SkillCategoriesPage() {
       <SurfaceDrawer
         open={createOpen}
         title={copy.categories.drawer.createTitle}
-        onClose={() => setCreateOpen(false)}
+        description={copy.categories.drawer.createDescription}
+        initialFocusSelector={DRAWER_FIRST_FIELD_SELECTOR}
+        onClose={closeCreate}
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              className="admin-button admin-button--secondary"
+              onClick={closeCreate}
+              disabled={submitting}
+            >
+              {copy.categories.drawer.cancel}
+            </button>
+            <button
+              type="submit"
+              form={createFormId}
+              className="admin-button admin-button--primary"
+              disabled={submitting}
+            >
+              {submitting ? copy.categories.drawer.creating : copy.categories.drawer.create}
+            </button>
+          </div>
+        }
       >
-        <form onSubmit={onCreate} className="grid gap-4">
+        <form id={createFormId} onSubmit={onCreate} className="grid gap-4">
+          {formError ? (
+            <div ref={formAlertRef} role="alert" className="admin-alert admin-alert--error">
+              {formError}
+            </div>
+          ) : null}
           <label className="grid gap-1.5 text-sm">
             <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.taxonomy}</span>
             <select
@@ -770,13 +881,11 @@ export function SkillCategoriesPage() {
               onChange={(event) => setCreateForm({ ...createForm, parentId: event.target.value })}
             >
               <option value="">{copy.categories.drawer.parentNone}</option>
-              {categories
-                .filter((item) => (item.categoryType ?? 'skill_market') === createForm.categoryType)
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
+              {createParentOptions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
             </select>
           </label>
           <label className="grid gap-1.5 text-sm">
@@ -841,14 +950,6 @@ export function SkillCategoriesPage() {
             onChange={(tags, attributes) => setCreateForm((current) => ({ ...current, tags, attributes }))}
             tags={createForm.tags}
           />
-          <div className="sdkwork-surface-drawer-form-actions mt-2 flex justify-end gap-2">
-            <button type="button" onClick={() => setCreateOpen(false)} disabled={submitting}>
-              {copy.categories.drawer.cancel}
-            </button>
-            <button type="submit" disabled={submitting}>
-              {copy.categories.drawer.create}
-            </button>
-          </div>
         </form>
       </SurfaceDrawer>
 
@@ -859,10 +960,39 @@ export function SkillCategoriesPage() {
             ? copy.categories.drawer.editTitle(editTarget.name)
             : copy.categories.drawer.editFallbackTitle
         }
-        onClose={() => setEditTarget(null)}
+        description={copy.categories.drawer.editDescription}
+        initialFocusSelector={DRAWER_FIRST_FIELD_SELECTOR}
+        onClose={closeEdit}
+        footer={
+          editTarget ? (
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                className="admin-button admin-button--secondary"
+                onClick={closeEdit}
+                disabled={submitting}
+              >
+                {copy.categories.drawer.cancel}
+              </button>
+              <button
+                type="submit"
+                form={editFormId}
+                className="admin-button admin-button--primary"
+                disabled={submitting}
+              >
+                {submitting ? copy.categories.drawer.saving : copy.categories.drawer.save}
+              </button>
+            </div>
+          ) : null
+        }
       >
         {editTarget ? (
-          <form onSubmit={onUpdate} className="grid gap-4">
+          <form id={editFormId} onSubmit={onUpdate} className="grid gap-4">
+            {formError ? (
+              <div ref={formAlertRef} role="alert" className="admin-alert admin-alert--error">
+                {formError}
+              </div>
+            ) : null}
             <label className="grid gap-1.5 text-sm">
               <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.code}</span>
               <input className="w-full rounded-md border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-sm text-zinc-100 disabled:opacity-60" value={editTarget.code} readOnly disabled />
@@ -923,19 +1053,25 @@ export function SkillCategoriesPage() {
                 }
               />
             </label>
-            <label className="grid gap-1.5 text-sm">
-              <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.permission}</span>
-              <input
-                className={INPUT_CLASS}
-                value={editForm.permissionCode}
-                onChange={(event) =>
-                  setEditForm({ ...editForm, permissionCode: event.target.value })
-                }
-              />
-              <small className="text-xs text-zinc-500">
-                {copy.categories.drawer.permissionEditHint}
-              </small>
-            </label>
+            {/* Permission grants belong to the market taxonomy only; a
+                collection groups packages for the operator and carries none,
+                so it is not offered an editable grant the server would drop. */}
+            {(editTarget.categoryType ?? 'skill_market') === 'skill_market' ? (
+              <label className="grid gap-1.5 text-sm">
+                <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.permission}</span>
+                <input
+                  className={INPUT_CLASS}
+                  value={editForm.permissionCode}
+                  onChange={(event) =>
+                    setEditForm({ ...editForm, permissionCode: event.target.value })
+                  }
+                  placeholder={defaultPermissionCode(editTarget.code || 'category')}
+                />
+                <small className="text-xs text-zinc-500">
+                  {copy.categories.drawer.permissionEditHint}
+                </small>
+              </label>
+            ) : null}
             <label className="grid gap-1.5 text-sm">
               <span className={LABEL_TEXT_CLASS}>{copy.categories.drawer.status}</span>
               <select
@@ -986,14 +1122,6 @@ export function SkillCategoriesPage() {
               }
               tags={editForm.tags}
             />
-            <div className="sdkwork-surface-drawer-form-actions mt-2 flex justify-end gap-2">
-              <button type="button" onClick={() => setEditTarget(null)} disabled={submitting}>
-                {copy.categories.drawer.cancel}
-              </button>
-              <button type="submit" disabled={submitting}>
-                {copy.categories.drawer.save}
-              </button>
-            </div>
           </form>
         ) : null}
       </SurfaceDrawer>
@@ -1004,11 +1132,18 @@ export function SkillCategoriesPage() {
         description={
           deleteTarget ? copy.categories.confirmDelete(deleteTarget.name) : ''
         }
+        error={deleteError}
         confirmLabel={copy.categories.table.delete}
         cancelLabel={copy.categories.drawer.cancel}
         busy={submitting}
-        onCancel={() => setDeleteTarget(null)}
-        onConfirm={confirmDelete}
+        onCancel={() => {
+          if (submitting) return;
+          setDeleteTarget(null);
+          setDeleteError(null);
+        }}
+        onConfirm={() => {
+          void confirmDelete();
+        }}
       />
     </section>
   );

@@ -288,8 +288,12 @@ const en = {
     },
     drawer: {
       createTitle: 'Create category',
+      createDescription:
+        'Pick the taxonomy, then name the category. The code is permanent and is what packages reference.',
       editTitle: (name: string) => `Edit ${name}`,
       editFallbackTitle: 'Edit category',
+      editDescription:
+        'The taxonomy and code stay fixed; adjust the name, placement, and visibility here.',
       taxonomy: 'Taxonomy',
       code: 'Code',
       codePlaceholder: 'e.g. data-analysis',
@@ -312,7 +316,7 @@ const en = {
       statusDisabled: 'Disabled',
       visible: 'Visible in the console',
       logo: 'Logo',
-      logoHint: 'Save the category first, then upload its logo to sdkwork-drive.',
+      logoHint: 'The logo uploads to sdkwork-drive immediately and is saved with this form.',
       logoNotPersisted: 'Create the category first; the logo upload is available when editing.',
       tags: 'Tags',
       tagsHint: 'Up to 20 tags, each up to 64 characters.',
@@ -328,7 +332,9 @@ const en = {
       emptyAttributes: 'No attributes yet.',
       cancel: 'Cancel',
       create: 'Create category',
+      creating: 'Creating…',
       save: 'Save changes',
+      saving: 'Saving…',
     },
   },
   artifacts: {
@@ -772,8 +778,10 @@ const zh: SkillsAdminCopy = {
     },
     drawer: {
       createTitle: '创建分类',
+      createDescription: '先选择分类体系，再为分类命名。编码创建后不可更改，技能包按编码引用分类。',
       editTitle: (name) => `编辑 ${name}`,
       editFallbackTitle: '编辑分类',
+      editDescription: '分类体系与编码固定不变；此处调整名称、层级与可见性。',
       taxonomy: '分类体系',
       code: '编码',
       codePlaceholder: '如：data-analysis',
@@ -794,7 +802,7 @@ const zh: SkillsAdminCopy = {
       statusDisabled: '已停用',
       visible: '在控制台可见',
       logo: 'Logo',
-      logoHint: '请先保存分类，再把 Logo 上传到 sdkwork-drive。',
+      logoHint: 'Logo 会先上传到 sdkwork-drive，保存本表单后生效。',
       logoNotPersisted: '请先创建分类；编辑时即可上传 Logo。',
       tags: '标签',
       tagsHint: '最多 20 个标签，每个不超过 64 个字符。',
@@ -810,7 +818,9 @@ const zh: SkillsAdminCopy = {
       emptyAttributes: '还没有属性。',
       cancel: '取消',
       create: '创建分类',
+      creating: '创建中…',
       save: '保存修改',
+      saving: '保存中…',
     },
   },
   artifacts: {

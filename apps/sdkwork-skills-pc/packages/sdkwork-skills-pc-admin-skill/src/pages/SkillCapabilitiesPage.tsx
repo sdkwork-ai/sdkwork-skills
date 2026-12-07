@@ -6,8 +6,7 @@ import {
   type SkillCapabilityRecord,
 } from '@sdkwork/skills-pc-admin-core';
 import { useSkillsClients } from '@sdkwork/skills-pc-core';
-import { useSkillsAdminCopy } from '@sdkwork/skills-pc-admin';
-import { SurfaceDrawer } from '../components/SurfaceOverlay.tsx';
+import { SurfaceDrawer, useSkillsAdminCopy } from '@sdkwork/skills-pc-admin';
 
 export function SkillCapabilitiesPage() {
   const copy = useSkillsAdminCopy();
