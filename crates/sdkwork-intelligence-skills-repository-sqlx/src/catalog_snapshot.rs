@@ -26,7 +26,8 @@ use sdkwork_web_bootstrap::CatalogLoader;
 use sqlx::{PgPool, Row};
 
 use crate::postgres::{
-    catalog_card_usable, catalog_state_count_applies, row_to_skill, CATALOG_CARD_SNAPSHOT_SQL,
+    catalog_card_usable, catalog_state_count_applies, row_to_skill, CATALOG_CARD_COUNT_SQL,
+    CATALOG_CARD_SNAPSHOT_SQL,
 };
 
 /// The catalog generation probe: one primary-key read per refresh tick.
@@ -67,12 +68,23 @@ pub struct SkillCatalogSnapshot {
 pub struct SkillCatalogLoader {
     pool: PgPool,
     tenant_id: u64,
+    window_rows: i64,
 }
 
 impl SkillCatalogLoader {
-    /// Build a loader for one tenant.
+    /// Build a loader for one tenant, pinning the default head of the ranking.
     pub fn new(pool: PgPool, tenant_id: u64) -> Self {
-        Self { pool, tenant_id }
+        Self {
+            pool,
+            tenant_id,
+            window_rows: DEFAULT_SNAPSHOT_WINDOW_ROWS,
+        }
+    }
+
+    /// Pin `window_rows` leading cards instead of the default head.
+    pub fn with_window_rows(mut self, window_rows: i64) -> Self {
+        self.window_rows = window_rows.max(0);
+        self
     }
 
     /// The tenant this loader snapshots.
@@ -81,16 +93,37 @@ impl SkillCatalogLoader {
     }
 }
 
-/// Reads the whole tenant out of the materialized card read model.
+/// Rows one tenant may pin in memory: the first pages readers actually open.
 ///
-/// The view is read in `catalog_rank` order with no limit or offset, which is
-/// the order the paged statement slices. The state row is read first: a write
-/// that commits after it bumps the revision, so the next probe notices and
-/// refills. A missing state row means "no generation" (`0`) and the refresher
-/// refills every tick.
+/// The catalog holds hundreds of thousands of rows, so pinning all of them would
+/// cost a hundred-odd megabytes per tenant per process. The snapshot therefore
+/// holds the head of the ranking; a page past it is answered by the indexed
+/// `catalog_rank` range read, which is sub-millisecond at any depth.
+const DEFAULT_SNAPSHOT_WINDOW_ROWS: i64 = 4_096;
+
+/// The row ceiling to snapshot, from `<PREFIX>_CATALOG_SNAPSHOT_ROWS`.
+///
+/// `0` disables the window (the whole view), which is only appropriate for a
+/// small tenant; a negative or unparsable value falls back to the default.
+pub fn snapshot_window_rows_from_env(prefix: &str) -> i64 {
+    std::env::var(format!("{prefix}_CATALOG_SNAPSHOT_ROWS"))
+        .ok()
+        .and_then(|raw| raw.trim().parse::<i64>().ok())
+        .filter(|value| *value >= 0)
+        .unwrap_or(DEFAULT_SNAPSHOT_WINDOW_ROWS)
+}
+
+/// Reads one tenant's catalog head out of the materialized card read model.
+///
+/// The view is read in `catalog_rank` order up to `window_rows`, which is the
+/// order the paged statement slices. The state row is read first: a write that
+/// commits after it bumps the revision, so the next probe notices and refills. A
+/// missing state row means "no generation" (`0`) and the refresher refills every
+/// tick.
 pub async fn read_skill_catalog(
     pool: &PgPool,
     tenant_id: u64,
+    window_rows: i64,
 ) -> Result<SkillCatalogSnapshot, String> {
     let state = sqlx::query(SKILL_CATALOG_STATE_SQL)
         .bind(i64::try_from(tenant_id).map_err(|_| "tenant_id exceeds i64".to_string())?)
@@ -118,6 +151,7 @@ pub async fn read_skill_catalog(
 
     let rows = sqlx::query(CATALOG_CARD_SNAPSHOT_SQL)
         .bind(i64::try_from(tenant_id).map_err(|_| "tenant_id exceeds i64".to_string())?)
+        .bind(window_rows.max(0))
         .fetch_all(pool)
         .await
         .map_err(|error| format!("read skill catalog cards failed: {error}"))?;
@@ -127,12 +161,17 @@ pub async fn read_skill_catalog(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
     // A tenant with no read-state row would otherwise recompute the exact total
-    // on every listing. The fill has just read the whole card view, so seed the
-    // row from that count; `DO NOTHING` keeps a row another process created.
+    // on every listing. The snapshot only holds the head of the ranking now, so
+    // the total comes from the view's own count; seeding the row from it keeps
+    // the maintained count correct from the first boot.
     let total_items = match total_hint {
         Some(count) => count,
         None => {
-            let count = i64::try_from(rows.len()).unwrap_or(i64::MAX);
+            let count = sqlx::query_scalar::<_, i64>(CATALOG_CARD_COUNT_SQL)
+                .bind(i64::try_from(tenant_id).map_err(|_| "tenant_id exceeds i64".to_string())?)
+                .fetch_one(pool)
+                .await
+                .map_err(|error| format!("count skill catalog cards failed: {error}"))?;
             let _ = seed_catalog_read_state(pool, tenant_id, count).await;
             count
         }
@@ -189,7 +228,7 @@ impl CatalogLoader for SkillCatalogLoader {
     }
 
     async fn fill(&self) -> Result<(u64, Self::Item), String> {
-        let snapshot = read_skill_catalog(&self.pool, self.tenant_id).await?;
+        let snapshot = read_skill_catalog(&self.pool, self.tenant_id, self.window_rows).await?;
         Ok((snapshot.generation, snapshot))
     }
 }
@@ -216,6 +255,17 @@ pub(crate) fn page_from_snapshot(
     }
     let offset = usize::try_from(params.offset).ok()?;
     let page_size = usize::try_from(params.page_size).ok()?;
+    // A page may be served from memory when every row it can return is pinned:
+    // either the whole page sits inside the head, or the page runs past the true
+    // end of the catalog, where a short page *is* the correct answer. A page
+    // that stops inside the head but asks for rows beyond it would come back
+    // short, and one wholly past the head would come back empty — both fall back
+    // to the indexed range read, which answers at any depth.
+    let window = i64::try_from(snapshot.rows.len()).unwrap_or(i64::MAX);
+    let requested_end = params.offset.saturating_add(params.page_size);
+    if requested_end > window && requested_end < snapshot.total_items {
+        return None;
+    }
     let items = snapshot
         .rows
         .iter()
@@ -457,9 +507,55 @@ mod tests {
             SKILL_CATALOG_STATE_SQL,
             "SELECT revision, item_count FROM skills_catalog_read_state WHERE tenant_id = $1"
         );
+        // The snapshot pins the head of the ranking instead of the whole view:
+        // hundreds of thousands of cards would cost a hundred-odd megabytes per
+        // tenant, and a page past the head is one indexed range read anyway.
         assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("FROM skill_catalog_card"));
         assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("ORDER BY catalog_rank"));
+        assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("catalog_rank <= $2"));
         assert!(!CATALOG_CARD_SNAPSHOT_SQL.contains("LIMIT"));
-        assert!(!CATALOG_CARD_SNAPSHOT_SQL.contains("catalog_rank >"));
+        assert!(!CATALOG_CARD_SNAPSHOT_SQL.contains("OFFSET"));
+        assert_eq!(DEFAULT_SNAPSHOT_WINDOW_ROWS, 4_096);
+    }
+
+    #[test]
+    fn a_page_outside_the_pinned_head_falls_back_to_the_range_read() {
+        let snapshot = SkillCatalogSnapshot {
+            tenant_id: 1,
+            generation: 1,
+            total_items: 10_000,
+            card_usable: true,
+            rows: (0..100)
+                .map(|index| record(&format!("skill-{index}")))
+                .collect(),
+        };
+        let unfiltered = open_visibility();
+        let filter = CatalogViewFilter::default();
+        // Inside the head: served from memory, and the total is the tenant size.
+        let served = page_from_snapshot(&snapshot, 1, page(1, 48), None, &filter, &unfiltered)
+            .expect("a head page is served from the snapshot");
+        assert_eq!(48, served.0.len());
+        assert_eq!(10_000, served.1);
+        // The window ends at row 100 while the catalog continues to 10,000, so a
+        // page straddling that edge must not be answered short from the head.
+        assert!(page_from_snapshot(&snapshot, 1, page(3, 48), None, &filter, &unfiltered).is_none());
+        // Past the head: the range read answers at any depth.
+        assert!(page_from_snapshot(&snapshot, 1, page(100, 48), None, &filter, &unfiltered).is_none());
+
+        // When the head *is* the whole catalog, the last page is legitimately
+        // short and the snapshot still answers it.
+        let small = SkillCatalogSnapshot {
+            tenant_id: 1,
+            generation: 1,
+            total_items: 100,
+            card_usable: true,
+            rows: (0..100)
+                .map(|index| record(&format!("small-{index}")))
+                .collect(),
+        };
+        let tail = page_from_snapshot(&small, 1, page(3, 48), None, &filter, &unfiltered)
+            .expect("the last page of a fully pinned catalog is served");
+        assert_eq!(4, tail.0.len());
+        assert_eq!(100, tail.1);
     }
 }

@@ -6,7 +6,7 @@ use crate::{skills_api_route_manifest, SkillsDomainContextInjector};
 use axum::Router;
 use sdkwork_database_sqlx::DatabasePool;
 use sdkwork_intelligence_skills_repository_sqlx::{
-    SkillCatalogLoader, SkillCatalogSnapshot, SqlxSkillsRepository,
+    snapshot_window_rows_from_env, SkillCatalogLoader, SkillCatalogSnapshot, SqlxSkillsRepository,
 };
 use sdkwork_intelligence_skills_service::SkillsService;
 use sdkwork_routes_skills_app_api::{
@@ -265,7 +265,12 @@ async fn start_catalog_refresher(
     let tenant_id = resolve_catalog_tenant_id();
     let config =
         CatalogRefreshConfig::from_env(CATALOG_REFRESH_ENV_PREFIX, CATALOG_REFRESH_DEFAULT_SECONDS);
-    let loader = Arc::new(SkillCatalogLoader::new(pool.clone(), tenant_id));
+    // Pin only the head of the ranking: the catalog holds hundreds of thousands
+    // of cards, and a page past the head is one indexed range read.
+    let loader = Arc::new(
+        SkillCatalogLoader::new(pool.clone(), tenant_id)
+            .with_window_rows(snapshot_window_rows_from_env(CATALOG_REFRESH_ENV_PREFIX)),
+    );
     let refresher = Arc::new(CatalogRefresher::new(cache.clone(), loader, config.clone()));
     refresher.start().await;
     tracing::info!(

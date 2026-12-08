@@ -3,7 +3,7 @@ mod json_util;
 mod postgres;
 mod support;
 
-pub use catalog_snapshot::{SkillCatalogLoader, SkillCatalogSnapshot};
+pub use catalog_snapshot::{snapshot_window_rows_from_env, SkillCatalogLoader, SkillCatalogSnapshot};
 pub use postgres::refresh_catalog_card;
 
 #[cfg(test)]

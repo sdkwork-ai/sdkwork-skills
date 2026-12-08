@@ -1297,15 +1297,16 @@ const CATALOG_CARD_PAGE_SQL: &str = concat!(
 /// Whole-tenant card read for the process snapshot: the same projection in the
 /// same `catalog_rank` order, with no limit or offset.
 pub(crate) const CATALOG_CARD_SNAPSHOT_SQL: &str = concat!(
-    "SELECT ",
-    catalog_card_columns!(),
-    "
-    FROM skill_catalog_card
-    WHERE tenant_id = $1
-    ORDER BY catalog_rank"
+"SELECT ",
+catalog_card_columns!(),
+"
+FROM skill_catalog_card
+WHERE tenant_id = $1 AND catalog_rank <= $2
+ORDER BY catalog_rank"
 );
 
-const CATALOG_CARD_COUNT_SQL: &str = "SELECT COUNT(*) FROM skill_catalog_card WHERE tenant_id = $1";
+pub(crate) const CATALOG_CARD_COUNT_SQL: &str =
+    "SELECT COUNT(*) FROM skill_catalog_card WHERE tenant_id = $1";
 
 /// Which statement serves one skills page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
