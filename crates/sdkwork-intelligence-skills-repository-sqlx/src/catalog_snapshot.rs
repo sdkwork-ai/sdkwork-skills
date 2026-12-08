@@ -37,6 +37,12 @@ pub(crate) const SKILL_CATALOG_REVISION_SQL: &str =
 const SKILL_CATALOG_STATE_SQL: &str =
     "SELECT revision, item_count FROM skills_catalog_read_state WHERE tenant_id = $1";
 
+/// Seeds the tenant's read-state row from a fill that already counted the view.
+const SEED_CATALOG_READ_STATE_SQL: &str = "INSERT INTO skills_catalog_read_state \
+     (tenant_id, revision, item_count, refreshed_at) \
+     VALUES ($1, 1, $2, CURRENT_TIMESTAMP) \
+     ON CONFLICT (tenant_id) DO NOTHING";
+
 /// One tenant's ordered catalog card rows plus the generation they represent.
 ///
 /// `rows` is the `skill_catalog_card` projection in `catalog_rank` order, so a
@@ -120,7 +126,17 @@ pub async fn read_skill_catalog(
         .map(row_to_skill)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
-    let total_items = total_hint.unwrap_or_else(|| i64::try_from(rows.len()).unwrap_or(i64::MAX));
+    // A tenant with no read-state row would otherwise recompute the exact total
+    // on every listing. The fill has just read the whole card view, so seed the
+    // row from that count; `DO NOTHING` keeps a row another process created.
+    let total_items = match total_hint {
+        Some(count) => count,
+        None => {
+            let count = i64::try_from(rows.len()).unwrap_or(i64::MAX);
+            let _ = seed_catalog_read_state(pool, tenant_id, count).await;
+            count
+        }
+    };
     Ok(SkillCatalogSnapshot {
         tenant_id,
         generation,
@@ -128,6 +144,24 @@ pub async fn read_skill_catalog(
         card_usable,
         rows,
     })
+}
+
+/// Create the tenant's read-state row from a fill that already counted the view.
+///
+/// Best-effort: a role that cannot write the row still serves the snapshot, with
+/// the measured total for this generation.
+async fn seed_catalog_read_state(
+    pool: &PgPool,
+    tenant_id: u64,
+    item_count: i64,
+) -> Result<(), String> {
+    sqlx::query(SEED_CATALOG_READ_STATE_SQL)
+        .bind(i64::try_from(tenant_id).map_err(|_| "tenant_id exceeds i64".to_string())?)
+        .bind(item_count)
+        .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(|error| format!("seed skill catalog read state failed: {error}"))
 }
 
 #[async_trait]
