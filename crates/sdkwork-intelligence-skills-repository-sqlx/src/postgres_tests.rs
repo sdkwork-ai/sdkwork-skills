@@ -1190,12 +1190,12 @@ async fn verify_catalog_state_total_scope(
         .await
         .expect("create the writing package");
 
-    sqlx::query("INSERT INTO skills_catalog_read_state (tenant_id, item_count) VALUES ($1, $2)")
+    sqlx::query("UPDATE skills_catalog_read_state SET item_count = $2 WHERE tenant_id = $1")
         .bind(tenant_id as i64)
         .bind(4242_i64)
         .execute(pool)
         .await
-        .expect("seed the tenant catalog state");
+        .expect("seed the tenant catalog count");
 
     let (all_items, all_total) = service
         .list_hub_skills_page(
@@ -1383,6 +1383,154 @@ async fn verify_catalog_card_read_model(
     assert_eq!(category_total, 1);
 }
 
+async fn verify_disabled_package_catalog_visibility(
+    service: &SkillsService<SqlxSkillsRepository>,
+    pool: &PgPool,
+) {
+    let tenant_id = 59;
+    service
+        .create_category(category(tenant_id))
+        .await
+        .expect("create the coding category");
+    service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create the catalog capability");
+    let created = service
+        .create_skill_package(
+            package(tenant_id, "disable-me"),
+            artifact(tenant_id, 0, "1.0.0"),
+        )
+        .await
+        .expect("create the package");
+    let mut other = package(tenant_id, "keep-enabled");
+    other.featured = false;
+    service
+        .create_skill_package(other, artifact(tenant_id, 0, "1.0.0"))
+        .await
+        .expect("create the comparison package");
+    service
+        .upsert_featured_shelf(
+            tenant_id,
+            23,
+            &featured_command(
+                "collection",
+                vec![featured_member(
+                    &created.package_key,
+                    10,
+                    Some("Disable me"),
+                )],
+            ),
+        )
+        .await
+        .expect("feature the package");
+
+    refresh_catalog_card(pool)
+        .await
+        .expect("populate the materialized catalog");
+    let mut disabled = created.clone();
+    disabled.status = SkillLifecycleStatus::Disabled;
+    let disabled = service
+        .update_skill_package(disabled)
+        .await
+        .expect("disable the package");
+
+    let (items, total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            None,
+            &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list the live catalog after disabling");
+    assert_eq!(total, 1);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].skill_key, "skill.keep-enabled");
+
+    let detail = service
+        .get_skill(
+            tenant_id,
+            17,
+            23,
+            &created.skill_key,
+            &all_roles_visibility(),
+        )
+        .await;
+    assert!(matches!(detail, Err(SkillsServiceError::NotFound(_))));
+
+    let shelves = service
+        .list_featured_shelves(tenant_id, "skill")
+        .await
+        .expect("list public featured shelves");
+    assert!(
+        shelves[0].items.is_empty(),
+        "the disabled package must not remain in the storefront shelf"
+    );
+    let admin_shelves = service
+        .list_featured_shelves_admin(tenant_id, "skill")
+        .await
+        .expect("list admin featured shelves");
+    assert_eq!(
+        admin_shelves[0].shelf.items.len(),
+        1,
+        "admin curation keeps the disabled member for later re-enablement"
+    );
+
+    refresh_catalog_card(pool)
+        .await
+        .expect("rebuild the catalog after disabling");
+    let (items, total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            None,
+            &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list from the rebuilt catalog");
+    assert_eq!(total, 1);
+    assert_eq!(items.len(), 1);
+
+    let mut enabled = disabled;
+    enabled.status = SkillLifecycleStatus::Active;
+    service
+        .update_skill_package(enabled)
+        .await
+        .expect("re-enable the package");
+    let (items, total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            17,
+            23,
+            page(1, 10),
+            None,
+            &CatalogViewFilter::all_data(),
+            &all_roles_visibility(),
+        )
+        .await
+        .expect("list immediately after re-enabling");
+    assert_eq!(total, 2);
+    assert_eq!(items.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_disabled_package_is_hidden_from_storefront() {
+    let Some(context) = PostgresTestContext::from_env().await else {
+        return;
+    };
+
+    verify_disabled_package_catalog_visibility(&context.service, &context.pool).await;
+
+    context.cleanup().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_catalog_card_read_model() {
     let Some(context) = PostgresTestContext::from_env().await else {
@@ -1427,6 +1575,12 @@ async fn verify_catalog_snapshot_loader(
         .await
         .expect("refresh the materialized catalog card");
 
+    sqlx::query("DELETE FROM skills_catalog_read_state WHERE tenant_id = $1")
+        .bind(tenant_id as i64)
+        .execute(pool)
+        .await
+        .expect("simulate a tenant without a read-state row");
+
     let loader = SkillCatalogLoader::new(pool.clone(), tenant_id);
     // No read-state row yet: the loader reports "no generation" and fills.
     assert_eq!(loader.probe().await.expect("probe"), None);
@@ -1456,12 +1610,12 @@ async fn verify_catalog_snapshot_loader(
         "the snapshot keeps the page's catalog_rank order"
     );
 
-    sqlx::query("INSERT INTO skills_catalog_read_state (tenant_id, item_count) VALUES ($1, $2)")
+    sqlx::query("UPDATE skills_catalog_read_state SET item_count = $2 WHERE tenant_id = $1")
         .bind(tenant_id as i64)
         .bind(4_242_i64)
         .execute(pool)
         .await
-        .expect("seed the tenant catalog state");
+        .expect("seed the tenant catalog count");
     assert_eq!(
         loader.probe().await.expect("probe"),
         Some(1),

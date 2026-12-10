@@ -447,7 +447,7 @@ pub async fn list_featured_shelves(
     tenant_id: u64,
     scope: &str,
 ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
-    Ok(list_featured_shelves_admin(pool, tenant_id, scope)
+    Ok(list_featured_shelves_inner(pool, tenant_id, scope, true)
         .await?
         .into_iter()
         .map(|record| record.shelf)
@@ -456,13 +456,23 @@ pub async fn list_featured_shelves(
 
 /// Curated shelves of one scope including the governance columns Admin edits.
 ///
-/// The consuming surface reads [`list_featured_shelves`]; the admin surface needs
-/// the shelf's visibility and granted roles as well, so the same two queries
-/// project those two stored columns next to the shared record.
+/// The admin surface keeps disabled or deleted package keys in the member set:
+/// removing them from this projection would silently delete curation when an
+/// operator saves an unrelated shelf edit. The consuming App surface instead
+/// uses [`list_featured_shelves`], which hides unavailable Skill packages.
 pub async fn list_featured_shelves_admin(
     pool: &PgPool,
     tenant_id: u64,
     scope: &str,
+) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
+    list_featured_shelves_inner(pool, tenant_id, scope, false).await
+}
+
+async fn list_featured_shelves_inner(
+    pool: &PgPool,
+    tenant_id: u64,
+    scope: &str,
+    catalog_only: bool,
 ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
     let tenant_id = uint64_to_int64(tenant_id, "tenant_id")?;
     let shelf_rows = sqlx::query(
@@ -495,11 +505,22 @@ pub async fn list_featured_shelves_admin(
         JOIN skills_featured_shelf AS shelf ON shelf.id = item.featured_id
         WHERE shelf.tenant_id = $1 AND shelf.scope = $2
           AND shelf.lifecycle_status = 1 AND item.lifecycle_status = 1
+          AND (
+              (NOT $3 OR $2 <> 'skill')
+              OR EXISTS (
+                  SELECT 1 FROM skills_package p
+                  WHERE p.tenant_id = shelf.tenant_id
+                    AND p.package_key = item.item_key
+                    AND p.status = 1
+                    AND p.deleted_at IS NULL
+              )
+          )
         ORDER BY item.sort_order ASC, item.item_key ASC
         "#,
     )
     .bind(tenant_id)
     .bind(scope)
+    .bind(catalog_only)
     .fetch_all(pool)
     .await
     .map_err(map_sqlx)?;
@@ -1046,24 +1067,47 @@ async fn replace_visibility_grants(
     Ok(())
 }
 
-/// Marks one tenant's cached catalog count stale after a catalog write.
+/// Advances one tenant's catalog generation after a write.
 ///
-/// The state row is owned by the read model that maintains `item_count`; until
-/// that row exists there is nothing to invalidate, and the listing reader falls
-/// back to the exact count. The bump stays in the caller's transaction so a
-/// rolled-back write cannot stale the cache.
+/// `cards_changed` invalidates the materialized projection and its maintained
+/// total. Status, content, and deletion writes must do this because the card
+/// view can otherwise keep serving a disabled package until its periodic
+/// rebuild. Install-count updates only advance the generation: they change a
+/// displayed counter but do not change which rows the live predicate returns.
+///
+/// The upsert also covers a tenant whose state row was never seeded. The bump
+/// stays in the caller's transaction so a rolled-back write cannot invalidate
+/// the cache.
 async fn bump_catalog_read_revision(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: u64,
+    cards_changed: bool,
 ) -> SkillsResult<()> {
-    sqlx::query(
-        "UPDATE skills_catalog_read_state SET revision = revision + 1
-         WHERE tenant_id = $1",
-    )
-    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
-    .execute(&mut **tx)
-    .await
-    .map_err(map_sqlx)?;
+    let tenant_id = uint64_to_int64(tenant_id, "tenant_id")?;
+    if cards_changed {
+        sqlx::query(
+            "INSERT INTO skills_catalog_read_state
+                 (tenant_id, revision, item_count, refreshed_at)
+             VALUES ($1, 2, -1, CURRENT_TIMESTAMP)
+             ON CONFLICT (tenant_id) DO UPDATE SET
+                 revision = skills_catalog_read_state.revision + 1,
+                 item_count = -1",
+        )
+        .bind(tenant_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_sqlx)?;
+    } else {
+        sqlx::query(
+            "UPDATE skills_catalog_read_state
+             SET revision = revision + 1
+             WHERE tenant_id = $1",
+        )
+        .bind(tenant_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_sqlx)?;
+    }
     Ok(())
 }
 
@@ -1208,6 +1252,7 @@ fn skills_catalog_predicate(
     format!(
         "s.tenant_id = $1 AND s.deleted_at IS NULL AND s.enabled = 1
          AND s.market_status = 'published' AND s.review_status = 'approved'
+         AND p.status = 1
          AND (p.visibility IN (1, 3)
               OR (p.visibility = 2 AND p.organization_id = $2)
               OR (p.visibility = 0 AND p.owner_user_id = $3))
@@ -1353,11 +1398,13 @@ pub async fn list_skills_page(
     // The process snapshot already holds this tenant's cards in rank order, so
     // an unfiltered, policy-open page skips the usability, page and total round
     // trips. Every other shape keeps the read-model/live statement below.
-    if let Some(snapshot) = cache.and_then(|cache| cache.load()) {
-        if let Some(page) =
-            page_from_snapshot(&snapshot, tenant_id, params, keyword, filter, visibility)
-        {
-            return Ok(page);
+    if let Some(cache) = cache.filter(|cache| !cache.is_dirty()) {
+        if let Some(snapshot) = cache.load() {
+            if let Some(page) =
+                page_from_snapshot(&snapshot, tenant_id, params, keyword, filter, visibility)
+            {
+                return Ok(page);
+            }
         }
     }
     let card_usable = if catalog_state_count_applies(keyword, filter, visibility) {
@@ -1397,7 +1444,9 @@ pub async fn list_skills_page(
         .map(row_to_skill)
         .collect::<SkillsResult<Vec<_>>>()?;
     let state_total = if catalog_state_count_applies(keyword, filter, visibility) {
-        catalog_item_count(pool, tenant_id).await?
+        catalog_item_count(pool, tenant_id)
+            .await?
+            .filter(|total| *total >= 0)
     } else {
         None
     };
@@ -1424,13 +1473,18 @@ pub async fn list_skills_page(
 ///
 /// Visibility-scoped rows (organization or owner-only) would need a viewer
 /// predicate that the precomputed rank cannot apply without leaving holes in
-/// the page, so such tenants keep the live statement instead.
+/// the page, so such tenants keep the live statement instead. A negative
+/// maintained count likewise means a content write made the view stale.
 pub(crate) async fn catalog_card_usable(pool: &PgPool, tenant_id: u64) -> SkillsResult<bool> {
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM skill_catalog_card WHERE tenant_id = $1)
             AND NOT EXISTS (
                 SELECT 1 FROM skill_catalog_card
                 WHERE tenant_id = $1 AND visibility NOT IN (1, 3)
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM skills_catalog_read_state
+                WHERE tenant_id = $1 AND item_count = -1
             )",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
@@ -1469,6 +1523,16 @@ async fn count_catalog_card_rows(pool: &PgPool, tenant_id: u64) -> SkillsResult<
 /// migration creates, and cannot run inside a transaction block.
 pub async fn refresh_catalog_card(pool: &PgPool) -> SkillsResult<(u64, i64)> {
     let started = std::time::Instant::now();
+    // Capture the generations before the concurrent rebuild. A content commit
+    // landing during the refresh advances its tenant's revision and leaves
+    // `item_count = -1`; the conditional count update must not overwrite that
+    // invalidation with the snapshot this refresh just replaced.
+    let revisions = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT tenant_id, revision FROM skills_catalog_read_state",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(map_sqlx)?;
     sqlx::query("REFRESH MATERIALIZED VIEW CONCURRENTLY skill_catalog_card")
         .execute(pool)
         .await
@@ -1477,6 +1541,31 @@ pub async fn refresh_catalog_card(pool: &PgPool) -> SkillsResult<(u64, i64)> {
         .fetch_one(pool)
         .await
         .map_err(map_sqlx)?;
+    let tenant_counts = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT tenant_id, COUNT(*) FROM skill_catalog_card GROUP BY tenant_id",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(map_sqlx)?;
+    for (tenant_id, revision) in revisions {
+        let count = tenant_counts
+            .iter()
+            .find(|(candidate, _)| *candidate == tenant_id)
+            .map(|(_, count)| *count)
+            .unwrap_or(0);
+        sqlx::query(
+            "UPDATE skills_catalog_read_state
+             SET item_count = $3, revision = revision + 1,
+                 refreshed_at = CURRENT_TIMESTAMP
+             WHERE tenant_id = $1 AND revision = $2 AND item_count = -1",
+        )
+        .bind(tenant_id)
+        .bind(revision)
+        .bind(count)
+        .execute(pool)
+        .await
+        .map_err(map_sqlx)?;
+    }
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     Ok((elapsed_ms, row_count))
 }
@@ -1550,6 +1639,7 @@ pub async fn get_skill(
         "{SKILL_SELECT}
          WHERE s.tenant_id = $1 AND s.skill_key = $2 AND s.deleted_at IS NULL
            AND s.enabled = 1 AND s.market_status = 'published' AND s.review_status = 'approved'
+           AND p.status = 1
            AND (p.visibility IN (1, 3)
                 OR (p.visibility = 2 AND p.organization_id = $3)
                 OR (p.visibility = 0 AND p.owner_user_id = $4))
@@ -2172,7 +2262,7 @@ pub async fn create_skill_package(
     initial_artifact.tenant_id = record.tenant_id;
     initial_artifact.package_id = int64_to_uint64(package_id, "package_id")?;
     insert_artifact(&mut tx, id_generator, initial_artifact).await?;
-    bump_catalog_read_revision(&mut tx, record.tenant_id).await?;
+    bump_catalog_read_revision(&mut tx, record.tenant_id, true).await?;
     tx.commit().await.map_err(map_sqlx)?;
     get_skill_package(
         pool,
@@ -2248,7 +2338,7 @@ pub async fn update_skill_package(
         &record.categories,
     )
     .await?;
-    bump_catalog_read_revision(&mut tx, record.tenant_id).await?;
+    bump_catalog_read_revision(&mut tx, record.tenant_id, true).await?;
     tx.commit().await.map_err(map_sqlx)?;
     get_skill_package(pool, record.tenant_id, record.id).await
 }
@@ -2421,7 +2511,7 @@ pub async fn delete_skill_package(
     .execute(&mut *tx)
     .await
     .map_err(map_sqlx)?;
-    bump_catalog_read_revision(&mut tx, tenant_id).await?;
+    bump_catalog_read_revision(&mut tx, tenant_id, true).await?;
     tx.commit().await.map_err(map_sqlx)
 }
 
@@ -2491,7 +2581,7 @@ pub async fn install_skill(
                 "installed skill aggregate disappeared during the transaction".to_string(),
             ));
         }
-        bump_catalog_read_revision(&mut tx, record.tenant_id).await?;
+        bump_catalog_read_revision(&mut tx, record.tenant_id, false).await?;
         candidate_id
     } else {
         sqlx::query_scalar::<_, i64>(

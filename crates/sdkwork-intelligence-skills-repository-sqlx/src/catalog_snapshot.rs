@@ -130,6 +130,7 @@ pub async fn read_skill_catalog(
         .fetch_optional(pool)
         .await
         .map_err(|error| format!("read skill catalog state failed: {error}"))?;
+    let missing_state_row = state.is_none();
     let (generation, total_hint) = match state.as_ref() {
         Some(row) => {
             let revision = row
@@ -140,7 +141,11 @@ pub async fn read_skill_catalog(
                 .map_err(|error| format!("decode skill catalog size failed: {error}"))?;
             let revision = u64::try_from(revision)
                 .map_err(|_| "skill catalog revision is negative".to_string())?;
-            (revision, Some(item_count))
+            // A negative count means a content write invalidated the materialized
+            // projection. Keep the old rows in memory for diagnostics, but force
+            // `card_usable = false` so every listing uses the live SQL path until
+            // the next successful card refresh publishes an accurate total.
+            (revision, (item_count >= 0).then_some(item_count))
         }
         None => (0, None),
     };
@@ -172,7 +177,9 @@ pub async fn read_skill_catalog(
                 .fetch_one(pool)
                 .await
                 .map_err(|error| format!("count skill catalog cards failed: {error}"))?;
-            let _ = seed_catalog_read_state(pool, tenant_id, count).await;
+            if missing_state_row {
+                let _ = seed_catalog_read_state(pool, tenant_id, count).await;
+            }
             count
         }
     };

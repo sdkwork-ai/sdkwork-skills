@@ -87,6 +87,9 @@ const PRIMARY_BUTTON_CLASS =
 const ALERT_CLASS = 'admin-alert admin-alert--error';
 const VISIBILITY_OPTIONS = ['private', 'organization', 'tenant', 'public'] as const;
 type SkillVisibility = (typeof VISIBILITY_OPTIONS)[number];
+type SkillPackageStatus = SkillPackageRecord['status'];
+type ToggleablePackageStatus = Extract<SkillPackageStatus, 'active' | 'disabled'>;
+const PACKAGE_PAGE_SIZE_FOR_BULK = 200;
 
 /**
  * The tab strip's primary action, as a host sees it.
@@ -259,6 +262,13 @@ function activeCategoryOptions(
   return options;
 }
 
+function packageStatusBadgeClass(status: SkillPackageStatus): string {
+  if (status === 'active') return 'admin-badge admin-badge--success';
+  if (status === 'archived') return 'admin-badge admin-badge--warning';
+  if (status === 'deleted') return 'admin-badge admin-badge--danger';
+  return 'admin-badge admin-badge--neutral';
+}
+
 export function AdminSkillsPage({
   grantedPermissions = [],
   roleCodes = [],
@@ -346,6 +356,11 @@ export function AdminSkillsPage({
   const editUploading = saving || coverUploading || screenshotSnapshot.isUploading;
   const [deleteTarget, setDeleteTarget] = useState<SkillPackageRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
+  const [bulkStatusTarget, setBulkStatusTarget] = useState<ToggleablePackageStatus | null>(null);
+  const [bulkStatusRunning, setBulkStatusRunning] = useState(false);
+  const [bulkStatusError, setBulkStatusError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [keyword, setKeyword] = useState('');
   const [categoryCode, setCategoryCode] = useState('');
   const [page, setPage] = useState(1);
@@ -431,6 +446,127 @@ export function AdminSkillsPage({
       }
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function updatePackageStatus(
+    item: SkillPackageRecord,
+    status: ToggleablePackageStatus,
+  ): Promise<void> {
+    if (statusUpdatingId || bulkStatusRunning) return;
+    setError(null);
+    setNotice(null);
+    setStatusUpdatingId(item.id);
+    try {
+      const saved = await updateSkillPackage(clients, item.id, {
+        version: item.version,
+        status,
+      });
+      setPackages((current) => current.map((row) => (row.id === saved.id ? saved : row)));
+      setNotice(copy.admin.notices.statusUpdated(item.displayName, status === 'active'));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setStatusUpdatingId(null);
+    }
+  }
+
+  function openBulkStatusConfirmation(status: ToggleablePackageStatus): void {
+    setError(null);
+    setNotice(null);
+    setBulkStatusError(null);
+    setBulkStatusTarget(status);
+  }
+
+  /**
+   * Applies one status transition to the entire managed package catalog, not
+   * merely the current table page or filter. The complete id/version set is
+   * read before the first
+   * write because each update changes `updated_at`, which participates in the
+   * list order and could otherwise move rows between pages during iteration.
+   *
+   * Writes are deliberately serial: an operator-initiated bulk action must not
+   * open an unbounded set of optimistic-concurrency transactions. Independent
+   * row failures do not stop the remaining rows; the dialog reports the partial
+   * result instead of claiming that the whole operation succeeded.
+   */
+  async function confirmBulkStatus(): Promise<void> {
+    const targetStatus = bulkStatusTarget;
+    if (!targetStatus || bulkStatusRunning) return;
+    setBulkStatusRunning(true);
+    setBulkStatusError(null);
+    setError(null);
+    setNotice(null);
+    try {
+      const firstPage = await listManagedSkillPackages(clients, {
+        page: 1,
+        pageSize: PACKAGE_PAGE_SIZE_FOR_BULK,
+      });
+      const records = [...firstPage.items];
+      const totalItems = Number(firstPage.pageInfo.totalItems ?? firstPage.items.length);
+      let totalPages =
+        firstPage.pageInfo.totalPages ??
+        Math.max(
+          firstPage.pageInfo.hasMore ? 2 : 1,
+          Math.ceil(totalItems / PACKAGE_PAGE_SIZE_FOR_BULK),
+        );
+      for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
+        const page = await listManagedSkillPackages(clients, {
+          page: nextPage,
+          pageSize: PACKAGE_PAGE_SIZE_FOR_BULK,
+        });
+        records.push(...page.items);
+        if (page.items.length === 0 || page.pageInfo.hasMore === false) break;
+        if (page.pageInfo.hasMore === true) {
+          totalPages = Math.max(totalPages, nextPage + 1);
+        }
+      }
+      const uniqueRecords = [
+        ...new Map(records.map((item) => [item.id, item])).values(),
+      ];
+      const sourceStatus: ToggleablePackageStatus =
+        targetStatus === 'disabled' ? 'active' : 'disabled';
+      const targets = uniqueRecords.filter((item) => item.status === sourceStatus);
+      const failures: string[] = [];
+      let updated = 0;
+      for (const item of targets) {
+        try {
+          await updateSkillPackage(clients, item.id, {
+            version: item.version,
+            status: targetStatus,
+          });
+          updated += 1;
+        } catch (cause) {
+          const reason = cause instanceof Error ? cause.message : String(cause);
+          failures.push(`${item.displayName}: ${reason}`);
+        }
+      }
+      const skipped = uniqueRecords.length - targets.length;
+      try {
+        await reload();
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
+      if (failures.length > 0) {
+        setBulkStatusError(
+          copy.admin.bulkStatus.partialFailure(
+            updated,
+            failures.length,
+            failures[0] ?? copy.admin.bulkStatus.unknownFailure,
+          ),
+        );
+        return;
+      }
+      setBulkStatusTarget(null);
+      setNotice(
+        targets.length === 0
+          ? copy.admin.bulkStatus.nothingToUpdate
+          : copy.admin.bulkStatus.completed(updated, skipped),
+      );
+    } catch (cause) {
+      setBulkStatusError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBulkStatusRunning(false);
     }
   }
 
@@ -602,13 +738,31 @@ export function AdminSkillsPage({
           label: copy.admin.createPackage,
           run: openCreate,
           node: (
-            <button
-              type="button"
-              className="admin-button admin-button--primary"
-              onClick={openCreate}
-            >
-              {copy.admin.createPackage}
-            </button>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                className="admin-button admin-button--secondary"
+                disabled={bulkStatusRunning || statusUpdatingId !== null}
+                onClick={() => openBulkStatusConfirmation('disabled')}
+              >
+                {copy.admin.disableAll}
+              </button>
+              <button
+                type="button"
+                className="admin-button admin-button--secondary"
+                disabled={bulkStatusRunning || statusUpdatingId !== null}
+                onClick={() => openBulkStatusConfirmation('active')}
+              >
+                {copy.admin.enableAll}
+              </button>
+              <button
+                type="button"
+                className="admin-button admin-button--primary"
+                onClick={openCreate}
+              >
+                {copy.admin.createPackage}
+              </button>
+            </div>
           ),
         }
       : {
@@ -674,6 +828,11 @@ export function AdminSkillsPage({
       {error && !createOpen && editTarget === null ? (
         <div role="alert" className={ALERT_CLASS}>
           {error}
+        </div>
+      ) : null}
+      {notice ? (
+        <div role="status" className="admin-alert admin-alert--success">
+          {notice}
         </div>
       ) : null}
 
@@ -775,6 +934,7 @@ export function AdminSkillsPage({
                   <th>{copy.admin.table.cover}</th>
                   <th>{copy.admin.table.skillKey}</th>
                   <th>{copy.admin.table.categories}</th>
+                  <th>{copy.admin.table.status}</th>
                   <th>{copy.admin.table.visibility}</th>
                   <th>{copy.admin.table.roles}</th>
                   <th>{copy.admin.table.actions}</th>
@@ -825,6 +985,11 @@ export function AdminSkillsPage({
                       )}
                     </td>
                     <td>
+                      <span className={packageStatusBadgeClass(item.status)}>
+                        {copy.admin.status[item.status]}
+                      </span>
+                    </td>
+                    <td>
                       <span className="admin-badge admin-badge--info">
                         {copy.admin.visibility.options[item.visibility]}
                       </span>
@@ -840,13 +1005,34 @@ export function AdminSkillsPage({
                         <button
                           type="button"
                           className="admin-button admin-button--secondary"
+                          disabled={statusUpdatingId !== null || bulkStatusRunning}
                           onClick={() => setEditTarget(item)}
                         >
                           {copy.admin.table.edit}
                         </button>
+                        {item.status === 'active' || item.status === 'disabled' ? (
+                          <button
+                            type="button"
+                            className="admin-button admin-button--secondary"
+                            disabled={statusUpdatingId !== null || bulkStatusRunning}
+                            onClick={() => {
+                              void updatePackageStatus(
+                                item,
+                                item.status === 'active' ? 'disabled' : 'active',
+                              );
+                            }}
+                          >
+                            {statusUpdatingId === item.id
+                              ? copy.admin.table.updating
+                              : item.status === 'active'
+                                ? copy.admin.table.disable
+                                : copy.admin.table.enable}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className="admin-button admin-button--danger"
+                          disabled={statusUpdatingId !== null || bulkStatusRunning}
                           onClick={() => setDeleteTarget(item)}
                         >
                           {copy.admin.table.delete}
@@ -1123,6 +1309,40 @@ export function AdminSkillsPage({
           </form>
         ) : null}
       </SurfaceDrawer>
+
+      <ConfirmModal
+        open={bulkStatusTarget !== null}
+        title={
+          bulkStatusTarget === 'active'
+            ? copy.admin.bulkStatus.enableTitle
+            : copy.admin.bulkStatus.disableTitle
+        }
+        description={
+          bulkStatusTarget === 'active'
+            ? copy.admin.bulkStatus.enableDescription
+            : copy.admin.bulkStatus.disableDescription
+        }
+        confirmLabel={
+          bulkStatusRunning
+            ? copy.admin.bulkStatus.running
+            : bulkStatusTarget === 'active'
+              ? copy.admin.bulkStatus.confirmEnable
+              : copy.admin.bulkStatus.confirmDisable
+        }
+        cancelLabel={copy.admin.deleteConfirm.cancel}
+        busy={bulkStatusRunning}
+        tone={bulkStatusTarget === 'disabled' ? 'danger' : 'default'}
+        error={bulkStatusError}
+        onCancel={() => {
+          if (!bulkStatusRunning) {
+            setBulkStatusTarget(null);
+            setBulkStatusError(null);
+          }
+        }}
+        onConfirm={() => {
+          void confirmBulkStatus();
+        }}
+      />
 
       <ConfirmModal
         open={deleteTarget != null}
