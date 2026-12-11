@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   useSkillsClients,
   type CreatePackageInput,
@@ -692,15 +692,7 @@ export function AdminSkillsPage({
           label: copy.admin.createPackage,
           run: openCreate,
           node: (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                className="admin-button admin-button--secondary"
-                disabled={bulkStatusRunning || statusUpdatingId !== null}
-                onClick={() => openBulkStatusConfirmation('disabled')}
-              >
-                {copy.admin.disableAll}
-              </button>
+            <>
               <button
                 type="button"
                 className="admin-button admin-button--secondary"
@@ -711,12 +703,20 @@ export function AdminSkillsPage({
               </button>
               <button
                 type="button"
+                className="admin-button admin-button--secondary"
+                disabled={bulkStatusRunning || statusUpdatingId !== null}
+                onClick={() => openBulkStatusConfirmation('disabled')}
+              >
+                {copy.admin.disableAll}
+              </button>
+              <button
+                type="button"
                 className="admin-button admin-button--primary"
                 onClick={openCreate}
               >
                 {copy.admin.createPackage}
               </button>
-            </div>
+            </>
           ),
         }
       : {
@@ -736,6 +736,37 @@ export function AdminSkillsPage({
         };
   const hostTabActions = actionsSlot ? actionsSlot(tabAction) : actions;
 
+  /**
+   * Tab strip keyboard pattern (WAI-ARIA tabs, automatic activation): the
+   * arrow keys move both focus and selection, Home/End jump to the ends, and
+   * the roving tabindex on the tabs keeps the strip to a single tab stop.
+   * Every tabbed admin page (experts, skills, plugins, MCP) ships the same
+   * strip, so the key map is identical on all four.
+   */
+  const handleTabListKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) {
+      return;
+    }
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const current = tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+    if (current < 0 || tabs.length === 0) {
+      return;
+    }
+    let next = current;
+    if (event.key === 'ArrowRight') {
+      next = (current + 1) % tabs.length;
+    } else if (event.key === 'ArrowLeft') {
+      next = (current - 1 + tabs.length) % tabs.length;
+    } else if (event.key === 'Home') {
+      next = 0;
+    } else {
+      next = tabs.length - 1;
+    }
+    event.preventDefault();
+    tabs[next]?.focus();
+    tabs[next]?.click();
+  };
+
   return (
     <section className="embedded-fill-page">
       {/* The tab strip is the page frame: tabs on the left, the active tab's one
@@ -743,20 +774,31 @@ export function AdminSkillsPage({
           region in through `actionsSlot`/`actions`, so the create buttons live
           beside the tab they create into instead of in a second header row. */}
       <div className="admin-page-tabs">
-        <nav className="admin-page-tabs__list" role="tablist" aria-label={copy.admin.tabs.label}>
+        <nav
+          className="admin-page-tabs__list"
+          role="tablist"
+          aria-label={copy.admin.tabs.label}
+          onKeyDown={handleTabListKeyDown}
+        >
           <button
+            id="skills-admin-tab-catalog"
             type="button"
             role="tab"
             aria-selected={activeTab === 'catalog'}
+            aria-controls="skills-admin-tabpanel-catalog"
+            tabIndex={activeTab === 'catalog' ? 0 : -1}
             className="admin-page-tabs__tab"
             onClick={() => setActiveTab('catalog')}
           >
             {copy.admin.tabs.catalog}
           </button>
           <button
+            id="skills-admin-tab-featured"
             type="button"
             role="tab"
             aria-selected={activeTab === 'featured'}
+            aria-controls="skills-admin-tabpanel-featured"
+            tabIndex={activeTab === 'featured' ? 0 : -1}
             className="admin-page-tabs__tab"
             onClick={() => setActiveTab('featured')}
           >
@@ -770,7 +812,12 @@ export function AdminSkillsPage({
         </div>
       </div>
 
-      <div className="admin-page-tabs__panel">
+      <div
+        className="admin-page-tabs__panel"
+        role="tabpanel"
+        id={`skills-admin-tabpanel-${activeTab}`}
+        aria-labelledby={`skills-admin-tab-${activeTab}`}
+      >
       {activeTab === 'featured' ? (
         <SkillsFeaturedPage
           embedded
