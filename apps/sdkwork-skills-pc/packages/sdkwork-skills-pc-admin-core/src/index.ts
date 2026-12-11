@@ -46,10 +46,13 @@ export {
   listPackageArtifacts,
   listSkillCapabilities,
   moveSkillCategory,
+  setSkillCategoriesStatus,
+  setSkillPackagesStatus,
   updateSkillCapability,
   updateSkillCategory,
   updateSkillPackage,
   updateVisibilityPolicy,
   upsertFeaturedShelf,
+  type BackendSkillArtifactRecord,
   type ManagedSkillPackagesListParams,
 } from './services';

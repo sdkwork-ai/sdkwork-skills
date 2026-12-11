@@ -279,6 +279,7 @@ const PACKAGE_SELECT: &str = r#"
                SELECT jsonb_agg(c.code ORDER BY c.code)::text
                FROM skills_category_binding b
                JOIN skills_category c ON c.id = b.category_id AND c.deleted_at IS NULL
+                 AND c.visible = 1 AND c.status = 1
                WHERE b.skill_id = s.id
            ), '[]') AS category_codes_json,
            p.tags_json,
@@ -303,6 +304,7 @@ const SKILL_SELECT: &str = r#"
                SELECT jsonb_agg(c.code ORDER BY c.code)::text
                FROM skills_category_binding b
                JOIN skills_category c ON c.id = b.category_id AND c.deleted_at IS NULL
+                 AND c.visible = 1 AND c.status = 1
                WHERE b.skill_id = s.id
            ), '[]') AS category_codes_json,
            s.enabled, s.featured, s.install_count, p.tags_json,
@@ -350,7 +352,14 @@ const INSTALLATION_SELECT: &str = r#"
 /// category, so the predicate only ever narrows the caller's tenant and
 /// visibility scope. The bound value is already canonical lowercase, so only
 /// the stored code is folded for the comparison.
-fn catalog_category_predicate(category_param: &str) -> String {
+fn catalog_category_predicate(category_param: &str, catalog_only: bool) -> String {
+    // The marketplace facet resolves only visible, enabled categories; the
+    // admin inventory keeps filtering by any live category code.
+    let category_gate = if catalog_only {
+        "AND filter_category.visible = 1 AND filter_category.status = 1"
+    } else {
+        ""
+    };
     format!(
         "({category_param}::text IS NULL
           OR EXISTS (
@@ -359,6 +368,7 @@ fn catalog_category_predicate(category_param: &str) -> String {
               JOIN skills_category filter_category
                 ON filter_category.id = filter_binding.category_id
                AND filter_category.deleted_at IS NULL
+               {category_gate}
               WHERE filter_binding.skill_id = s.id
                 AND lower(filter_category.code) = {category_param}::text
           ))"
@@ -423,7 +433,7 @@ fn catalog_role_scope_predicate(role_param: &str) -> String {
 
 /// Paged skill package listing over `PACKAGE_SELECT`.
 fn skill_packages_page_sql() -> String {
-    let category_predicate = catalog_category_predicate("$5");
+    let category_predicate = catalog_category_predicate("$5", false);
     let role_predicate = catalog_role_scope_predicate("$6");
     format!(
         "SELECT package_rows.*, COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
@@ -432,6 +442,7 @@ fn skill_packages_page_sql() -> String {
                  AND ($2 = '%' OR p.display_name ILIKE $2 OR p.package_key ILIKE $2 OR p.code ILIKE $2)
                  AND {category_predicate}
                  AND {role_predicate}
+                 AND ($7::smallint IS NULL OR p.status = $7)
          ) package_rows
          ORDER BY featured DESC, sort_weight DESC, updated_at DESC, code ASC LIMIT $3 OFFSET $4"
     )
@@ -806,7 +817,9 @@ pub async fn list_skill_packages_page(
     params: OffsetListPageParams,
     keyword: Option<&str>,
     filter: &CatalogViewFilter,
+    lifecycle_status: Option<SkillLifecycleStatus>,
 ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
+    let lifecycle_code = lifecycle_status.map(|status| status.as_db_code());
     let sql = skill_packages_page_sql();
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
@@ -815,6 +828,7 @@ pub async fn list_skill_packages_page(
         .bind(params.offset)
         .bind(filter.category_code())
         .bind(filter.role_codes().to_vec())
+        .bind(lifecycle_code)
         .fetch_all(pool)
         .await
         .map_err(map_sqlx)?;
@@ -827,6 +841,7 @@ pub async fn list_skill_packages_page(
             .bind(0_i64)
             .bind(filter.category_code())
             .bind(filter.role_codes().to_vec())
+            .bind(lifecycle_code)
             .fetch_optional(pool)
             .await
             .map_err(map_sqlx)?;
@@ -1116,7 +1131,7 @@ async fn bump_catalog_read_revision(
 /// The role predicate is only in the statement when the tenant's policy is
 /// enabled, so a deployment that never opted in pays no subquery cost.
 fn marketplace_skill_packages_page_sql(role_restriction_enabled: bool) -> String {
-    let category_predicate = catalog_category_predicate("$7");
+    let category_predicate = catalog_category_predicate("$7", true);
     let keyword_predicate = package_keyword_predicate("$4");
     let role_predicate = role_restriction_enabled
         .then(|| {
@@ -1239,7 +1254,7 @@ fn skills_catalog_predicate(
     keyword_param: &str,
     role_param: &str,
 ) -> String {
-    let category_predicate = catalog_category_predicate(category_param);
+    let category_predicate = catalog_category_predicate(category_param, true);
     let keyword_predicate = skill_keyword_predicate(keyword_param);
     let role_predicate = role_restriction_enabled
         .then(|| {
@@ -1729,6 +1744,7 @@ fn categories_page_sql() -> String {
          WHERE category_type = $1 AND tenant_id IN (0, $2) AND deleted_at IS NULL
            AND ($3 = '%' OR name ILIKE $3 OR code ILIKE $3)
            AND (NOT $6::boolean OR (visible = 1 AND status = 1))
+           AND ($7::smallint IS NULL OR status = $7)
          ORDER BY sort_weight ASC, code ASC LIMIT $4 OFFSET $5"
     )
 }
@@ -1740,6 +1756,7 @@ pub async fn list_categories_page(
     params: OffsetListPageParams,
     keyword: Option<&str>,
     visible_only: bool,
+    status: Option<i16>,
 ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
     let sql = categories_page_sql();
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
@@ -1749,6 +1766,7 @@ pub async fn list_categories_page(
         .bind(params.page_size)
         .bind(params.offset)
         .bind(visible_only)
+        .bind(status)
         .fetch_all(pool)
         .await
         .map_err(map_sqlx)?;
@@ -1761,6 +1779,7 @@ pub async fn list_categories_page(
             .bind(1_i64)
             .bind(0_i64)
             .bind(visible_only)
+            .bind(status)
             .fetch_optional(pool)
             .await
             .map_err(map_sqlx)?;
@@ -2341,6 +2360,128 @@ pub async fn update_skill_package(
     bump_catalog_read_revision(&mut tx, record.tenant_id, true).await?;
     tx.commit().await.map_err(map_sqlx)?;
     get_skill_package(pool, record.tenant_id, record.id).await
+}
+
+/// Tenant-wide bulk package status flip in one transaction: the package
+/// rows at the source status move to the target, every moved definition
+/// resyncs its market/review projection exactly like a single update, and
+/// one catalog revision bump invalidates the card view for the tenant.
+/// Enabling additionally requires every moved package to own a published
+/// artifact; the check runs inside the transaction so a bulk enable can
+/// never publish an uninstallable row.
+pub async fn set_skill_packages_status(
+    pool: &PgPool,
+    tenant_id: u64,
+    source_status: SkillLifecycleStatus,
+    target_status: SkillLifecycleStatus,
+) -> SkillsResult<u64> {
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    if target_status == SkillLifecycleStatus::Active {
+        let blocked = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(
+                 SELECT 1 FROM skills_package p
+                 WHERE p.tenant_id = $1 AND p.deleted_at IS NULL AND p.status = $2
+                   AND NOT EXISTS (
+                       SELECT 1 FROM skills_artifact a
+                       WHERE a.tenant_id = p.tenant_id AND a.package_id = p.id
+                         AND a.status = 'published' AND a.deleted_at IS NULL
+                   )
+             )",
+        )
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(source_status.as_db_code())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        if blocked {
+            return Err(SkillsServiceError::InvalidArgument(
+                "bulk enable requires every disabled package to own a published artifact"
+                    .to_string(),
+            ));
+        }
+    }
+    let updated = sqlx::query(
+        "UPDATE skills_package
+         SET status = $3, version = version + 1, updated_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = $1 AND deleted_at IS NULL AND status = $2",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(source_status.as_db_code())
+    .bind(target_status.as_db_code())
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    let moved = updated.rows_affected();
+    sqlx::query(
+        "UPDATE skills_definition
+         SET market_status = $3, review_status = $4, enabled = $5,
+             version = version + 1, updated_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = $1 AND deleted_at IS NULL
+           AND package_id IN (
+               SELECT id FROM skills_package
+               WHERE tenant_id = $1 AND status = $2 AND deleted_at IS NULL
+           )",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(target_status.as_db_code())
+    .bind(package_market_status(target_status))
+    .bind(package_review_status(target_status))
+    .bind(i16::from(target_status == SkillLifecycleStatus::Active))
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    bump_catalog_read_revision(&mut tx, tenant_id, true).await?;
+    tx.commit().await.map_err(map_sqlx)?;
+    Ok(moved)
+}
+
+/// Tenant-wide bulk category status flip in one statement, scoped to the
+/// caller's own tenant rows. The catalog revision bump shares the flip
+/// because category visibility gates the card projection's category codes.
+pub async fn set_skill_categories_status(
+    pool: &PgPool,
+    tenant_id: u64,
+    category_type: Option<&str>,
+    source_status: i16,
+    target_status: i16,
+) -> SkillsResult<u64> {
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    let updated = sqlx::query(
+        "UPDATE skills_category
+         SET status = $4, version = version + 1, updated_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = $1 AND deleted_at IS NULL AND status = $2
+           AND ($3::text IS NULL OR category_type = $3)",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(source_status)
+    .bind(category_type)
+    .bind(target_status)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    bump_catalog_read_revision(&mut tx, tenant_id, true).await?;
+    tx.commit().await.map_err(map_sqlx)?;
+    Ok(updated.rows_affected())
+}
+
+/// True when the package owns at least one published artifact.
+pub async fn has_published_artifact(
+    pool: &PgPool,
+    tenant_id: u64,
+    package_id: u64,
+) -> SkillsResult<bool> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+             SELECT 1 FROM skills_artifact
+             WHERE tenant_id = $1 AND package_id = $2
+               AND status = 'published' AND deleted_at IS NULL
+         )",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(package_id, "package_id")?)
+    .fetch_one(pool)
+    .await
+    .map_err(map_sqlx)
 }
 
 async fn replace_category_bindings(

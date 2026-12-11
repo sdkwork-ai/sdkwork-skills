@@ -14,12 +14,13 @@ use sdkwork_routes_skills_common::{
     finish_created_api_json, finish_no_content, get_capability, get_category, get_skill_package,
     list_artifacts, list_capabilities, list_categories, list_featured_shelves_admin,
     list_hub_skills_admin, list_skill_packages, move_category, parse_resource_id,
+    set_skill_categories_status, set_skill_packages_status,
     update_capability, update_category, update_skill_package,
     upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem, CreateSkillArtifactCommand,
     CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand,
     FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery, SkillCategoryListQuery,
     UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand,
-    UpdateVisibilityPolicyCommand,
+    SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, UpdateVisibilityPolicyCommand,
 };
 use sdkwork_routes_skills_common::{
     get_visibility_policy as get_visibility_policy_op,
@@ -241,6 +242,47 @@ where
     )
 }
 
+pub(crate) async fn set_package_status_bulk<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Json(body): Json<SetSkillPackagesStatusCommand>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        set_skill_packages_status(
+            state.service.as_ref(),
+            context.tenant_id,
+            body.status,
+        )
+        .await,
+    )
+}
+
+pub(crate) async fn set_category_status_bulk<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Json(body): Json<SetSkillCategoriesStatusCommand>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        set_skill_categories_status(
+            state.service.as_ref(),
+            context.tenant_id,
+            body.category_type.as_ref().map(|kind| kind.as_str()),
+            body.status,
+        )
+        .await,
+    )
+}
+
 pub(crate) async fn delete_package<R>(
     ctx: WebRequestContext,
     State(state): State<BackendState<R>>,
@@ -342,15 +384,20 @@ where
         .unwrap_or(SkillCategoryType::SkillMarket);
     finish_api_json(
         &ctx,
-        list_categories(
-            state.service.as_ref(),
-            context.tenant_id,
-            category_type.as_str(),
-            // The admin list keeps hidden and inactive categories so operators
-            // can manage them; the end-user catalog filters them out.
-            false,
-            &query.pagination,
-        )
+        async {
+            let status = query.pagination.category_status_filter()?;
+            list_categories(
+                state.service.as_ref(),
+                context.tenant_id,
+                category_type.as_str(),
+                // The admin list keeps hidden and inactive categories so operators
+                // can manage them; the end-user catalog filters them out.
+                false,
+                status,
+                &query.pagination,
+            )
+            .await
+        }
         .await,
     )
 }

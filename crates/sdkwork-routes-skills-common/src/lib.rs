@@ -7,10 +7,10 @@ mod service_ops;
 pub use commands::{
     CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
     CreateSkillInstallationCommand, CreateSkillPackageCommand, MoveSkillCategoryCommand,
-    NullablePatch, NullableSnowflakeIdPatch, SkillCategoryMoveDirection,
-    SkillInstallationTargetCommand, UpdateOwnSkillPackageCommand, UpdateSkillCapabilityCommand,
-    UpdateSkillCategoryCommand, UpdateSkillInstallationCommand, UpdateSkillPackageCommand,
-    UpdateVisibilityPolicyCommand,
+    NullablePatch, NullableSnowflakeIdPatch, SetSkillCategoriesStatusCommand,
+    SetSkillPackagesStatusCommand, SkillCategoryMoveDirection, SkillInstallationTargetCommand,
+    UpdateOwnSkillPackageCommand, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand,
+    UpdateSkillInstallationCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand,
 };
 pub use list_query::{
     FeaturedShelfListQuery, SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
@@ -27,6 +27,7 @@ pub use service_ops::{
     list_featured_shelves, list_featured_shelves_admin, list_hub_skills, list_hub_skills_admin,
     list_installable_artifacts, list_installations, list_marketplace_skill_packages,
     list_owned_skill_packages, list_skill_packages, move_category, parse_resource_id,
-    update_capability, update_category, update_installation, update_skill_package,
-    update_visibility_policy, upsert_featured_shelf,
+    set_skill_categories_status, set_skill_packages_status, update_capability, update_category,
+    update_installation, update_skill_package, update_visibility_policy, upsert_featured_shelf,
+    BulkSetStatusResult,
 };

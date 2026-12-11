@@ -317,7 +317,7 @@ async fn verify_marketplace_and_subject_installations(
     );
 
     let (packages, package_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 1), None, &CatalogViewFilter::all_data())
+        .list_skill_packages_page(tenant_id, page(1, 1), None, &CatalogViewFilter::all_data(), None)
         .await
         .expect("list package page");
     assert_eq!(packages.len(), 1);
@@ -776,14 +776,14 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
 
     let all_data = CatalogViewFilter::all_data();
     let (_, all_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 10), None, &all_data)
+        .list_skill_packages_page(tenant_id, page(1, 10), None, &all_data, None)
         .await
         .expect("list every package");
     assert_eq!(all_total, 3);
 
     let coding_only = CatalogViewFilter::from_query(Some("coding"), None);
     let (coding_packages, coding_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 10), None, &coding_only)
+        .list_skill_packages_page(tenant_id, page(1, 10), None, &coding_only, None)
         .await
         .expect("list coding packages");
     assert_eq!(coding_total, 2);
@@ -797,6 +797,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
             page(1, 10),
             None,
             &CatalogViewFilter::from_query(Some("CODING"), None),
+            None,
         )
         .await
         .expect("list coding packages with a case-insensitive selector");
@@ -804,7 +805,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
 
     let operations_scope = CatalogViewFilter::from_query(None, Some("org_operations"));
     let (operations_packages, operations_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 10), None, &operations_scope)
+        .list_skill_packages_page(tenant_id, page(1, 10), None, &operations_scope, None)
         .await
         .expect("list packages inside the operations role scope");
     assert_eq!(operations_total, 2);
@@ -818,6 +819,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
             page(1, 10),
             None,
             &CatalogViewFilter::from_query(None, Some("ORG_FINANCE")),
+            None,
         )
         .await
         .expect("list packages inside the finance role scope");
@@ -825,7 +827,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
 
     let combined = CatalogViewFilter::from_query(Some("coding"), Some("org_operations"));
     let (combined_packages, combined_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 10), None, &combined)
+        .list_skill_packages_page(tenant_id, page(1, 10), None, &combined, None)
         .await
         .expect("compose the category and role filters");
     assert_eq!(combined_total, 1);
@@ -881,7 +883,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
         .all(|item| item.allowed_role_codes.is_empty()));
 
     let (visible_categories, visible_total) = service
-        .list_categories_page(tenant_id, "skill_market", page(1, 10), None, true)
+        .list_categories_page(tenant_id, "skill_market", page(1, 10), None, true, None)
         .await
         .expect("list visible catalog categories");
     assert_eq!(visible_total, 2);
@@ -890,7 +892,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
         .all(|item| item.visible && item.status == 1));
 
     let (admin_categories, admin_total) = service
-        .list_categories_page(tenant_id, "skill_market", page(1, 10), None, false)
+        .list_categories_page(tenant_id, "skill_market", page(1, 10), None, false, None)
         .await
         .expect("list every catalog category for the admin surface");
     assert_eq!(admin_total, 4);

@@ -23,14 +23,16 @@ pub type ApiAssembly = ApiAssemblyContribution;
 
 /// Environment prefix of `SDKWORK_SKILLS_CATALOG_REFRESH_SECONDS`.
 const CATALOG_REFRESH_ENV_PREFIX: &str = "SDKWORK_SKILLS";
-/// Snapshot refresh interval when the environment does not set one. The skills
-/// read model is a materialized view, so the snapshot is read far less often
-/// than the plugin catalog's.
-const CATALOG_REFRESH_DEFAULT_SECONDS: u64 = 900;
+/// Snapshot refresh interval when the environment does not set one. The probe
+/// is one primary-key read of the catalog revision per tick, so a one-minute
+/// cadence bounds cross-process staleness after an admin status flip without
+/// measurable database cost; the in-process dirty flag still refreshes the
+/// owning process immediately.
+const CATALOG_REFRESH_DEFAULT_SECONDS: u64 = 60;
 /// Separate, slower cadence of the `skills_catalog_card` rebuild.
 ///
 /// `REFRESH MATERIALIZED VIEW CONCURRENTLY` measured 148.2 s, so it must never
-/// run on the 900 s snapshot tick; an hourly view rebuild is enough for the
+/// run on the snapshot tick; an hourly view rebuild is enough for the
 /// catalog-sync cadence.
 const CATALOG_CARD_REFRESH_ENV: &str = "SDKWORK_SKILLS_CATALOG_CARD_REFRESH_SECONDS";
 const CATALOG_CARD_REFRESH_DEFAULT_SECONDS: u64 = 3_600;

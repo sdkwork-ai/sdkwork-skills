@@ -20,7 +20,7 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 23,
+  "ownerOnlyOperationCount": 25,
   "operations": [
     {
       "method": "DELETE",
@@ -64,6 +64,11 @@
     },
     {
       "method": "POST",
+      "operationId": "skillCategories.bulkStatus.update",
+      "path": "/backend/v3/api/skill_categories/bulk_status"
+    },
+    {
+      "method": "POST",
       "operationId": "skillCategories.create",
       "path": "/backend/v3/api/skill_categories"
     },
@@ -101,6 +106,11 @@
       "method": "GET",
       "operationId": "skillPackages.artifacts.list",
       "path": "/backend/v3/api/skill_packages/{packageId}/artifacts"
+    },
+    {
+      "method": "POST",
+      "operationId": "skillPackages.bulkStatus.update",
+      "path": "/backend/v3/api/skill_packages/bulk_status"
     },
     {
       "method": "POST",

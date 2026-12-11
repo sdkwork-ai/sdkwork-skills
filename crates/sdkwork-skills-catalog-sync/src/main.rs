@@ -674,6 +674,10 @@ async fn flush_batch(
             )
         })
         .collect();
+    // Publication state is admin-managed: a re-sync refreshes the mirrored
+    // content but never overwrites status/visibility, so disabling a skill
+    // in the console survives the next mirror run (the definition conflict
+    // below derives its projection from the preserved package status).
     let package_sql = format!(
         "INSERT INTO skills_package \
          (id, uuid, tenant_id, organization_id, owner_user_id, package_key, code, display_name, summary, description, \
@@ -689,8 +693,7 @@ async fn flush_batch(
            publisher_verified = EXCLUDED.publisher_verified, upstream_verified = EXCLUDED.upstream_verified, \
            serviceized = EXCLUDED.serviceized, labels_json = EXCLUDED.labels_json, \
            upstream_created_at = EXCLUDED.upstream_created_at, upstream_updated_at = EXCLUDED.upstream_updated_at, \
-           status = EXCLUDED.status, visibility = EXCLUDED.visibility, featured = EXCLUDED.featured, \
-           sort_weight = EXCLUDED.sort_weight, updated_at = EXCLUDED.updated_at",
+           featured = EXCLUDED.featured, sort_weight = EXCLUDED.sort_weight, updated_at = EXCLUDED.updated_at",
         package_rows.join(",")
     );
     let definition_sql = format!(
@@ -699,8 +702,11 @@ async fn flush_batch(
           featured, recommend_weight, install_count, rating_avg, rating_count, version, created_at, updated_at) \
          VALUES {} \
          ON CONFLICT (tenant_id, organization_id, skill_key) WHERE deleted_at IS NULL \
-         DO UPDATE SET uuid = EXCLUDED.uuid, package_id = EXCLUDED.package_id, market_status = 'published', \
-           review_status = 'approved', enabled = 1, featured = EXCLUDED.featured, \
+         DO UPDATE SET uuid = EXCLUDED.uuid, package_id = EXCLUDED.package_id, \
+           market_status = (SELECT CASE p.status WHEN 0 THEN 'draft' WHEN 1 THEN 'published' WHEN 2 THEN 'disabled' WHEN 3 THEN 'archived' ELSE 'removed' END FROM skills_package p WHERE p.id = EXCLUDED.package_id), \
+           review_status = (SELECT CASE WHEN p.status = 1 THEN 'approved' ELSE 'pending' END FROM skills_package p WHERE p.id = EXCLUDED.package_id), \
+           enabled = (SELECT CASE WHEN p.status = 1 THEN 1 ELSE 0 END FROM skills_package p WHERE p.id = EXCLUDED.package_id), \
+           featured = EXCLUDED.featured, \
            recommend_weight = EXCLUDED.recommend_weight, install_count = EXCLUDED.install_count, \
            rating_avg = 0, rating_count = EXCLUDED.rating_count, updated_at = EXCLUDED.updated_at",
         definition_rows.join(",")

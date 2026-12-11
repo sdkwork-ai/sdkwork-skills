@@ -5,7 +5,8 @@ use sdkwork_drive_contract::DriveUri;
 use sdkwork_skills_contract::{
     is_valid_archive_storage_key, SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus,
     SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillInstallationSubjectKind, SkillPackageRecord, MAX_UPLOADED_ARCHIVE_BYTES,
+    SkillInstallationSubjectKind, SkillLifecycleStatus, SkillPackageRecord,
+    MAX_UPLOADED_ARCHIVE_BYTES,
 };
 use sdkwork_utils_rust::trim;
 
@@ -239,6 +240,11 @@ pub fn validate_artifact_record(record: &SkillArtifactRecord) -> SkillsResult<()
 }
 
 pub fn validate_skill_package_record(record: &SkillPackageRecord) -> SkillsResult<()> {
+    if record.status == SkillLifecycleStatus::Deleted {
+        return Err(invalid(
+            "status cannot be set to deleted through the write API",
+        ));
+    }
     validate_skill_key(&record.skill_key)?;
     for (field, value, max) in [
         ("package_key", record.package_key.as_str(), 128_usize),
@@ -289,6 +295,9 @@ pub fn validate_skill_package_record(record: &SkillPackageRecord) -> SkillsResul
 }
 
 pub fn validate_category_record(record: &SkillCategoryRecord) -> SkillsResult<()> {
+    if !(0_i16..=2).contains(&record.status) {
+        return Err(invalid("category status must be 0, 1 or 2"));
+    }
     if trim(&record.code).is_empty() || record.code.len() > 128 {
         return Err(invalid("category code must contain 1 to 128 characters"));
     }

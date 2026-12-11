@@ -83,6 +83,7 @@ impl SkillsRepository for InMemorySkillsRepository {
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
         _filter: &CatalogViewFilter,
+        _lifecycle_status: Option<sdkwork_skills_contract::SkillLifecycleStatus>,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
         unsupported("list_skill_packages_page")
     }
@@ -146,6 +147,19 @@ impl SkillsRepository for InMemorySkillsRepository {
 
     async fn delete_skill_package(&self, _tenant_id: u64, _package_id: u64) -> SkillsResult<()> {
         unsupported("delete_skill_package")
+    }
+
+    async fn has_published_artifact(&self, _tenant_id: u64, _package_id: u64) -> SkillsResult<bool> {
+        unsupported("has_published_artifact")
+    }
+
+    async fn set_skill_packages_status(
+        &self,
+        _tenant_id: u64,
+        _source_status: sdkwork_skills_contract::SkillLifecycleStatus,
+        _target_status: sdkwork_skills_contract::SkillLifecycleStatus,
+    ) -> SkillsResult<u64> {
+        unsupported("set_skill_packages_status")
     }
 
     async fn list_skills_page(
@@ -316,8 +330,19 @@ impl SkillsRepository for InMemorySkillsRepository {
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
         _visible_only: bool,
+        _status: Option<i16>,
     ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
         unsupported("list_categories_page")
+    }
+
+    async fn set_skill_categories_status(
+        &self,
+        _tenant_id: u64,
+        _category_type: Option<&str>,
+        _source_status: i16,
+        _target_status: i16,
+    ) -> SkillsResult<u64> {
+        unsupported("set_skill_categories_status")
     }
 
     async fn upsert_category(

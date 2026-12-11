@@ -11,8 +11,9 @@ use crate::handlers::{
     delete_featured_shelf, delete_package, delete_skill_category, get_visibility_policy,
     list_featured_shelves, list_package_artifacts, list_packages, list_skill_capabilities,
     list_skill_categories, list_skills, move_skill_category, retrieve_capability,
-    retrieve_category, retrieve_package, update_package, update_skill_capability,
-    update_skill_category, update_visibility_policy, upsert_featured_shelf, BackendState,
+    retrieve_category, retrieve_package, set_category_status_bulk, set_package_status_bulk,
+    update_package, update_skill_capability, update_skill_category, update_visibility_policy,
+    upsert_featured_shelf, BackendState,
 };
 use crate::paths;
 
@@ -25,6 +26,10 @@ where
         .route(
             paths::SKILL_PACKAGES,
             get(list_packages::<R>).post(create_package::<R>),
+        )
+        .route(
+            paths::SKILL_PACKAGES_BULK_STATUS,
+            axum::routing::post(set_package_status_bulk::<R>),
         )
         .route(
             paths::SKILL_PACKAGE,
@@ -47,6 +52,10 @@ where
         .route(
             paths::SKILL_CATEGORIES,
             get(list_skill_categories::<R>).post(create_skill_category::<R>),
+        )
+        .route(
+            paths::SKILL_CATEGORIES_BULK_STATUS,
+            axum::routing::post(set_category_status_bulk::<R>),
         )
         .route(
             paths::SKILL_CATEGORY,

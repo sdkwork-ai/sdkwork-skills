@@ -506,6 +506,37 @@ const domainSchemas = {
   MoveSkillCategoryCommand: strictObject(["direction"], {
     direction: { type: "string", enum: ["up", "down"] },
   }),
+  SetSkillPackagesStatusCommand: strictObject(["status"], {
+    status: {
+      type: "string",
+      enum: ["active", "disabled"],
+      description:
+        "Target status: `active` enables every disabled package, `disabled` disables every active one. The source status is derived from the target; drafts and archived packages never move.",
+    },
+  }),
+  SetSkillCategoriesStatusCommand: strictObject(["status"], {
+    status: {
+      type: "integer",
+      format: "int16",
+      enum: [0, 1],
+      description:
+        "Target category status code: `1` enables every disabled category, `0` disables every active one.",
+    },
+    categoryType: {
+      type: "string",
+      enum: categoryType,
+      description: "Optional category-type narrowing; omitted flips every category type of the tenant.",
+    },
+  }),
+  SkillBulkSetStatusResult: strictObject(["updatedCount", "sourceStatus", "targetStatus"], {
+    updatedCount: {
+      type: "integer",
+      description:
+        "Rows moved by the flip; `0` when nothing sat at the source status (the command is idempotent).",
+    },
+    sourceStatus: { type: "string", enum: lifecycleStatus },
+    targetStatus: { type: "string", enum: lifecycleStatus },
+  }),
   CreateSkillCapabilityCommand: strictObject(["capabilityKey", "displayName"], {
     capabilityKey: { type: "string", pattern: "^[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+$" },
     displayName: { type: "string", minLength: 1, maxLength: 255 },
@@ -641,6 +672,34 @@ function categoryListParameters() {
     ...listQueryParameters(),
     { name: "category_type", in: "query", required: false, schema: { type: "string", enum: categoryType } },
   ];
+}
+
+/**
+ * Backend-admin lifecycle narrowing for the package listing. The marketplace
+ * surfaces never declare it: their rows are always `active`. `deleted` is
+ * not listable (soft-deleted rows never appear) and the server rejects it.
+ */
+function lifecycleStatusParameter() {
+  return {
+    name: "lifecycle_status",
+    in: "query",
+    required: false,
+    description:
+      "Backend-admin narrowing by package lifecycle status. Omitted keeps every non-deleted row.",
+    schema: { type: "string", enum: ["draft", "active", "disabled", "archived"] },
+  };
+}
+
+/** Backend-admin category status narrowing (`0` disabled, `1` active). */
+function categoryStatusParameter() {
+  return {
+    name: "status",
+    in: "query",
+    required: false,
+    description:
+      "Backend-admin narrowing by stored category status code. Omitted keeps every non-deleted row.",
+    schema: { type: "integer", format: "int16", enum: [0, 1] },
+  };
 }
 
 function catalogListParameters() {
@@ -783,6 +842,21 @@ const backendSchemas = {
   CreateSkillCategoryCommand: domainSchemas.CreateSkillCategoryCommand,
   UpdateSkillCategoryCommand: domainSchemas.UpdateSkillCategoryCommand,
   MoveSkillCategoryCommand: domainSchemas.MoveSkillCategoryCommand,
+  SetSkillPackagesStatusCommand: domainSchemas.SetSkillPackagesStatusCommand,
+  SetSkillCategoriesStatusCommand: domainSchemas.SetSkillCategoriesStatusCommand,
+  SkillBulkSetStatusResult: domainSchemas.SkillBulkSetStatusResult,
+  SkillBulkSetStatusResponse: {
+    allOf: [
+      { $ref: "#/components/schemas/SdkWorkApiResponse" },
+      {
+        type: "object",
+        required: ["data"],
+        properties: {
+          data: { $ref: "#/components/schemas/SkillBulkSetStatusResult" },
+        },
+      },
+    ],
+  },
   CreateSkillCapabilityCommand: domainSchemas.CreateSkillCapabilityCommand,
   UpdateSkillCapabilityCommand: domainSchemas.UpdateSkillCapabilityCommand,
   ...registerListSchemas("Skills", "SkillRecord"),
@@ -899,7 +973,8 @@ const appRoutes = [
 
 const backendRoutes = [
   route("get", "/backend/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read"),
-  route("get", "/backend/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), catalogListParameters(), null, "skills.packages.manage"),
+  route("get", "/backend/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), [...catalogListParameters(), lifecycleStatusParameter()], null, "skills.packages.manage"),
+  route("post", "/backend/v3/api/skill_packages/bulk_status", "skillPackages.bulkStatus.update", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillPackagesStatusCommand", "skills.packages.manage"),
   route("post", "/backend/v3/api/skill_packages", "skillPackages.create", resourceResponse("SkillPackage"), [], "CreateSkillPackageCommand", "skills.packages.manage", { successStatus: 201 }),
   route("get", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.retrieve", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage"),
   route("patch", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.update", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], "UpdateSkillPackageCommand", "skills.packages.manage"),
@@ -910,7 +985,8 @@ const backendRoutes = [
   route("post", "/backend/v3/api/skill_capabilities", "skillCapabilities.create", resourceResponse("SkillCapability"), [], "CreateSkillCapabilityCommand", "skills.capabilities.manage", { successStatus: 201 }),
   route("get", "/backend/v3/api/skill_capabilities/{capabilityId}", "skillCapabilities.retrieve", resourceResponse("SkillCapability"), [pathParam("capabilityId", uint64StringProperty())], null, "skills.capabilities.manage"),
   route("patch", "/backend/v3/api/skill_capabilities/{capabilityId}", "skillCapabilities.update", resourceResponse("SkillCapability"), [pathParam("capabilityId", uint64StringProperty())], "UpdateSkillCapabilityCommand", "skills.capabilities.manage"),
-  route("get", "/backend/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), categoryListParameters(), null, "skills.categories.manage"),
+  route("get", "/backend/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), [...categoryListParameters(), categoryStatusParameter()], null, "skills.categories.manage"),
+  route("post", "/backend/v3/api/skill_categories/bulk_status", "skillCategories.bulkStatus.update", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillCategoriesStatusCommand", "skills.categories.manage"),
   route("post", "/backend/v3/api/skill_categories", "skillCategories.create", resourceResponse("SkillCategory"), [], "CreateSkillCategoryCommand", "skills.categories.manage", { successStatus: 201 }),
   route("get", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.retrieve", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage"),
   route("patch", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.update", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], "UpdateSkillCategoryCommand", "skills.categories.manage"),

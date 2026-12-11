@@ -4,8 +4,8 @@ use sdkwork_intelligence_skills_service::{
 };
 use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord,
-    SkillInstallationRecord, SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
+    SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
+    SkillLifecycleStatus, SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::{
     offset_list_page_data, PageInfo, PageMode, SdkWorkCommandData, SdkWorkPageData,
@@ -151,10 +151,17 @@ pub async fn list_skill_packages<R: SkillsRepository>(
     query: &SdkWorkListQuery,
 ) -> ApiResult<SdkWorkPageData<SkillPackageRecord>> {
     query.validate()?;
+    let lifecycle_status = query.lifecycle_status_filter()?;
     let params = query.offset_params()?;
     let filter = query.catalog_filter();
     let (items, total) = service
-        .list_skill_packages_page(tenant_id, params, query.search_keyword(), &filter)
+        .list_skill_packages_page(
+            tenant_id,
+            params,
+            query.search_keyword(),
+            &filter,
+            lifecycle_status,
+        )
         .await?;
     Ok(offset_list_page_data(items, total, params))
 }
@@ -293,6 +300,71 @@ pub async fn delete_skill_package<R: SkillsRepository>(
     Ok(())
 }
 
+/// Outcome of a tenant-wide bulk status flip: how many rows moved, from
+/// which status, to which status. `updated_count = 0` means the tenant had
+/// nothing at the source status (the command is idempotent by construction).
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkSetStatusResult {
+    pub updated_count: u64,
+    pub source_status: SkillLifecycleStatus,
+    pub target_status: SkillLifecycleStatus,
+}
+
+fn bulk_package_result(
+    target_status: SkillLifecycleStatus,
+    updated_count: u64,
+) -> ApiResult<BulkSetStatusResult> {
+    let source_status = target_status.bulk_source_status().ok_or_else(|| {
+        ApiProblem::bad_request("target status must be active or disabled")
+    })?;
+    Ok(BulkSetStatusResult {
+        updated_count,
+        source_status,
+        target_status,
+    })
+}
+
+/// Tenant-wide bulk package enable/disable in one store transaction.
+pub async fn set_skill_packages_status<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    target_status: SkillLifecycleStatus,
+) -> ApiResult<BulkSetStatusResult> {
+    let updated_count = service
+        .set_skill_packages_status(tenant_id, target_status)
+        .await?;
+    bulk_package_result(target_status, updated_count)
+}
+
+/// Tenant-wide bulk category enable/disable, scoped to the caller's tenant
+/// and (when named) one category type. Status values are the stored codes:
+/// `1` enables, `0` disables.
+pub async fn set_skill_categories_status<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    category_type: Option<&str>,
+    target_status: i16,
+) -> ApiResult<BulkSetStatusResult> {
+    let updated_count = service
+        .set_skill_categories_status(tenant_id, category_type, target_status)
+        .await?;
+    let (source_status, target) = match target_status {
+        1 => (SkillLifecycleStatus::Disabled, SkillLifecycleStatus::Active),
+        0 => (SkillLifecycleStatus::Active, SkillLifecycleStatus::Disabled),
+        _ => {
+            return Err(ApiProblem::bad_request(
+                "target status must be 0 (disabled) or 1 (active)",
+            ));
+        }
+    };
+    Ok(BulkSetStatusResult {
+        updated_count,
+        source_status,
+        target_status: target,
+    })
+}
+
 /// Curated shelves of one catalog scope.
 ///
 /// A shelf is a single placement or a collection, and its members are package
@@ -386,6 +458,7 @@ pub async fn list_categories<R: SkillsRepository>(
     tenant_id: u64,
     category_type: &str,
     visible_only: bool,
+    status: Option<i16>,
     query: &SdkWorkListQuery,
 ) -> ApiResult<SdkWorkPageData<SkillCategoryRecord>> {
     query.validate()?;
@@ -397,6 +470,7 @@ pub async fn list_categories<R: SkillsRepository>(
             params,
             query.search_keyword(),
             visible_only,
+            status,
         )
         .await?;
     Ok(offset_list_page_data(items, total, params))

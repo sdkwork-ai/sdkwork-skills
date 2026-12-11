@@ -1,4 +1,4 @@
-use sdkwork_skills_contract::{SkillCategoryType, SkillInstallationSubjectKind};
+use sdkwork_skills_contract::{SkillCategoryType, SkillInstallationSubjectKind, SkillLifecycleStatus};
 use sdkwork_utils_rust::{
     validated_offset_list_params, CatalogViewFilter, CatalogViewQuery, OffsetListPageParams,
 };
@@ -22,6 +22,17 @@ pub struct SdkWorkListQuery {
     pub page_size: Option<i32>,
     pub cursor: Option<String>,
     pub q: Option<String>,
+    /// Optional lifecycle narrowing for the backend-admin package listing
+    /// (`draft|active|disabled|archived`). The marketplace surfaces never
+    /// read it: their store queries already pin `active`.
+    pub lifecycle_status: Option<String>,
+    /// Optional category status narrowing (`0` disabled, `1` active) for the
+    /// backend-admin category listing.
+    #[serde(
+        default,
+        deserialize_with = "sdkwork_utils_rust::serde_query_int::option_i32"
+    )]
+    pub status: Option<i32>,
     /// Shared catalog view vocabulary: one registry category code (`all` keeps
     /// every category) and the comma-separated IAM role codes of the caller.
     #[serde(flatten)]
@@ -96,6 +107,39 @@ impl SdkWorkListQuery {
             .filter(|value| !value.is_empty())
     }
 
+    /// Parses the admin package lifecycle narrowing. Unknown values and
+    /// `deleted` (soft-deleted rows are never listable) are a typed `40003`.
+    pub fn lifecycle_status_filter(&self) -> Result<Option<SkillLifecycleStatus>, ApiProblem> {
+        let Some(raw) = self
+            .lifecycle_status
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
+            return Ok(None);
+        };
+        match raw.to_ascii_lowercase().as_str() {
+            "draft" => Ok(Some(SkillLifecycleStatus::Draft)),
+            "active" => Ok(Some(SkillLifecycleStatus::Active)),
+            "disabled" => Ok(Some(SkillLifecycleStatus::Disabled)),
+            "archived" => Ok(Some(SkillLifecycleStatus::Archived)),
+            _ => Err(ApiProblem::invalid_parameter(format!(
+                "lifecycle_status must be one of draft, active, disabled, archived; got {raw}"
+            ))),
+        }
+    }
+
+    /// Parses the admin category status narrowing (`0`/`1` only).
+    pub fn category_status_filter(&self) -> Result<Option<i16>, ApiProblem> {
+        match self.status {
+            None => Ok(None),
+            Some(value @ (0 | 1)) => Ok(Some(value as i16)),
+            Some(value) => Err(ApiProblem::invalid_parameter(format!(
+                "status must be 0 or 1; got {value}"
+            ))),
+        }
+    }
+
     /// Catalog view handed to the repository for the two optional filters.
     ///
     /// The shared query type owns the wire vocabulary and the normalization, so
@@ -121,6 +165,46 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    /// The admin lifecycle narrowing parses the four listable statuses and
+    /// rejects everything else (including `deleted`) instead of widening.
+    #[test]
+    fn lifecycle_status_filter_parses_only_listable_statuses() {
+        let query = |value: Option<&str>| SdkWorkListQuery {
+            lifecycle_status: value.map(str::to_string),
+            ..Default::default()
+        };
+        assert_eq!(query(None).lifecycle_status_filter().expect("omitted"), None);
+        assert_eq!(
+            query(Some("ACTIVE"))
+                .lifecycle_status_filter()
+                .expect("active"),
+            Some(SkillLifecycleStatus::Active)
+        );
+        assert_eq!(
+            query(Some(" disabled "))
+                .lifecycle_status_filter()
+                .expect("disabled"),
+            Some(SkillLifecycleStatus::Disabled)
+        );
+        assert!(query(Some("deleted")).lifecycle_status_filter().is_err());
+        assert!(query(Some("bogus")).lifecycle_status_filter().is_err());
+        assert_eq!(
+            SdkWorkListQuery {
+                status: Some(1),
+                ..Default::default()
+            }
+            .category_status_filter()
+            .expect("category active"),
+            Some(1)
+        );
+        assert!(SdkWorkListQuery {
+            status: Some(7),
+            ..Default::default()
+        }
+        .category_status_filter()
+        .is_err());
     }
 
     #[test]

@@ -107,6 +107,8 @@ const en = {
       keywordPlaceholder: 'name, skill key, category',
       categoryLabel: 'Category',
       allCategories: 'All categories',
+      lifecycleLabel: 'Status',
+      allLifecycles: 'All statuses',
     },
     defaults: {
       displayName: 'Demo Sample Skill',
@@ -155,6 +157,8 @@ const en = {
       running: 'Updating packages…',
       completed: (updated: number, skipped: number) =>
         `Updated ${updated} package${updated === 1 ? '' : 's'}; skipped ${skipped} without a state change.`,
+      done: (count: number, target: string) =>
+        `${count} package${count === 1 ? '' : 's'} are now ${target}.`,
       nothingToUpdate: 'No packages require a status change.',
       partialFailure: (updated: number, failed: number, firstError: string) =>
         `Updated ${updated} package${updated === 1 ? '' : 's'}, but ${failed} failed. First error: ${firstError}`,
@@ -311,6 +315,18 @@ const en = {
       logoUploadFailed: (message: string) =>
         `Category created, but its logo was not uploaded: ${message}`,
     },
+    bulk: {
+      enableAll: 'Enable all',
+      disableAll: 'Disable all',
+      enableAllTitle: 'Enable all disabled categories?',
+      disableAllTitle: 'Disable all active categories?',
+      enableAllDescription: (label: string) =>
+        `Every disabled ${label} category becomes active and returns to the marketplace.`,
+      disableAllDescription: (label: string) =>
+        `Every active ${label} category becomes disabled, and the skills filed under it disappear from the marketplace until it is enabled again.`,
+      done: (count: number, target: string) =>
+        `${count} categor${count === 1 ? 'y is' : 'ies are'} now ${target}.`,
+    },
     logoCopy: {
       pickImage: 'Upload logo',
       replaceImage: 'Replace logo',
@@ -397,7 +413,8 @@ const en = {
       drive_file: 'Archive',
       drive_directory: 'Drive directory',
       git: 'Git repository',
-    } as Record<'drive_file' | 'drive_directory' | 'git', string>,
+      upload: 'Uploaded archive',
+    } as Record<'drive_file' | 'drive_directory' | 'git' | 'upload', string>,
     statusLabels: {
       draft: 'Draft',
       published: 'Published',
@@ -650,6 +667,8 @@ const zh: SkillsAdminCopy = {
       keywordPlaceholder: '名称、技能标识、分类',
       categoryLabel: '分类',
       allCategories: '全部分类',
+      lifecycleLabel: '状态',
+      allLifecycles: '全部状态',
     },
     defaults: {
       displayName: '示例技能',
@@ -696,6 +715,7 @@ const zh: SkillsAdminCopy = {
       confirmEnable: '全部开启',
       running: '正在批量更新…',
       completed: (updated, skipped) => `已更新 ${updated} 个技能包，跳过 ${skipped} 个无需变更的技能包。`,
+      done: (count, target) => `${count} 个技能包已切换为${target}。`,
       nothingToUpdate: '没有需要变更状态的技能包。',
       partialFailure: (updated, failed, firstError) =>
         `已更新 ${updated} 个技能包，但有 ${failed} 个失败。首个错误：${firstError}`,
@@ -845,6 +865,15 @@ const zh: SkillsAdminCopy = {
       moved: (name) => `分类“${name}”排序已调整`,
       logoUploadFailed: (message) => `分类已创建，但图标上传失败：${message}`,
     },
+    bulk: {
+      enableAll: '全部启用',
+      disableAll: '全部停用',
+      enableAllTitle: '启用全部已停用分类？',
+      disableAllTitle: '停用全部已启用分类？',
+      enableAllDescription: (label: string) => `每个已停用的${label}分类都将变为启用并重新出现在市场中。`,
+      disableAllDescription: (label: string) => `每个已启用的${label}分类都将变为停用，其下归档的技能也将从市场消失，直到重新启用。`,
+      done: (count: number, target: string) => `${count} 个分类已切换为${target}。`,
+    },
     logoCopy: {
       pickImage: '上传 Logo',
       replaceImage: '更换 Logo',
@@ -926,6 +955,7 @@ const zh: SkillsAdminCopy = {
       drive_file: '压缩包',
       drive_directory: 'Drive 目录',
       git: 'Git 仓库',
+      upload: '上传的压缩包',
     },
     statusLabels: {
       draft: '草稿',

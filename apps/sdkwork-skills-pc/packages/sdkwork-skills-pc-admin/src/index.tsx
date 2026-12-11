@@ -21,6 +21,7 @@ import {
   listManagedSkillCategories,
   listManagedSkillPackages,
   normalizeAllowedRoleCodes,
+  setSkillPackagesStatus,
   updateSkillPackage,
   updateVisibilityPolicy,
   type VisibilityPolicyRecord,
@@ -89,7 +90,9 @@ const VISIBILITY_OPTIONS = ['private', 'organization', 'tenant', 'public'] as co
 type SkillVisibility = (typeof VISIBILITY_OPTIONS)[number];
 type SkillPackageStatus = SkillPackageRecord['status'];
 type ToggleablePackageStatus = Extract<SkillPackageStatus, 'active' | 'disabled'>;
-const PACKAGE_PAGE_SIZE_FOR_BULK = 200;
+
+/** Statuses the admin lifecycle filter offers; soft-deleted rows are never listable. */
+const LIFECYCLE_FILTER_OPTIONS = ['draft', 'active', 'disabled', 'archived'] as const;
 
 /**
  * The tab strip's primary action, as a host sees it.
@@ -363,6 +366,7 @@ export function AdminSkillsPage({
   const [notice, setNotice] = useState<string | null>(null);
   const [keyword, setKeyword] = useState('');
   const [categoryCode, setCategoryCode] = useState('');
+  const [lifecycleFilter, setLifecycleFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_LIST_PAGE_SIZE);
   const [totalItems, setTotalItems] = useState(0);
@@ -395,8 +399,13 @@ export function AdminSkillsPage({
     if (categoryCode.length > 0) {
       params.categoryCode = categoryCode;
     }
+    if (lifecycleFilter.length > 0) {
+      params.lifecycleStatus = lifecycleFilter as NonNullable<
+        ManagedSkillPackagesListParams
+      >['lifecycleStatus'];
+    }
     return params;
-  }, [keyword, categoryCode, page, pageSize]);
+  }, [keyword, categoryCode, lifecycleFilter, page, pageSize]);
   const [form, setForm] = useState<CreatePackageForm>({
     skillKey: 'skill.demo.sample',
     packageKey: 'demo-sample',
@@ -480,15 +489,10 @@ export function AdminSkillsPage({
 
   /**
    * Applies one status transition to the entire managed package catalog, not
-   * merely the current table page or filter. The complete id/version set is
-   * read before the first
-   * write because each update changes `updated_at`, which participates in the
-   * list order and could otherwise move rows between pages during iteration.
-   *
-   * Writes are deliberately serial: an operator-initiated bulk action must not
-   * open an unbounded set of optimistic-concurrency transactions. Independent
-   * row failures do not stop the remaining rows; the dialog reports the partial
-   * result instead of claiming that the whole operation succeeded.
+   * merely the current table page or filter. The backend flips the whole
+   * tenant in one transaction: every package at the source status moves
+   * together with its definition projection and one catalog revision bump,
+   * so the dialog never enumerates pages or opens per-row transactions.
    */
   async function confirmBulkStatus(): Promise<void> {
     const targetStatus = bulkStatusTarget;
@@ -498,70 +502,20 @@ export function AdminSkillsPage({
     setError(null);
     setNotice(null);
     try {
-      const firstPage = await listManagedSkillPackages(clients, {
-        page: 1,
-        pageSize: PACKAGE_PAGE_SIZE_FOR_BULK,
-      });
-      const records = [...firstPage.items];
-      const totalItems = Number(firstPage.pageInfo.totalItems ?? firstPage.items.length);
-      let totalPages =
-        firstPage.pageInfo.totalPages ??
-        Math.max(
-          firstPage.pageInfo.hasMore ? 2 : 1,
-          Math.ceil(totalItems / PACKAGE_PAGE_SIZE_FOR_BULK),
-        );
-      for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
-        const page = await listManagedSkillPackages(clients, {
-          page: nextPage,
-          pageSize: PACKAGE_PAGE_SIZE_FOR_BULK,
-        });
-        records.push(...page.items);
-        if (page.items.length === 0 || page.pageInfo.hasMore === false) break;
-        if (page.pageInfo.hasMore === true) {
-          totalPages = Math.max(totalPages, nextPage + 1);
-        }
-      }
-      const uniqueRecords = [
-        ...new Map(records.map((item) => [item.id, item])).values(),
-      ];
-      const sourceStatus: ToggleablePackageStatus =
-        targetStatus === 'disabled' ? 'active' : 'disabled';
-      const targets = uniqueRecords.filter((item) => item.status === sourceStatus);
-      const failures: string[] = [];
-      let updated = 0;
-      for (const item of targets) {
-        try {
-          await updateSkillPackage(clients, item.id, {
-            version: item.version,
-            status: targetStatus,
-          });
-          updated += 1;
-        } catch (cause) {
-          const reason = cause instanceof Error ? cause.message : String(cause);
-          failures.push(`${item.displayName}: ${reason}`);
-        }
-      }
-      const skipped = uniqueRecords.length - targets.length;
+      const result = await setSkillPackagesStatus(clients, { status: targetStatus });
       try {
         await reload();
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause));
       }
-      if (failures.length > 0) {
-        setBulkStatusError(
-          copy.admin.bulkStatus.partialFailure(
-            updated,
-            failures.length,
-            failures[0] ?? copy.admin.bulkStatus.unknownFailure,
-          ),
-        );
-        return;
-      }
       setBulkStatusTarget(null);
       setNotice(
-        targets.length === 0
+        result.updatedCount === 0
           ? copy.admin.bulkStatus.nothingToUpdate
-          : copy.admin.bulkStatus.completed(updated, skipped),
+          : copy.admin.bulkStatus.done(
+              result.updatedCount,
+              copy.admin.status[targetStatus],
+            ),
       );
     } catch (cause) {
       setBulkStatusError(cause instanceof Error ? cause.message : String(cause));
@@ -871,6 +825,24 @@ export function AdminSkillsPage({
                 {activeCategoryOptions(categories, categoryCode).map((category) => (
                   <option key={category.value} value={category.value}>
                     {category.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="admin-field admin-field--compact">
+              <span className="admin-field__label">{copy.admin.filters.lifecycleLabel}</span>
+              <select
+                className="admin-control"
+                value={lifecycleFilter}
+                onChange={(event) => {
+                  setLifecycleFilter(event.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">{copy.admin.filters.allLifecycles}</option>
+                {LIFECYCLE_FILTER_OPTIONS.map((status) => (
+                  <option key={status} value={status}>
+                    {copy.admin.status[status]}
                   </option>
                 ))}
               </select>

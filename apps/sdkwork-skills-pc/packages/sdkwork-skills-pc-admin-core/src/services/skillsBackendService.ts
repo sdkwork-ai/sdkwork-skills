@@ -5,7 +5,10 @@ import type {
   CreateSkillPackageCommand,
   FeaturedShelfAdminRecord,
   FeaturedShelvesPageData,
+  SetSkillCategoriesStatusCommand,
+  SetSkillPackagesStatusCommand,
   SkillArtifactRecord,
+  SkillBulkSetStatusResult,
   SkillArtifactsPageData,
   SkillCapabilitiesPageData,
   SkillCapabilityRecord,
@@ -22,6 +25,13 @@ import type {
 } from '@sdkwork/skills-backend-sdk';
 
 import type { SkillsBackendClients } from '../clients';
+
+/**
+ * Artifact record as the backend serves it. The backend union includes the
+ * app-upload source variant the app SDK type predates, so admin surfaces
+ * that list backend artifacts keep this alias instead of the app record.
+ */
+export type BackendSkillArtifactRecord = SkillArtifactRecord;
 
 /**
  * List query parameters of the managed package catalog.
@@ -79,6 +89,28 @@ export async function deleteSkillPackage(
   packageId: string,
 ): Promise<void> {
   return clients.backend.skills.skillPackages.delete(packageId);
+}
+
+/**
+ * Tenant-wide bulk package enable/disable in one backend statement: `active`
+ * enables every disabled package, `disabled` disables every active one.
+ * Drafts and archived packages never move.
+ */
+export async function setSkillPackagesStatus(
+  clients: SkillsBackendClients,
+  input: SetSkillPackagesStatusCommand,
+): Promise<SkillBulkSetStatusResult> {
+  return clients.backend.skills.skillPackages.bulkStatus.update(input);
+}
+
+/**
+ * Tenant-wide bulk category enable/disable, scoped to the caller's tenant.
+ */
+export async function setSkillCategoriesStatus(
+  clients: SkillsBackendClients,
+  input: SetSkillCategoriesStatusCommand,
+): Promise<SkillBulkSetStatusResult> {
+  return clients.backend.skills.skillCategories.bulkStatus.update(input);
 }
 
 /** Reads the tenant's role-restriction switch for the skill catalog. */

@@ -394,6 +394,7 @@ where
             // The end-user catalog hides categories the registry marks hidden
             // or inactive; the backend admin list keeps returning them.
             true,
+            None,
             &query.pagination,
         )
         .await,
@@ -784,6 +785,7 @@ mod package_visibility_tests {
             _params: OffsetListPageParams,
             _keyword: Option<&str>,
             _filter: &CatalogViewFilter,
+            _lifecycle_status: Option<sdkwork_skills_contract::SkillLifecycleStatus>,
         ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
             unused()
         }
@@ -853,6 +855,23 @@ mod package_visibility_tests {
             _tenant_id: u64,
             _package_id: u64,
         ) -> SkillsResult<()> {
+            unused()
+        }
+
+        async fn has_published_artifact(
+            &self,
+            _tenant_id: u64,
+            _package_id: u64,
+        ) -> SkillsResult<bool> {
+            unused()
+        }
+
+        async fn set_skill_packages_status(
+            &self,
+            _tenant_id: u64,
+            _source_status: sdkwork_skills_contract::SkillLifecycleStatus,
+            _target_status: sdkwork_skills_contract::SkillLifecycleStatus,
+        ) -> SkillsResult<u64> {
             unused()
         }
 
@@ -952,7 +971,18 @@ mod package_visibility_tests {
             _params: OffsetListPageParams,
             _keyword: Option<&str>,
             _visible_only: bool,
+            _status: Option<i16>,
         ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
+            unused()
+        }
+
+        async fn set_skill_categories_status(
+            &self,
+            _tenant_id: u64,
+            _category_type: Option<&str>,
+            _source_status: i16,
+            _target_status: i16,
+        ) -> SkillsResult<u64> {
             unused()
         }
 

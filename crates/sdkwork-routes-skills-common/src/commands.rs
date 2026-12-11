@@ -329,6 +329,31 @@ pub struct MoveSkillCategoryCommand {
     pub direction: SkillCategoryMoveDirection,
 }
 
+/// Backend-api tenant-wide bulk package status command
+/// (`POST /backend/v3/api/skill_packages/bulk_status`).
+///
+/// `status` is the target (`active` enables every disabled package,
+/// `disabled` disables every active one); the source status is derived from
+/// the target, never sent. Drafts and archived packages never move.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetSkillPackagesStatusCommand {
+    pub status: SkillLifecycleStatus,
+}
+
+/// Backend-api tenant-wide bulk category status command
+/// (`POST /backend/v3/api/skill_categories/bulk_status`).
+///
+/// `status` is the stored category code target (`1` enables, `0` disables);
+/// `categoryType` narrows the flip to one category type when named.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetSkillCategoriesStatusCommand {
+    pub status: i16,
+    #[serde(default)]
+    pub category_type: Option<SkillCategoryType>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreateSkillCapabilityCommand {

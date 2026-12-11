@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
-import { createSkillArtifact, listPackageArtifacts } from '@sdkwork/skills-pc-admin-core';
 import {
-  useSkillsClients,
-  type SkillArtifactRecord,
-  type SkillArtifactSource,
-} from '@sdkwork/skills-pc-core';
+  createSkillArtifact,
+  listPackageArtifacts,
+  type BackendSkillArtifactRecord,
+} from '@sdkwork/skills-pc-admin-core';
+import { useSkillsClients, type SkillArtifactSource } from '@sdkwork/skills-pc-core';
 import {
   ArtifactSourceField,
   SurfaceDrawer,
@@ -16,7 +16,7 @@ export function PackageArtifactsPage() {
   const copy = useSkillsAdminCopy();
   const clients = useSkillsClients();
   const { packageId = '' } = useParams();
-  const [artifacts, setArtifacts] = useState<SkillArtifactRecord[]>([]);
+  const [artifacts, setArtifacts] = useState<BackendSkillArtifactRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [artifactSourceKey, setArtifactSourceKey] = useState(0);

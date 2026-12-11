@@ -3,7 +3,8 @@ use sdkwork_skills_contract::{
     OP_DELETE_CATEGORY, OP_DELETE_FEATURED_SHELF, OP_DELETE_SKILL_PACKAGE, OP_GET_CAPABILITY,
     OP_GET_CATEGORY, OP_GET_SKILL_PACKAGE, OP_GET_VISIBILITY_POLICY, OP_LIST_ARTIFACTS,
     OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES, OP_LIST_FEATURED_SHELVES, OP_LIST_SKILLS,
-    OP_LIST_SKILL_PACKAGES, OP_MOVE_CATEGORY, OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY,
+    OP_LIST_SKILL_PACKAGES, OP_MOVE_CATEGORY, OP_SET_SKILL_CATEGORIES_STATUS,
+    OP_SET_SKILL_PACKAGES_STATUS, OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY,
     OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY, OP_UPSERT_FEATURED_SHELF,
     PERM_ARTIFACTS_MANAGE, PERM_CAPABILITIES_MANAGE, PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ,
     PERM_PACKAGES_MANAGE,
@@ -79,6 +80,12 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         PERM_PACKAGES_MANAGE,
     ),
     skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skill_packages/bulk_status",
+        OP_SET_SKILL_PACKAGES_STATUS,
+        PERM_PACKAGES_MANAGE,
+    ),
+    skills_admin_route(
         HttpMethod::Get,
         "/backend/v3/api/skill_packages/{packageId}/artifacts",
         OP_LIST_ARTIFACTS,
@@ -148,6 +155,12 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         HttpMethod::Post,
         "/backend/v3/api/skill_categories/{categoryId}/move",
         OP_MOVE_CATEGORY,
+        PERM_CATEGORIES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skill_categories/bulk_status",
+        OP_SET_SKILL_CATEGORIES_STATUS,
         PERM_CATEGORIES_MANAGE,
     ),
     skills_admin_route(

@@ -72,8 +72,17 @@ impl SkillsRepository for SqlxSkillsRepository {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
+        lifecycle_status: Option<sdkwork_skills_contract::SkillLifecycleStatus>,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
-        postgres::list_skill_packages_page(&self.pool, tenant_id, params, keyword, filter).await
+        postgres::list_skill_packages_page(
+            &self.pool,
+            tenant_id,
+            params,
+            keyword,
+            filter,
+            lifecycle_status,
+        )
+        .await
     }
 
     async fn list_featured_shelves(
@@ -216,6 +225,31 @@ impl SkillsRepository for SqlxSkillsRepository {
         Ok(result)
     }
 
+    async fn has_published_artifact(
+        &self,
+        tenant_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<bool> {
+        postgres::has_published_artifact(&self.pool, tenant_id, package_id).await
+    }
+
+    async fn set_skill_packages_status(
+        &self,
+        tenant_id: u64,
+        source_status: sdkwork_skills_contract::SkillLifecycleStatus,
+        target_status: sdkwork_skills_contract::SkillLifecycleStatus,
+    ) -> SkillsResult<u64> {
+        let moved = postgres::set_skill_packages_status(
+            &self.pool,
+            tenant_id,
+            source_status,
+            target_status,
+        )
+        .await?;
+        self.invalidate_catalog();
+        Ok(moved)
+    }
+
     async fn list_skills_page(
         &self,
         tenant_id: u64,
@@ -295,6 +329,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         visible_only: bool,
+        status: Option<i16>,
     ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
         postgres::list_categories_page(
             &self.pool,
@@ -303,8 +338,28 @@ impl SkillsRepository for SqlxSkillsRepository {
             params,
             keyword,
             visible_only,
+            status,
         )
         .await
+    }
+
+    async fn set_skill_categories_status(
+        &self,
+        tenant_id: u64,
+        category_type: Option<&str>,
+        source_status: i16,
+        target_status: i16,
+    ) -> SkillsResult<u64> {
+        let moved = postgres::set_skill_categories_status(
+            &self.pool,
+            tenant_id,
+            category_type,
+            source_status,
+            target_status,
+        )
+        .await?;
+        self.invalidate_catalog();
+        Ok(moved)
     }
 
     async fn upsert_category(

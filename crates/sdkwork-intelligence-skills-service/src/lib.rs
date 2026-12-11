@@ -46,6 +46,7 @@ pub trait SkillsRepository: Send + Sync {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
+        lifecycle_status: Option<SkillLifecycleStatus>,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)>;
     async fn list_owned_skill_packages_page(
         &self,
@@ -87,6 +88,26 @@ pub trait SkillsRepository: Send + Sync {
         package: SkillPackageRecord,
     ) -> SkillsResult<SkillPackageRecord>;
     async fn delete_skill_package(&self, tenant_id: u64, package_id: u64) -> SkillsResult<()>;
+
+    /// True when the package owns a published artifact. Enabling a package
+    /// (`disabled`/`draft`/`archived -> active`) requires one, mirroring the
+    /// create rule, so a bulk enable can never publish an uninstallable row.
+    async fn has_published_artifact(
+        &self,
+        tenant_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<bool>;
+
+    /// Tenant-wide bulk package status flip in one transaction: every live
+    /// package at `source_status` moves to `target_status` together with its
+    /// definition projection and one catalog revision bump. Returns the
+    /// number of rows moved.
+    async fn set_skill_packages_status(
+        &self,
+        tenant_id: u64,
+        source_status: SkillLifecycleStatus,
+        target_status: SkillLifecycleStatus,
+    ) -> SkillsResult<u64>;
 
     async fn list_skills_page(
         &self,
@@ -171,7 +192,18 @@ pub trait SkillsRepository: Send + Sync {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         visible_only: bool,
+        status: Option<i16>,
     ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)>;
+
+    /// Tenant-wide bulk category status flip in one statement, scoped to the
+    /// caller's own tenant rows and one category type. Returns rows moved.
+    async fn set_skill_categories_status(
+        &self,
+        tenant_id: u64,
+        category_type: Option<&str>,
+        source_status: i16,
+        target_status: i16,
+    ) -> SkillsResult<u64>;
     async fn upsert_category(
         &self,
         record: SkillCategoryRecord,
@@ -316,9 +348,10 @@ impl<R: SkillsRepository> SkillsService<R> {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
+        lifecycle_status: Option<SkillLifecycleStatus>,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
         self.repository
-            .list_skill_packages_page(tenant_id, params, keyword, filter)
+            .list_skill_packages_page(tenant_id, params, keyword, filter, lifecycle_status)
             .await
     }
 
@@ -474,12 +507,49 @@ impl<R: SkillsRepository> SkillsService<R> {
                 "existing skill package id and version are required".to_string(),
             ));
         }
+        // Enabling a package mirrors the create rule: it must own a published
+        // artifact, or the marketplace would list a row nobody can install.
+        if package.status == SkillLifecycleStatus::Active {
+            let current = self
+                .repository
+                .get_skill_package(package.tenant_id, package.id)
+                .await?;
+            if current.status != SkillLifecycleStatus::Active
+                && !self
+                    .repository
+                    .has_published_artifact(package.tenant_id, package.id)
+                    .await?
+            {
+                return Err(SkillsServiceError::InvalidArgument(
+                    "an active package requires a published artifact".to_string(),
+                ));
+            }
+        }
         self.repository.update_skill_package(package).await
     }
 
     pub async fn delete_skill_package(&self, tenant_id: u64, package_id: u64) -> SkillsResult<()> {
         self.repository
             .delete_skill_package(tenant_id, package_id)
+            .await
+    }
+
+    /// Tenant-wide bulk enable/disable. Only the `active`/`disabled` pair is
+    /// accepted, and enabling requires every moved package to own a published
+    /// artifact (the same rule as a single enable), checked in the store
+    /// transaction so a bulk flip never publishes an uninstallable row.
+    pub async fn set_skill_packages_status(
+        &self,
+        tenant_id: u64,
+        target_status: SkillLifecycleStatus,
+    ) -> SkillsResult<u64> {
+        let source_status = target_status.bulk_source_status().ok_or_else(|| {
+            SkillsServiceError::InvalidArgument(
+                "target status must be active or disabled".to_string(),
+            )
+        })?;
+        self.repository
+            .set_skill_packages_status(tenant_id, source_status, target_status)
             .await
     }
 
@@ -498,9 +568,40 @@ impl<R: SkillsRepository> SkillsService<R> {
         params: OffsetListPageParams,
         keyword: Option<&str>,
         visible_only: bool,
+        status: Option<i16>,
     ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
         self.repository
-            .list_categories_page(tenant_id, category_type, params, keyword, visible_only)
+            .list_categories_page(
+                tenant_id,
+                category_type,
+                params,
+                keyword,
+                visible_only,
+                status,
+            )
+            .await
+    }
+
+    /// Tenant-wide bulk category enable/disable. `target_status` is `1`
+    /// (enable) or `0` (disable); the source is the opposite value, so
+    /// drafts-equivalent rows outside the pair never move.
+    pub async fn set_skill_categories_status(
+        &self,
+        tenant_id: u64,
+        category_type: Option<&str>,
+        target_status: i16,
+    ) -> SkillsResult<u64> {
+        let source_status = match target_status {
+            1 => 0,
+            0 => 1,
+            _ => {
+                return Err(SkillsServiceError::InvalidArgument(
+                    "target status must be 0 (disabled) or 1 (active)".to_string(),
+                ));
+            }
+        };
+        self.repository
+            .set_skill_categories_status(tenant_id, category_type, source_status, target_status)
             .await
     }
 
@@ -645,7 +746,7 @@ impl<R: SkillsRepository> SkillsService<R> {
         };
         let (categories, _) = self
             .repository
-            .list_categories_page(tenant_id, category_type, params, None, false)
+            .list_categories_page(tenant_id, category_type, params, None, false, None)
             .await?;
         Ok(categories)
     }

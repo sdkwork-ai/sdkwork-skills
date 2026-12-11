@@ -6,6 +6,7 @@ import {
   listManagedSkillCategories,
   moveSkillCategory,
   packageManagePermissionForCategory,
+  setSkillCategoriesStatus,
   updateSkillCategory,
 } from '@sdkwork/skills-pc-admin-core';
 import { useSkillsClients, type SkillCategoryRecord } from '@sdkwork/skills-pc-core';
@@ -180,6 +181,9 @@ export function SkillCategoriesPage() {
   const [formError, setFormError] = useState<string | null>(null);
   /** Failure of the delete command, rendered inside the confirm dialog. */
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  /** Tenant-wide bulk flip awaiting confirmation, with its own dialog error. */
+  const [bulkTarget, setBulkTarget] = useState<'active' | 'disabled' | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
   const formAlertRef = useRef<HTMLDivElement | null>(null);
   // The submit buttons live in the drawer footer, outside the form element, so
   // they address their form by id.
@@ -214,8 +218,21 @@ export function SkillCategoriesPage() {
   );
 
   async function reload() {
-    const page = await listManagedSkillCategories(clients);
-    setCategories(page.items);
+    // The tree renders the whole registry, so walk the backend pages
+    // (bounded) instead of keeping the default first window only.
+    const collected: SkillCategoryRecord[] = [];
+    for (let pageNumber = 1; pageNumber <= 10; pageNumber += 1) {
+      const page = await listManagedSkillCategories(clients, {
+        page: pageNumber,
+        pageSize: 200,
+      });
+      collected.push(...page.items);
+      const total = Number(page.pageInfo.totalItems ?? collected.length);
+      if (page.items.length === 0 || !Number.isFinite(total) || collected.length >= total) {
+        break;
+      }
+    }
+    setCategories(collected);
   }
 
   useEffect(() => {
@@ -537,6 +554,34 @@ export function SkillCategoriesPage() {
     );
   }
 
+  /** Tenant-wide bulk flip for the taxonomy in view, in one backend statement. */
+  async function confirmBulkStatus() {
+    const target = bulkTarget;
+    if (!target || submitting) return;
+    setError(null);
+    setNotice(null);
+    setBulkError(null);
+    setSubmitting(true);
+    try {
+      const result = await setSkillCategoriesStatus(clients, {
+        status: target === 'active' ? 1 : 0,
+        categoryType: activeType,
+      });
+      setBulkTarget(null);
+      setNotice(
+        copy.categories.bulk.done(
+          result.updatedCount,
+          target === 'active' ? copy.categories.table.enabled : copy.categories.table.disabled,
+        ),
+      );
+      await reload();
+    } catch (cause) {
+      setBulkError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function confirmDelete() {
     const target = deleteTarget;
     if (!target || submitting) return;
@@ -566,6 +611,28 @@ export function SkillCategoriesPage() {
           <p className="admin-page-header__description">{copy.categories.description}</p>
         </div>
         <div className="admin-page-header__actions">
+          <button
+            type="button"
+            className="admin-button admin-button--secondary"
+            disabled={submitting}
+            onClick={() => {
+              setBulkError(null);
+              setBulkTarget('active');
+            }}
+          >
+            {copy.categories.bulk.enableAll}
+          </button>
+          <button
+            type="button"
+            className="admin-button admin-button--secondary"
+            disabled={submitting}
+            onClick={() => {
+              setBulkError(null);
+              setBulkTarget('disabled');
+            }}
+          >
+            {copy.categories.bulk.disableAll}
+          </button>
           <button type="button" className="admin-button admin-button--primary" onClick={openCreate}>
             {copy.categories.create}
           </button>
@@ -1239,6 +1306,34 @@ export function SkillCategoriesPage() {
         }}
         onConfirm={() => {
           void confirmDelete();
+        }}
+      />
+
+      <ConfirmModal
+        open={bulkTarget !== null}
+        title={
+          bulkTarget === 'active'
+            ? copy.categories.bulk.enableAllTitle
+            : copy.categories.bulk.disableAllTitle
+        }
+        description={
+          bulkTarget === 'active'
+            ? copy.categories.bulk.enableAllDescription(copy.categories.types[activeType])
+            : copy.categories.bulk.disableAllDescription(copy.categories.types[activeType])
+        }
+        error={bulkError}
+        confirmLabel={
+          bulkTarget === 'active' ? copy.categories.bulk.enableAll : copy.categories.bulk.disableAll
+        }
+        cancelLabel={copy.categories.drawer.cancel}
+        busy={submitting}
+        onCancel={() => {
+          if (submitting) return;
+          setBulkTarget(null);
+          setBulkError(null);
+        }}
+        onConfirm={() => {
+          void confirmBulkStatus();
         }}
       />
     </section>
