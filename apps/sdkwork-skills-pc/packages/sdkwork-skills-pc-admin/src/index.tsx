@@ -33,6 +33,7 @@ import {
   DEFAULT_ADMIN_LIST_PAGE_SIZE,
 } from './components/AdminListPagination.tsx';
 import { ConfirmModal, SurfaceDrawer } from './components/SurfaceOverlay.tsx';
+import { RowActionsMenu } from './components/RowActionsMenu.tsx';
 import { ArtifactSourceField } from './components/ArtifactSourceField.tsx';
 import { CategoryMultiSelect } from './components/CategoryMultiSelect.tsx';
 import { RoleMultiSelect } from './components/RoleMultiSelect.tsx';
@@ -76,6 +77,17 @@ export {
   ArtifactSourceField,
   type ArtifactSourceFieldProps,
 } from './components/ArtifactSourceField';
+/*
+ * The capability admin package (`@sdkwork/skills-pc-admin-skill`) renders the
+ * sibling category lists, whose action cells have to offer exactly the same
+ * overflow menu as the package catalog: one trigger per row instead of a wall
+ * of buttons, with the same commands in the same order.
+ */
+export {
+  RowActionsMenu,
+  type RowActionsMenuItem,
+  type RowActionsMenuProps,
+} from './components/RowActionsMenu';
 export { SkillsFeaturedPage } from './pages/SkillsFeaturedPage';
 
 const INPUT_CLASS =
@@ -1020,7 +1032,6 @@ export function AdminSkillsPage({
                     </td>
                     <td>
                       <div className="flex gap-2">
-                        {renderCapabilityActions(item)}
                         <button
                           type="button"
                           className="admin-button admin-button--secondary"
@@ -1048,14 +1059,22 @@ export function AdminSkillsPage({
                                 : copy.admin.table.enable}
                           </button>
                         ) : null}
-                        <button
-                          type="button"
-                          className="admin-button admin-button--danger"
+                        <RowActionsMenu
                           disabled={statusUpdatingId !== null || bulkStatusRunning}
-                          onClick={() => setDeleteTarget(item)}
+                          items={[
+                            {
+                              key: 'delete',
+                              label: copy.admin.table.delete,
+                              tone: 'danger',
+                              disabled: statusUpdatingId !== null || bulkStatusRunning,
+                              onSelect: () => setDeleteTarget(item),
+                            },
+                          ]}
+                          label={copy.admin.table.more}
+                          testId="skill-package"
                         >
-                          {copy.admin.table.delete}
-                        </button>
+                          {renderCapabilityActions(item)}
+                        </RowActionsMenu>
                       </div>
                     </td>
                   </tr>

@@ -10,7 +10,12 @@ import {
   updateSkillCategory,
 } from '@sdkwork/skills-pc-admin-core';
 import { useSkillsClients, type SkillCategoryRecord } from '@sdkwork/skills-pc-core';
-import { ConfirmModal, SurfaceDrawer, useSkillsAdminCopy } from '@sdkwork/skills-pc-admin';
+import {
+  ConfirmModal,
+  RowActionsMenu,
+  SurfaceDrawer,
+  useSkillsAdminCopy,
+} from '@sdkwork/skills-pc-admin';
 import {
   DriveUploadImage,
   type DriveUploadImageHandle,
@@ -855,41 +860,38 @@ export function SkillCategoriesPage() {
                               ? copy.categories.table.disable
                               : copy.categories.table.enable}
                           </button>
-                          <button
-                            type="button"
-                            className="admin-button admin-button--ghost"
-                            aria-label={copy.categories.table.moveUp}
-                            title={copy.categories.table.moveUp}
-                            disabled={submitting || siblingIndex <= 0}
-                            onClick={() => move(item, 'up')}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            className="admin-button admin-button--ghost"
-                            aria-label={copy.categories.table.moveDown}
-                            title={copy.categories.table.moveDown}
-                            disabled={
-                              submitting ||
-                              siblingIndex < 0 ||
-                              siblingIndex >= siblings.length - 1
-                            }
-                            onClick={() => move(item, 'down')}
-                          >
-                            ↓
-                          </button>
-                          <button
-                            type="button"
-                            className="admin-button admin-button--danger"
+                          <RowActionsMenu
                             disabled={submitting}
-                            onClick={() => {
-                              setDeleteError(null);
-                              setDeleteTarget(item);
-                            }}
-                          >
-                            {copy.categories.table.delete}
-                          </button>
+                            items={[
+                              {
+                                key: 'move-up',
+                                label: copy.categories.table.moveUp,
+                                disabled: submitting || siblingIndex <= 0,
+                                onSelect: () => move(item, 'up'),
+                              },
+                              {
+                                key: 'move-down',
+                                label: copy.categories.table.moveDown,
+                                disabled:
+                                  submitting ||
+                                  siblingIndex < 0 ||
+                                  siblingIndex >= siblings.length - 1,
+                                onSelect: () => move(item, 'down'),
+                              },
+                              {
+                                key: 'delete',
+                                label: copy.categories.table.delete,
+                                tone: 'danger',
+                                disabled: submitting,
+                                onSelect: () => {
+                                  setDeleteError(null);
+                                  setDeleteTarget(item);
+                                },
+                              },
+                            ]}
+                            label={copy.categories.table.more}
+                            testId="skill-category"
+                          />
                         </div>
                       </td>
                     </tr>
