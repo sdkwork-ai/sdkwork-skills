@@ -17,6 +17,7 @@ path = "src/lib.rs"
 axum.workspace = true
 tokio.workspace = true
 sdkwork-web-bootstrap.workspace = true
+sdkwork-utils-rust.workspace = true
 sdkwork-web-core.workspace = true
 tracing.workspace = true
 sdkwork-database-sqlx.workspace = true

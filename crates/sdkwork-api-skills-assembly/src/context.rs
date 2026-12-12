@@ -19,10 +19,12 @@ impl DomainContextInjector for SkillsDomainContextInjector {
 
         match context.api_surface {
             WebApiSurface::AppApi => {
-                let organization_id = principal
-                    .organization_id()
-                    .and_then(positive_id)
-                    .unwrap_or(0);
+                // Canonical numeric organization scope (see backend arm):
+                // string-plane enterprise ids project deterministically
+                // instead of collapsing to the tenant sentinel.
+                let organization_id =
+                    sdkwork_utils_rust::organization_scope_id(principal.organization_id())
+                        .unwrap_or(0);
                 request.extensions_mut().insert(SkillsAppRequestContext {
                     tenant_id,
                     actor_id,
@@ -38,7 +40,9 @@ impl DomainContextInjector for SkillsDomainContextInjector {
                 // makes every `Extension<SkillsBackendRequestContext>` handler
                 // extraction fail, so the whole skills admin surface answered
                 // `500` for tenant-scope operators.
-                let organization_id = positive_id(&principal.organization_scope()).unwrap_or(0);
+                let organization_id =
+                    sdkwork_utils_rust::organization_scope_id(Some(&principal.organization_scope()))
+                        .unwrap_or(0);
                 request
                     .extensions_mut()
                     .insert(SkillsBackendRequestContext {
