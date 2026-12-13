@@ -10,7 +10,10 @@
     "domain": "intelligence",
     "capability": "skills",
     "surface": "app",
-    "languages": ["rust", "typescript"],
+    "languages": [
+      "rust",
+      "typescript"
+    ],
     "generated": false,
     "manifests": [
       "agent.app.config.json",
@@ -93,6 +96,11 @@
       "file": "TYPESCRIPT_CODE_SPEC.md",
       "path": "../sdkwork-specs/TYPESCRIPT_CODE_SPEC.md",
       "purpose": "TypeScript application and tooling structure."
+    },
+    {
+      "file": "CERTIFICATE_SPEC.md",
+      "path": "../sdkwork-specs/CERTIFICATE_SPEC.md",
+      "purpose": "Certificate inventory, wildcard coverage key, issuance, renewal, and TLS serving rules."
     }
   ],
   "contracts": {
