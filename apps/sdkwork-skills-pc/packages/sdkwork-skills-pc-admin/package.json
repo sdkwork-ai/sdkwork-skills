@@ -19,7 +19,9 @@
     "@sdkwork/skills-pc-commons": "workspace:*",
     "@sdkwork/skills-pc-core": "workspace:*",
     "@sdkwork/utils": "workspace:*",
-    "react": "^19.1.0",
     "sdkwork-drive-pc-upload-image": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0"
   }
 }

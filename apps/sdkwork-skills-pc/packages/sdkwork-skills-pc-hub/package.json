@@ -14,7 +14,9 @@
   },
   "dependencies": {
     "@sdkwork/skills-pc-core": "workspace:*",
-    "react": "^19.1.0",
     "react-router-dom": "^7.6.0"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0"
   }
 }

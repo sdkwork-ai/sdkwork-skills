@@ -40,8 +40,8 @@ packages:
   - "../sdkwork-search/apps/sdkwork-search-common/packages/sdkwork-search-contracts"
 
 catalog:
-  react: ^19.2.8
-  react-dom: ^19.2.8
+  react: ^19.3.1
+  react-dom: ^19.3.1
   "@types/react": ^19.2.14
   "@types/react-dom": ^19.2.3
   typescript: ^6.0.2
