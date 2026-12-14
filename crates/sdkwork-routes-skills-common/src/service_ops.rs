@@ -1,30 +1,20 @@
+use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_intelligence_skills_service::{
     FeaturedShelfAdminRecord, SkillsRepository, SkillsService, SkillsServiceError,
     UpsertFeaturedShelfCommand,
 };
-use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
     SkillLifecycleStatus, SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
 };
+use sdkwork_utils_rust::data_visibility::{VisibilityFilter, VisibilityPolicy, VisibilityViewer};
 use sdkwork_utils_rust::{
-    offset_list_page_data, PageInfo, PageMode, SdkWorkCommandData, SdkWorkPageData,
-    SdkWorkResourceData,
+    offset_list_page_data, SdkWorkCommandData, SdkWorkPageData, SdkWorkResourceData,
 };
-use sdkwork_utils_rust::data_visibility::{
-    VisibilityFilter, VisibilityPolicy, VisibilityPolicyCache, VisibilityViewer,
-};
-use std::sync::OnceLock;
 
 use crate::commands::UpdateVisibilityPolicyCommand;
 use crate::list_query::SdkWorkListQuery;
 use crate::response::{item_data, ApiProblem, ApiResult};
-
-/// Consumer policy lookups are read-mostly; one entry per tenant.
-fn visibility_policy_cache() -> &'static VisibilityPolicyCache {
-    static POLICY_CACHE: OnceLock<VisibilityPolicyCache> = OnceLock::new();
-    POLICY_CACHE.get_or_init(|| VisibilityPolicyCache::new(30, 4096))
-}
 
 impl From<SkillsServiceError> for ApiProblem {
     fn from(error: SkillsServiceError) -> Self {
@@ -56,18 +46,13 @@ pub async fn catalog_visibility<R: SkillsRepository>(
     tenant_id: u64,
     viewer_role_codes: &[String],
 ) -> ApiResult<VisibilityFilter> {
-    let cache = visibility_policy_cache();
-    let policy = match cache.get("skills", tenant_id) {
-        Some(policy) => policy,
-        None => {
-            let record = service.get_visibility_policy(tenant_id).await?;
-            let policy = VisibilityPolicy {
-                role_restriction_enabled: record.role_restriction_enabled,
-                version: record.version,
-            };
-            cache.insert("skills", tenant_id, policy.clone());
-            policy
-        }
+    // The database is the single authority. Reading the policy on every
+    // consumer request keeps an enable/disable write immediately effective
+    // across instances; a process-local cache would leave a stale-open window.
+    let record = service.get_visibility_policy(tenant_id).await?;
+    let policy = VisibilityPolicy {
+        role_restriction_enabled: record.role_restriction_enabled,
+        version: record.version,
     };
     Ok(VisibilityFilter::new(
         &policy,
@@ -365,30 +350,99 @@ pub async fn set_skill_categories_status<R: SkillsRepository>(
     })
 }
 
-/// Curated shelves of one catalog scope.
+/// Whether a curated shelf and its governance columns are visible to one
+/// consumer.
+///
+/// The shelf audience lane is independent of its role grants: `public` and
+/// `tenant` are tenant-wide, `organization` belongs to the caller's
+/// organization, and `private` belongs to its creator. Grants only narrow the
+/// shelf further when the tenant policy is on.
+fn featured_shelf_visible_to_viewer(
+    record: &FeaturedShelfAdminRecord,
+    organization_id: u64,
+    user_id: u64,
+    visibility: &VisibilityFilter,
+) -> bool {
+    let lane_visible = match record.visibility.as_str() {
+        "public" | "tenant" => true,
+        "organization" => record.organization_id == organization_id,
+        "private" => record.created_by == user_id,
+        _ => false,
+    };
+    let role_restricted = record
+        .allowed_role_codes
+        .iter()
+        .any(|code| !code.trim().is_empty());
+    lane_visible && visibility.allows_record(role_restricted, &record.allowed_role_codes)
+}
+
+/// Curated shelves of one catalog scope for the authenticated consumer.
 ///
 /// A shelf is a single placement or a collection, and its members are package
-/// keys this catalog resolves, so the payload carries curation only.
+/// keys this catalog resolves. The shelf's own audience/role grants and every
+/// member's catalogue visibility are both applied before the page and totals
+/// are computed; shelves whose members are all hidden disappear instead of
+/// leaking their title or keys.
 pub async fn list_featured_shelves<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
+    user_id: u64,
     scope: &str,
+    query: &SdkWorkListQuery,
+    viewer_role_codes: &[String],
 ) -> ApiResult<SdkWorkPageData<FeaturedShelfRecord>> {
-    let shelves = service.list_featured_shelves(tenant_id, scope).await?;
-    let total = shelves.len() as i64;
-    let page_size = i32::try_from(total.max(1)).unwrap_or(i32::MAX);
-    Ok(SdkWorkPageData {
-        items: shelves,
-        page_info: PageInfo {
-            mode: PageMode::Offset,
-            page: Some(1),
-            page_size: Some(page_size),
-            total_items: Some(total.to_string()),
-            total_pages: Some(if total == 0 { 0 } else { 1 }),
-            next_cursor: None,
-            has_more: Some(false),
-        },
-    })
+    query.validate()?;
+    let params = query.offset_params()?;
+    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
+    let records = service
+        .list_featured_shelves_admin(tenant_id, scope)
+        .await?;
+    let keyword = query.search_keyword().map(str::to_lowercase);
+    let mut shelves = Vec::new();
+    for record in records {
+        if !featured_shelf_visible_to_viewer(&record, organization_id, user_id, &visibility) {
+            continue;
+        }
+        let mut shelf = record.shelf;
+        let shelf_items = std::mem::take(&mut shelf.items);
+        let mut items = Vec::with_capacity(shelf_items.len());
+        for item in shelf_items {
+            if service
+                .catalog_skill_package_visible(
+                    tenant_id,
+                    organization_id,
+                    user_id,
+                    item.item_key.as_str(),
+                    &visibility,
+                )
+                .await?
+            {
+                items.push(item);
+            }
+        }
+        if items.is_empty() {
+            continue;
+        }
+        shelf.items = items;
+        if let Some(keyword) = keyword.as_deref() {
+            let matches = shelf.title.to_lowercase().contains(keyword)
+                || shelf.shelf_code.to_lowercase().contains(keyword)
+                || shelf
+                    .description
+                    .as_deref()
+                    .is_some_and(|description| description.to_lowercase().contains(keyword));
+            if !matches {
+                continue;
+            }
+        }
+        shelves.push(shelf);
+    }
+    let total = i64::try_from(shelves.len()).unwrap_or(i64::MAX);
+    let offset = usize::try_from(params.offset).unwrap_or(usize::MAX);
+    let page_size = usize::try_from(params.page_size).unwrap_or(usize::MAX);
+    let items = shelves.into_iter().skip(offset).take(page_size).collect();
+    Ok(offset_list_page_data(items, total, params))
 }
 
 /// Curated shelves plus the governance columns the Admin surface edits.
@@ -688,6 +742,294 @@ pub async fn update_visibility_policy<R: SkillsRepository>(
             updated_by,
         )
         .await?;
-    visibility_policy_cache().invalidate("skills", tenant_id);
     Ok(item_data(record))
+}
+
+#[cfg(test)]
+mod tests {
+    use sdkwork_intelligence_skills_service::{
+        FeaturedShelfMemberCommand, InMemorySkillsRepository, UpsertFeaturedShelfCommand,
+    };
+    use sdkwork_skills_contract::SkillVisibility;
+    use sdkwork_utils_rust::CatalogViewQuery;
+
+    use super::*;
+
+    const TENANT: u64 = 100_001;
+    const OPERATOR: u64 = 7;
+
+    fn member(item_key: &str, sort_order: i32) -> FeaturedShelfMemberCommand {
+        FeaturedShelfMemberCommand {
+            item_key: item_key.to_string(),
+            sort_order,
+            install_with_collection: true,
+            display_name: None,
+            display_description: None,
+        }
+    }
+
+    fn shelf(
+        code: &str,
+        sort_order: i32,
+        visibility: &str,
+        roles: &[&str],
+        members: &[&str],
+    ) -> UpsertFeaturedShelfCommand {
+        UpsertFeaturedShelfCommand {
+            scope: "skill".to_string(),
+            shelf_code: code.to_string(),
+            kind: "collection".to_string(),
+            title: code.to_string(),
+            description: None,
+            title_locales: serde_json::json!({}),
+            description_locales: serde_json::json!({}),
+            artwork_url: None,
+            sort_order,
+            visibility: Some(visibility.to_string()),
+            allowed_role_codes: roles.iter().map(|role| (*role).to_string()).collect(),
+            members: members
+                .iter()
+                .enumerate()
+                .map(|(index, key)| member(key, i32::try_from(index).unwrap_or(0) * 10))
+                .collect(),
+        }
+    }
+
+    async fn seeded_service() -> SkillsService<InMemorySkillsRepository> {
+        let repository = InMemorySkillsRepository::new();
+        repository.seed_catalog_package(TENANT, "open", SkillVisibility::Public, 0, 0, &[]);
+        repository.seed_catalog_package(
+            TENANT,
+            "restricted",
+            SkillVisibility::Public,
+            0,
+            0,
+            &["org_finance".to_string()],
+        );
+        repository.seed_catalog_package(
+            TENANT,
+            "org-member",
+            SkillVisibility::Organization,
+            42,
+            0,
+            &[],
+        );
+        let service = SkillsService::new(repository);
+        for command in [
+            shelf("mixed", 10, "public", &[], &["open", "restricted"]),
+            shelf("finance-granted", 20, "public", &["org_finance"], &["open"]),
+            shelf("restricted-only", 30, "public", &[], &["restricted"]),
+            shelf("org-gated", 40, "organization", &[], &["open"]),
+            shelf("private-gated", 50, "private", &[], &["open"]),
+            shelf("org-member", 60, "public", &[], &["org-member"]),
+        ] {
+            service
+                .upsert_featured_shelf(TENANT, OPERATOR, &command)
+                .await
+                .expect("seed curated shelf");
+        }
+        service
+    }
+
+    async fn enable_policy(service: &SkillsService<InMemorySkillsRepository>) {
+        let command = UpdateVisibilityPolicyCommand {
+            role_restriction_enabled: true,
+            expected_version: 1,
+        };
+        let record = update_visibility_policy(service, TENANT, &command, OPERATOR)
+            .await
+            .expect("enable skills role restriction");
+        assert!(record.item.role_restriction_enabled);
+    }
+
+    async fn list(
+        service: &SkillsService<InMemorySkillsRepository>,
+        organization_id: u64,
+        user_id: u64,
+        roles: &[&str],
+        query: &SdkWorkListQuery,
+    ) -> SdkWorkPageData<FeaturedShelfRecord> {
+        let roles: Vec<String> = roles.iter().map(|role| (*role).to_string()).collect();
+        list_featured_shelves(
+            service,
+            TENANT,
+            organization_id,
+            user_id,
+            "skill",
+            query,
+            &roles,
+        )
+        .await
+        .expect("list visible featured shelves")
+    }
+
+    fn codes(page: &SdkWorkPageData<FeaturedShelfRecord>) -> Vec<&str> {
+        page.items
+            .iter()
+            .map(|shelf| shelf.shelf_code.as_str())
+            .collect()
+    }
+
+    fn keys(shelf: &FeaturedShelfRecord) -> Vec<&str> {
+        shelf
+            .items
+            .iter()
+            .map(|item| item.item_key.as_str())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn policy_toggle_is_immediately_effective_without_a_cache() {
+        let service = seeded_service().await;
+        let query = SdkWorkListQuery::default();
+        let before = list(&service, 0, 0, &[], &query).await;
+        assert_eq!(
+            codes(&before),
+            ["mixed", "finance-granted", "restricted-only", "org-gated"]
+        );
+        assert_eq!(keys(&before.items[0]), ["open", "restricted"]);
+
+        enable_policy(&service).await;
+        let enabled = list(&service, 0, 0, &[], &query).await;
+        assert_eq!(codes(&enabled), ["mixed", "org-gated"]);
+        assert_eq!(keys(&enabled.items[0]), ["open"]);
+
+        let disabled = update_visibility_policy(
+            &service,
+            TENANT,
+            &UpdateVisibilityPolicyCommand {
+                role_restriction_enabled: false,
+                expected_version: 1,
+            },
+            OPERATOR,
+        )
+        .await
+        .expect("disable skills role restriction");
+        assert!(!disabled.item.role_restriction_enabled);
+        let after = list(&service, 0, 0, &[], &query).await;
+        assert_eq!(codes(&after), codes(&before));
+    }
+
+    #[tokio::test]
+    async fn enabled_policy_filters_by_server_roles_and_member_visibility() {
+        let service = seeded_service().await;
+        enable_policy(&service).await;
+        let query = SdkWorkListQuery::default();
+
+        let no_roles = list(&service, 0, 0, &[], &query).await;
+        assert_eq!(codes(&no_roles), ["mixed", "org-gated"]);
+        assert_eq!(no_roles.page_info.total_items.as_deref(), Some("2"));
+
+        let finance = list(&service, 0, 0, &["org_finance"], &query).await;
+        assert_eq!(
+            codes(&finance),
+            ["mixed", "finance-granted", "restricted-only", "org-gated"]
+        );
+        assert_eq!(keys(&finance.items[0]), ["open", "restricted"]);
+        assert_eq!(finance.page_info.total_items.as_deref(), Some("4"));
+
+        let other_role = list(&service, 0, 0, &["org_auditor"], &query).await;
+        assert_eq!(codes(&other_role), ["mixed", "org-gated"]);
+
+        // Changing only the IAM viewer roles takes effect on the next read.
+        let changed = list(&service, 0, 0, &["org_finance"], &query).await;
+        assert_eq!(changed.page_info.total_items.as_deref(), Some("4"));
+    }
+
+    #[tokio::test]
+    async fn shelf_and_member_audience_lanes_are_checked_independently() {
+        let service = seeded_service().await;
+        enable_policy(&service).await;
+        let query = SdkWorkListQuery::default();
+
+        // Member package is restricted to organization 42; the shelf is public.
+        let tenant_scope = list(&service, 0, 0, &[], &query).await;
+        assert!(!codes(&tenant_scope).contains(&"org-member"));
+        let org_scope = list(&service, 42, 0, &["org_finance"], &query).await;
+        assert!(codes(&org_scope).contains(&"org-member"));
+        let org_members = org_scope
+            .items
+            .iter()
+            .find(|shelf| shelf.shelf_code == "org-member")
+            .expect("organization member shelf");
+        assert_eq!(keys(org_members), ["org-member"]);
+
+        // `organization` and `private` shelf lanes follow the stored audience
+        // columns (`organization_id` / `created_by`).
+        let cleared = list(&service, 42, 0, &["org_finance"], &query).await;
+        assert!(!codes(&cleared).contains(&"org-gated"));
+        let in_org = list(&service, 0, 0, &[], &query).await;
+        assert!(codes(&in_org).contains(&"org-gated"));
+        let owner = list(&service, 0, OPERATOR, &[], &query).await;
+        assert!(codes(&owner).contains(&"private-gated"));
+        assert!(!codes(&in_org).contains(&"private-gated"));
+    }
+
+    #[tokio::test]
+    async fn forged_query_role_codes_never_widens_the_filter() {
+        let service = seeded_service().await;
+        enable_policy(&service).await;
+        let forged = SdkWorkListQuery {
+            catalog: CatalogViewQuery {
+                category_code: None,
+                role_codes: Some("org_finance".to_string()),
+            },
+            ..SdkWorkListQuery::default()
+        };
+        let page = list(&service, 0, 0, &[], &forged).await;
+        assert_eq!(codes(&page), ["mixed", "org-gated"]);
+        assert_eq!(keys(&page.items[0]), ["open"]);
+    }
+
+    #[tokio::test]
+    async fn pagination_and_totals_come_from_the_filtered_shelves() {
+        let service = seeded_service().await;
+        enable_policy(&service).await;
+        let page = |number: i32| SdkWorkListQuery {
+            page: Some(number),
+            page_size: Some(2),
+            ..SdkWorkListQuery::default()
+        };
+        let first = list(&service, 0, 0, &["org_finance"], &page(1)).await;
+        assert_eq!(codes(&first), ["mixed", "finance-granted"]);
+        assert_eq!(first.page_info.total_items.as_deref(), Some("4"));
+        assert_eq!(first.page_info.total_pages, Some(2));
+        assert_eq!(first.page_info.has_more, Some(true));
+        let second = list(&service, 0, 0, &["org_finance"], &page(2)).await;
+        assert_eq!(codes(&second), ["restricted-only", "org-gated"]);
+        assert_eq!(second.page_info.total_items.as_deref(), Some("4"));
+        assert_eq!(second.page_info.has_more, Some(false));
+    }
+
+    #[tokio::test]
+    async fn admin_projection_stays_complete_after_policy_is_enabled() {
+        let service = seeded_service().await;
+        enable_policy(&service).await;
+        let admin =
+            list_featured_shelves_admin(&service, TENANT, "skill", &SdkWorkListQuery::default())
+                .await
+                .expect("admin featured shelves");
+        assert_eq!(admin.items.len(), 6);
+        assert_eq!(
+            admin
+                .items
+                .iter()
+                .map(|record| record.shelf.shelf_code.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "mixed",
+                "finance-granted",
+                "restricted-only",
+                "org-gated",
+                "private-gated",
+                "org-member"
+            ]
+        );
+        let mixed = admin
+            .items
+            .iter()
+            .find(|record| record.shelf.shelf_code == "mixed")
+            .expect("admin sees the mixed shelf");
+        assert_eq!(mixed.shelf.items.len(), 2);
+    }
 }

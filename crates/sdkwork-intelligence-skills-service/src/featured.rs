@@ -96,6 +96,12 @@ pub struct FeaturedShelfAdminRecord {
     pub shelf: FeaturedShelfRecord,
     pub visibility: String,
     pub allowed_role_codes: Vec<String>,
+    /// Audience columns kept internal for the consumer visibility gate. The
+    /// Admin wire contract only exposes `visibility` and `allowedRoleCodes`.
+    #[serde(skip)]
+    pub organization_id: u64,
+    #[serde(skip)]
+    pub created_by: u64,
 }
 
 impl From<FeaturedShelfAdminRecord> for FeaturedShelfRecord {

@@ -32,3 +32,22 @@ where
 {
     build_router(service)
 }
+
+#[cfg(test)]
+mod route_ownership_tests {
+    use super::app_route_manifest;
+
+    /// The platform featured surface is owned by `sdkwork-plugins` at
+    /// `GET /app/v3/api/featured_shelves`. The Skills App API must keep its
+    /// available consumer routes (`GET /app/v3/api/skills`) without claiming
+    /// that shared path; a duplicate handler would be rejected by the
+    /// composed gateway and a second route would fork route ownership.
+    #[test]
+    fn skills_app_keeps_its_catalog_route_and_not_the_shared_featured_route() {
+        let manifest = app_route_manifest();
+        assert!(manifest.match_route("GET", "/app/v3/api/skills").is_some());
+        assert!(manifest
+            .match_route("GET", "/app/v3/api/featured_shelves")
+            .is_none());
+    }
+}

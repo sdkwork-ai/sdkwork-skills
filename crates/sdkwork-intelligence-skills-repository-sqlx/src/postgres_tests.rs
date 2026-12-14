@@ -1054,6 +1054,8 @@ async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>)
     assert_eq!(stored.shelf.scope, "skill");
     assert_eq!(stored.shelf.kind, "collection");
     assert_eq!(stored.visibility, "organization");
+    assert_eq!(stored.organization_id, 0);
+    assert_eq!(stored.created_by, 7);
     assert_eq!(
         stored.allowed_role_codes,
         ["org_admin".to_string(), "org_operations".to_string()]
@@ -1116,6 +1118,43 @@ async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>)
         .await
         .expect("another tenant reads its own scope")
         .is_empty());
+
+    // A featured member key resolves through the same audience and role
+    // predicate as the marketplace package read.
+    let mut restricted_package = package(tenant_id, "featured-restricted");
+    restricted_package.allowed_role_codes = vec!["org_finance".to_string()];
+    service
+        .create_skill_package(
+            restricted_package,
+            artifact(tenant_id, 0, "featured-restricted-1.0.0"),
+        )
+        .await
+        .expect("create a role-restricted package");
+    let restricted_key = "com.sdkwork.skills.featured-restricted";
+    assert!(service
+        .catalog_skill_package_visible(tenant_id, 17, 23, restricted_key, &all_roles_visibility())
+        .await
+        .expect("read with policy off"));
+    assert!(!service
+        .catalog_skill_package_visible(
+            tenant_id,
+            17,
+            23,
+            restricted_key,
+            &role_restricted_visibility(&[]),
+        )
+        .await
+        .expect("read with no roles"));
+    assert!(service
+        .catalog_skill_package_visible(
+            tenant_id,
+            17,
+            23,
+            restricted_key,
+            &role_restricted_visibility(&["org_finance"]),
+        )
+        .await
+        .expect("read with the granted role"));
 
     // An item shelf must hold exactly one member.
     let item_without_member = service

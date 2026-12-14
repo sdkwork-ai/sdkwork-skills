@@ -193,6 +193,25 @@ impl SkillsRepository for SqlxSkillsRepository {
         .await
     }
 
+    async fn catalog_skill_package_visible(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        user_id: u64,
+        package_key: &str,
+        visibility: &VisibilityFilter,
+    ) -> SkillsResult<bool> {
+        postgres::catalog_skill_package_visible(
+            &self.pool,
+            tenant_id,
+            organization_id,
+            user_id,
+            package_key,
+            visibility,
+        )
+        .await
+    }
+
     async fn create_skill_package(
         &self,
         package: SkillPackageRecord,

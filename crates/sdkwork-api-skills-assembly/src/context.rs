@@ -175,4 +175,29 @@ mod tests {
         assert_eq!(0, app.organization_id);
         assert_eq!(30, app.actor_id);
     }
+
+    #[test]
+    fn app_surface_projects_verified_iam_roles_into_viewer_roles() {
+        let principal = WebRequestPrincipal::builder()
+            .tenant_id("100001")
+            .organization_id(Some("42".to_string()))
+            .user_id("30")
+            .app_id("sdkwork-cloudrouter")
+            .role_codes(vec!["Org_Finance".to_string(), "org_admin".to_string()])
+            .build();
+        let context = request_context(WebApiSurface::AppApi, Some(principal));
+        let mut request = Request::builder()
+            .uri("/app/v3/api/skills?role_codes=org_finance")
+            .body(Body::empty())
+            .expect("app request");
+
+        SkillsDomainContextInjector.inject(&mut request, &context);
+
+        let app = request
+            .extensions()
+            .get::<SkillsAppRequestContext>()
+            .expect("app requests must carry the skills context");
+        assert_eq!(app.viewer_role_codes, ["Org_Finance", "org_admin"]);
+        assert_eq!(42, app.organization_id);
+    }
 }

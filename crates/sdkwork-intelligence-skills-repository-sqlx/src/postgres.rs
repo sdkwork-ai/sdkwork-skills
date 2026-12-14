@@ -448,11 +448,12 @@ fn skill_packages_page_sql() -> String {
     )
 }
 
-/// Curated shelves of one scope, each with its members in curation order.
+/// Raw curated shelves of one scope, each with its members in curation order.
 ///
 /// The shelf rows carry the copy and the presentation kind; the member rows carry
 /// the package keys. Two queries and one grouping keep a catalog from loading
-/// records it did not ask for.
+/// records it did not ask for. This is not the viewer-scoped consumer read; the
+/// route layer applies shelf audience/role gates and resolves each member key.
 pub async fn list_featured_shelves(
     pool: &PgPool,
     tenant_id: u64,
@@ -488,7 +489,7 @@ async fn list_featured_shelves_inner(
     let tenant_id = uint64_to_int64(tenant_id, "tenant_id")?;
     let shelf_rows = sqlx::query(
         r#"
-        SELECT id, uuid, shelf_code, scope, kind, title, description,
+        SELECT id, uuid, shelf_code, scope, kind, title, description, organization_id, created_by,
                title_locales_json::text AS title_locales_json,
                description_locales_json::text AS description_locales_json,
                artwork_url, sort_order, visibility,
@@ -584,6 +585,14 @@ async fn list_featured_shelves_inner(
                 &allowed_role_codes,
                 "featured allowed role codes",
             )?,
+            organization_id: int64_to_uint64(
+                row.try_get("organization_id").map_err(map_sqlx)?,
+                "organization_id",
+            )?,
+            created_by: int64_to_uint64(
+                row.try_get("created_by").map_err(map_sqlx)?,
+                "created_by",
+            )?,
         });
     }
     Ok(shelves)
@@ -638,7 +647,7 @@ pub async fn upsert_featured_shelf(
             version = skills_featured_shelf.version + 1,
             updated_at = CURRENT_TIMESTAMP,
             updated_by = EXCLUDED.updated_by
-        RETURNING id, uuid, shelf_code, scope, kind, title, description,
+        RETURNING id, uuid, shelf_code, scope, kind, title, description, organization_id, created_by,
                   title_locales_json::text AS title_locales_json,
                   description_locales_json::text AS description_locales_json,
                   artwork_url, sort_order, visibility,
@@ -765,6 +774,11 @@ pub async fn upsert_featured_shelf(
             &allowed_role_codes,
             "featured allowed role codes",
         )?,
+        organization_id: int64_to_uint64(
+            row.try_get("organization_id").map_err(map_sqlx)?,
+            "organization_id",
+        )?,
+        created_by: int64_to_uint64(row.try_get("created_by").map_err(map_sqlx)?, "created_by")?,
     })
 }
 
@@ -1240,6 +1254,50 @@ pub async fn get_marketplace_skill_package(
         .map(row_to_package)
         .transpose()?
         .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))
+}
+
+/// Whether one `package_key` is a catalogue-visible package to this viewer.
+///
+/// Mirrors the audience, lifecycle and role predicate of
+/// [`get_marketplace_skill_package`], so a curated shelf item can only name a
+/// package the marketplace itself would show the caller.
+pub async fn catalog_skill_package_visible(
+    pool: &PgPool,
+    tenant_id: u64,
+    organization_id: u64,
+    user_id: u64,
+    package_key: &str,
+    visibility: &VisibilityFilter,
+) -> SkillsResult<bool> {
+    let role_predicate = visibility
+        .is_enabled()
+        .then(|| {
+            format!(
+                "AND {}",
+                role_restricted_predicate("p", "skills_visibility_grant", "$5")
+            )
+        })
+        .unwrap_or_default();
+    let sql = format!(
+        "SELECT EXISTS (
+             SELECT 1 FROM skills_package p
+             WHERE p.tenant_id = $1 AND p.package_key = $2
+               AND p.status = 1 AND p.deleted_at IS NULL
+               AND (p.visibility IN (1, 3)
+                    OR (p.visibility = 2 AND p.organization_id = $3)
+                    OR (p.visibility = 0 AND p.owner_user_id = $4))
+               {role_predicate}
+         )"
+    );
+    let mut query = sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(package_key)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
+        .bind(uint64_to_int64(user_id, "user_id")?);
+    if visibility.is_enabled() {
+        query = query.bind(visibility.viewer().role_codes().to_vec());
+    }
+    query.fetch_one(pool).await.map_err(map_sqlx)
 }
 
 /// Matching rows of the marketplace skill catalog.

@@ -1,4 +1,3 @@
-use sdkwork_featured_contract::{FeaturedShelfItemRecord, FeaturedShelfRecord};
 use std::sync::Arc;
 
 use axum::{
@@ -11,13 +10,12 @@ use sdkwork_routes_skills_common::mapper::{artifact_record, self_service_package
 use sdkwork_routes_skills_common::{
     create_artifact, create_skill_package, delete_skill_package, ensure_app_package_visible,
     finish_api_json, finish_created_api_json, finish_no_content, get_marketplace_skill_package,
-    get_skill, install_skill, list_categories, list_featured_shelves, list_hub_skills,
-    list_installable_artifacts, list_installations, list_marketplace_skill_packages,
-    list_owned_skill_packages, ok_json, parse_resource_id,
-    update_installation as update_skill_installation, update_skill_package, ApiProblem,
-    CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand,
-    SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
-    UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand,
+    get_skill, install_skill, list_categories, list_hub_skills, list_installable_artifacts,
+    list_installations, list_marketplace_skill_packages, list_owned_skill_packages, ok_json,
+    parse_resource_id, update_installation as update_skill_installation, update_skill_package,
+    ApiProblem, CreateSkillArtifactCommand, CreateSkillInstallationCommand,
+    CreateSkillPackageCommand, SdkWorkListQuery, SkillCategoryListQuery,
+    SkillInstallationListQuery, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand,
 };
 use sdkwork_skills_contract::{
     SkillCategoryType, SkillInstallationStatus, SkillInstallationSubjectKind, SkillPackageRecord,
@@ -338,41 +336,6 @@ where
     )
 }
 
-/// Query of the featured-shelves route: which catalog's curation to return.
-#[derive(Debug, Default, serde::Deserialize)]
-pub(crate) struct FeaturedScopeQuery {
-    /// A curated catalog scope; the skills catalog is the default.
-    scope: Option<String>,
-}
-
-/// The curated catalog a featured request asks for: skills unless the caller
-/// names another scope.
-fn featured_scope(query: &FeaturedScopeQuery) -> &str {
-    query.scope.as_deref().unwrap_or("skill")
-}
-
-/// Curated shelf reads are served by the platform featured-surface owner
-/// (`sdkwork-plugins`) at `GET /app/v3/api/featured_shelves`; the skills App API
-/// must not register the same path or the composed gateway router rejects the
-/// duplicate handler. The helper below stays so a skill-scoped facade can reuse
-/// it without re-deriving the default.
-#[allow(dead_code)]
-pub(crate) async fn list_catalog_featured_shelves<R>(
-    ctx: WebRequestContext,
-    State(state): State<AppState<R>>,
-    Extension(context): Extension<SkillsAppRequestContext>,
-    Query(query): Query<FeaturedScopeQuery>,
-) -> Response
-where
-    R: SkillsRepository + Send + Sync,
-{
-    let scope = featured_scope(&query);
-    finish_api_json(
-        &ctx,
-        list_featured_shelves(state.service.as_ref(), context.tenant_id, scope).await,
-    )
-}
-
 pub(crate) async fn list_skill_categories<R>(
     ctx: WebRequestContext,
     State(state): State<AppState<R>>,
@@ -643,6 +606,7 @@ mod package_visibility_tests {
 
     use async_trait::async_trait;
     use axum::http::StatusCode;
+    use sdkwork_featured_contract::FeaturedShelfRecord;
     use sdkwork_intelligence_skills_service::{
         SkillsRepository, SkillsResult, SkillsService, SkillsServiceError,
     };
@@ -833,6 +797,17 @@ mod package_visibility_tests {
             self.visible_package
                 .clone()
                 .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))
+        }
+
+        async fn catalog_skill_package_visible(
+            &self,
+            _tenant_id: u64,
+            _organization_id: u64,
+            _user_id: u64,
+            _package_key: &str,
+            _visibility: &VisibilityFilter,
+        ) -> SkillsResult<bool> {
+            unused()
         }
 
         async fn create_skill_package(
@@ -1384,21 +1359,5 @@ mod package_visibility_tests {
 
         assert_eq!(StatusCode::FORBIDDEN, response.status());
         assert_eq!(0, stub.installation_updates.load(Ordering::SeqCst));
-    }
-}
-
-#[cfg(test)]
-mod featured_scope_tests {
-    use super::*;
-
-    #[test]
-    fn featured_shelves_default_to_the_skills_catalog() {
-        assert_eq!(featured_scope(&FeaturedScopeQuery::default()), "skill");
-        assert_eq!(
-            featured_scope(&FeaturedScopeQuery {
-                scope: Some("expert".to_string())
-            }),
-            "expert"
-        );
     }
 }

@@ -127,6 +127,17 @@ impl SkillsRepository for StubSkillsRepository {
             .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))
     }
 
+    async fn catalog_skill_package_visible(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+        _user_id: u64,
+        _package_key: &str,
+        _visibility: &VisibilityFilter,
+    ) -> SkillsResult<bool> {
+        unused()
+    }
+
     async fn create_skill_package(
         &self,
         mut package: SkillPackageRecord,

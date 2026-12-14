@@ -78,6 +78,20 @@ pub trait SkillsRepository: Send + Sync {
         package_id: u64,
         visibility: &VisibilityFilter,
     ) -> SkillsResult<SkillPackageRecord>;
+    /// True when a `package_key` resolves to an active marketplace package for
+    /// this viewer: same catalogue audience and role predicate as
+    /// [`Self::get_marketplace_skill_package`], without projecting the row.
+    ///
+    /// Featured-shelf members are package keys, so the consumer path resolves
+    /// each key through this gate instead of trusting the curation row.
+    async fn catalog_skill_package_visible(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        user_id: u64,
+        package_key: &str,
+        visibility: &VisibilityFilter,
+    ) -> SkillsResult<bool>;
     async fn create_skill_package(
         &self,
         package: SkillPackageRecord,
@@ -145,7 +159,10 @@ pub trait SkillsRepository: Send + Sync {
         tenant_id: u64,
         category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord>;
-    /// Curated shelves of one scope, in curation order, each with its members.
+    /// Raw curated shelves of one scope, in curation order, each with its
+    /// members. This store projection does not apply viewer visibility; the
+    /// consumer read in `sdkwork-routes-skills-common` applies the shelf and
+    /// member audience/role gates.
     ///
     /// Curation is its own model: a shelf is a single placement or a collection,
     /// and its members are package keys this catalog resolves. A deployment with
@@ -157,8 +174,8 @@ pub trait SkillsRepository: Send + Sync {
     ) -> SkillsResult<Vec<FeaturedShelfRecord>>;
 
     /// Curated shelves of one scope with the visibility and role columns Admin
-    /// edits. The consuming App surface keeps using [`Self::list_featured_shelves`],
-    /// which projects the shared contract record only.
+    /// edits. Consumer surfaces must apply their viewer gates before returning
+    /// curation to callers.
     async fn list_featured_shelves_admin(
         &self,
         tenant_id: u64,
@@ -434,6 +451,25 @@ impl<R: SkillsRepository> SkillsService<R> {
                 organization_id,
                 user_id,
                 package_id,
+                visibility,
+            )
+            .await
+    }
+
+    pub async fn catalog_skill_package_visible(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        user_id: u64,
+        package_key: &str,
+        visibility: &VisibilityFilter,
+    ) -> SkillsResult<bool> {
+        self.repository
+            .catalog_skill_package_visible(
+                tenant_id,
+                organization_id,
+                user_id,
+                package_key,
                 visibility,
             )
             .await

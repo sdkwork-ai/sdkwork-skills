@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
+    SkillPackageRecord, SkillRecord, SkillVisibility, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -33,7 +33,18 @@ pub struct InMemorySkillsRepository {
 struct InMemoryState {
     /// Curated shelves by `(tenant, scope)`, each with its members.
     featured_shelves: HashMap<(u64, String), Vec<FeaturedShelfAdminRecord>>,
+    /// Last policy written per tenant; absent means the default (off, v1).
+    visibility_policies: HashMap<u64, VisibilityPolicyRecord>,
+    /// Active packages the catalogue can resolve by `package_key`.
+    catalog_packages: HashMap<(u64, String), CatalogPackageAccess>,
     next_id: u64,
+}
+
+struct CatalogPackageAccess {
+    organization_id: u64,
+    owner_user_id: u64,
+    visibility: SkillVisibility,
+    allowed_role_codes: Vec<String>,
 }
 
 impl InMemorySkillsRepository {
@@ -57,8 +68,35 @@ impl InMemorySkillsRepository {
                     shelf,
                     visibility: "public".to_string(),
                     allowed_role_codes: Vec::new(),
+                    organization_id: 0,
+                    created_by: 0,
                 })
                 .collect(),
+        );
+    }
+
+    /// Seeds one active marketplace package for featured-member visibility
+    /// tests. The caller chooses the audience lane and role grants.
+    pub fn seed_catalog_package(
+        &self,
+        tenant_id: u64,
+        package_key: &str,
+        visibility: SkillVisibility,
+        organization_id: u64,
+        owner_user_id: u64,
+        allowed_role_codes: &[String],
+    ) {
+        let mut state = self.state.lock().expect("in-memory skills store poisoned");
+        state.catalog_packages.insert(
+            (tenant_id, package_key.to_string()),
+            CatalogPackageAccess {
+                organization_id,
+                owner_user_id,
+                visibility,
+                allowed_role_codes: sdkwork_skills_contract::normalize_allowed_role_codes(
+                    allowed_role_codes,
+                ),
+            },
         );
     }
 
@@ -130,6 +168,33 @@ impl SkillsRepository for InMemorySkillsRepository {
         unsupported("get_marketplace_skill_package")
     }
 
+    async fn catalog_skill_package_visible(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        user_id: u64,
+        package_key: &str,
+        visibility: &VisibilityFilter,
+    ) -> SkillsResult<bool> {
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        let Some(package) = state
+            .catalog_packages
+            .get(&(tenant_id, package_key.to_string()))
+        else {
+            return Ok(false);
+        };
+        let lane_visible = match package.visibility {
+            SkillVisibility::Tenant | SkillVisibility::Public => true,
+            SkillVisibility::Organization => package.organization_id == organization_id,
+            SkillVisibility::Private => package.owner_user_id == user_id,
+        };
+        let role_restricted = package
+            .allowed_role_codes
+            .iter()
+            .any(|code| !code.trim().is_empty());
+        Ok(lane_visible && visibility.allows_record(role_restricted, &package.allowed_role_codes))
+    }
+
     async fn create_skill_package(
         &self,
         _package: SkillPackageRecord,
@@ -186,28 +251,57 @@ impl SkillsRepository for InMemorySkillsRepository {
         unsupported("get_skill")
     }
 
-    async fn get_visibility_policy(&self, _tenant_id: u64) -> SkillsResult<VisibilityPolicyRecord> {
-        Ok(VisibilityPolicyRecord {
-            role_restriction_enabled: false,
-            version: 1,
-            updated_at: String::new(),
-            updated_by: 0,
-        })
+    async fn get_visibility_policy(&self, tenant_id: u64) -> SkillsResult<VisibilityPolicyRecord> {
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        Ok(state
+            .visibility_policies
+            .get(&tenant_id)
+            .cloned()
+            .unwrap_or(VisibilityPolicyRecord {
+                role_restriction_enabled: false,
+                version: 1,
+                updated_at: String::new(),
+                updated_by: 0,
+            }))
     }
 
     async fn update_visibility_policy(
         &self,
-        _tenant_id: u64,
+        tenant_id: u64,
         role_restriction_enabled: bool,
-        _expected_version: u64,
+        expected_version: u64,
         updated_by: u64,
     ) -> SkillsResult<VisibilityPolicyRecord> {
-        Ok(VisibilityPolicyRecord {
-            role_restriction_enabled,
-            version: 2,
-            updated_at: String::new(),
-            updated_by,
-        })
+        let mut state = self.state.lock().expect("in-memory skills store poisoned");
+        let record = match state.visibility_policies.get_mut(&tenant_id) {
+            None if expected_version > 1 => {
+                return Err(SkillsServiceError::Conflict(
+                    "visibility policy was created concurrently".to_string(),
+                ));
+            }
+            None => {
+                let record = VisibilityPolicyRecord {
+                    role_restriction_enabled,
+                    version: 1,
+                    updated_at: String::new(),
+                    updated_by,
+                };
+                state.visibility_policies.insert(tenant_id, record.clone());
+                record
+            }
+            Some(record) if record.version != expected_version => {
+                return Err(SkillsServiceError::Conflict(
+                    "visibility policy version changed".to_string(),
+                ));
+            }
+            Some(record) => {
+                record.role_restriction_enabled = role_restriction_enabled;
+                record.version += 1;
+                record.updated_by = updated_by;
+                record.clone()
+            }
+        };
+        Ok(record)
     }
 
     async fn get_category(
@@ -247,7 +341,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn upsert_featured_shelf(
         &self,
         tenant_id: u64,
-        _operator_id: u64,
+        operator_id: u64,
         command: &UpsertFeaturedShelfCommand,
     ) -> SkillsResult<FeaturedShelfAdminRecord> {
         let mut state = self.state.lock().expect("in-memory skills store poisoned");
@@ -290,6 +384,8 @@ impl SkillsRepository for InMemorySkillsRepository {
             allowed_role_codes: sdkwork_skills_contract::normalize_allowed_role_codes(
                 &command.allowed_role_codes,
             ),
+            organization_id: 0,
+            created_by: operator_id,
         };
         match existing {
             Some(index) => shelves[index] = record.clone(),
