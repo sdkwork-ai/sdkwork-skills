@@ -15,7 +15,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_marketplace"
       },
       {
         "code": "skills.packages.install",
@@ -24,7 +25,8 @@
         "action": "install",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_packages"
       },
       {
         "code": "skills.packages.create",
@@ -33,7 +35,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_packages"
       },
       {
         "code": "skills.packages.update",
@@ -42,7 +45,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_packages"
       },
       {
         "code": "skills.packages.delete",
@@ -51,7 +55,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_packages"
       },
       {
         "code": "skills.artifacts.create",
@@ -60,7 +65,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_artifacts"
       },
       {
         "code": "skills.packages.manage",
@@ -69,7 +75,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_packages"
       },
       {
         "code": "skills.categories.manage",
@@ -78,7 +85,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_categories"
       },
       {
         "code": "skills.capabilities.manage",
@@ -87,7 +95,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_capabilities"
       },
       {
         "code": "skills.artifacts.manage",
@@ -96,7 +105,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_artifacts"
       },
       {
         "code": "skills.installations.read",
@@ -105,7 +115,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_installations"
       },
       {
         "code": "skills.installations.manage",
@@ -114,12 +125,69 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "skills.skills_installations"
       }
     ],
     "openapiAuthorities": [
       "sdkwork-skills-app-api",
       "sdkwork-skills-backend-api"
+    ],
+    "groups": [
+      {
+        "code": "skills.skills_artifacts",
+        "name": "Artifacts",
+        "description": "Permission bundle owned by skills for artifacts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "skills.skills_capabilities",
+        "name": "Capabilities",
+        "description": "Permission bundle owned by skills for capabilities",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "skills.skills_categories",
+        "name": "Categories",
+        "description": "Permission bundle owned by skills for categories",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "skills.skills_installations",
+        "name": "Installations",
+        "description": "Permission bundle owned by skills for installations",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "skills.skills_marketplace",
+        "name": "Marketplace",
+        "description": "Permission bundle owned by skills for marketplace",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "skills.skills_packages",
+        "name": "Packages",
+        "description": "Permission bundle owned by skills for packages",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
     ]
   },
   "roles": {
