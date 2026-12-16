@@ -14,7 +14,7 @@ pub use ports::{
     DenyExternalInstallationTargets, SkillInstallationTargetAuthorizer, SkillsAppRequestContext,
 };
 pub use routes::{build_router, build_router_with_target_authorizer, router};
-pub use upload::SkillArchiveStore;
+pub use sdkwork_routes_skills_common::SkillArchiveStore;
 
 use std::sync::Arc;
 

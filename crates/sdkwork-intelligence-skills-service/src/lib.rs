@@ -43,6 +43,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn list_skill_packages_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
@@ -51,6 +52,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn list_owned_skill_packages_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         owner_user_id: u64,
         params: OffsetListPageParams,
         keyword: Option<&str>,
@@ -58,6 +60,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn get_skill_package(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
     ) -> SkillsResult<SkillPackageRecord>;
     async fn list_marketplace_skill_packages_page(
@@ -101,7 +104,12 @@ pub trait SkillsRepository: Send + Sync {
         &self,
         package: SkillPackageRecord,
     ) -> SkillsResult<SkillPackageRecord>;
-    async fn delete_skill_package(&self, tenant_id: u64, package_id: u64) -> SkillsResult<()>;
+    async fn delete_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<()>;
 
     /// True when the package owns a published artifact. Enabling a package
     /// (`disabled`/`draft`/`archived -> active`) requires one, mirroring the
@@ -109,6 +117,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn has_published_artifact(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
     ) -> SkillsResult<bool>;
 
@@ -119,6 +128,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn set_skill_packages_status(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         source_status: SkillLifecycleStatus,
         target_status: SkillLifecycleStatus,
     ) -> SkillsResult<u64>;
@@ -143,12 +153,17 @@ pub trait SkillsRepository: Send + Sync {
     ) -> SkillsResult<SkillRecord>;
 
     /// The tenant's role-restriction policy for this catalog.
-    async fn get_visibility_policy(&self, tenant_id: u64) -> SkillsResult<VisibilityPolicyRecord>;
+    async fn get_visibility_policy(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+    ) -> SkillsResult<VisibilityPolicyRecord>;
     /// Updates the policy with optimistic concurrency (`expected_version = 0`
     /// creates the first row).
     async fn update_visibility_policy(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         role_restriction_enabled: bool,
         expected_version: u64,
         updated_by: u64,
@@ -157,6 +172,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn get_category(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord>;
     /// Raw curated shelves of one scope, in curation order, each with its
@@ -170,6 +186,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn list_featured_shelves(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfRecord>>;
 
@@ -179,6 +196,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn list_featured_shelves_admin(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>>;
 
@@ -190,6 +208,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn upsert_featured_shelf(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         operator_id: u64,
         command: &UpsertFeaturedShelfCommand,
     ) -> SkillsResult<FeaturedShelfAdminRecord>;
@@ -198,6 +217,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn delete_featured_shelf(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
         shelf_code: &str,
     ) -> SkillsResult<()>;
@@ -205,6 +225,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn list_categories_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_type: &str,
         params: OffsetListPageParams,
         keyword: Option<&str>,
@@ -217,6 +238,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn set_skill_categories_status(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_type: Option<&str>,
         source_status: i16,
         target_status: i16,
@@ -228,24 +250,35 @@ pub trait SkillsRepository: Send + Sync {
     async fn delete_category(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord>;
     /// Rewrites one sibling group's order from the caller-computed set.
-    async fn apply_category_order(&self, tenant_id: u64, orders: &[(u64, i32)])
-        -> SkillsResult<()>;
+    async fn apply_category_order(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        orders: &[(u64, i32)],
+    ) -> SkillsResult<()>;
     /// Number of live skills filed under one category.
-    async fn count_skills_in_category(&self, tenant_id: u64, category_id: u64)
-        -> SkillsResult<i64>;
+    async fn count_skills_in_category(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        category_id: u64,
+    ) -> SkillsResult<i64>;
 
     async fn list_capabilities_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         params: OffsetListPageParams,
         keyword: Option<&str>,
     ) -> SkillsResult<(Vec<SkillCapabilityRecord>, i64)>;
     async fn get_capability(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         capability_id: u64,
     ) -> SkillsResult<SkillCapabilityRecord>;
     async fn upsert_capability(
@@ -256,6 +289,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn list_artifacts_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
         params: OffsetListPageParams,
     ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)>;
@@ -263,6 +297,7 @@ pub trait SkillsRepository: Send + Sync {
     async fn get_artifact(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
         artifact_id: u64,
     ) -> SkillsResult<SkillArtifactRecord>;
@@ -276,6 +311,8 @@ pub trait SkillsRepository: Send + Sync {
     ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)>;
     async fn create_artifact(
         &self,
+        tenant_id: u64,
+        organization_id: u64,
         artifact: SkillArtifactRecord,
     ) -> SkillsResult<SkillArtifactRecord>;
 
@@ -362,35 +399,51 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn list_skill_packages_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
         lifecycle_status: Option<SkillLifecycleStatus>,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
         self.repository
-            .list_skill_packages_page(tenant_id, params, keyword, filter, lifecycle_status)
+            .list_skill_packages_page(
+                tenant_id,
+                organization_id,
+                params,
+                keyword,
+                filter,
+                lifecycle_status,
+            )
             .await
     }
 
     pub async fn list_owned_skill_packages_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         owner_user_id: u64,
         params: OffsetListPageParams,
         keyword: Option<&str>,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
         self.repository
-            .list_owned_skill_packages_page(tenant_id, owner_user_id, params, keyword)
+            .list_owned_skill_packages_page(
+                tenant_id,
+                organization_id,
+                owner_user_id,
+                params,
+                keyword,
+            )
             .await
     }
 
     pub async fn get_skill_package(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
     ) -> SkillsResult<SkillPackageRecord> {
         self.repository
-            .get_skill_package(tenant_id, package_id)
+            .get_skill_package(tenant_id, organization_id, package_id)
             .await
     }
 
@@ -401,6 +454,7 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn list_featured_shelves(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
         const SCOPES: [&str; 4] = ["plugin", "skill", "mcp", "expert"];
@@ -410,7 +464,7 @@ impl<R: SkillsRepository> SkillsService<R> {
             )));
         }
         self.repository
-            .list_featured_shelves(tenant_id, scope)
+            .list_featured_shelves(tenant_id, organization_id, scope)
             .await
     }
 
@@ -478,13 +532,17 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn get_visibility_policy(
         &self,
         tenant_id: u64,
+        organization_id: u64,
     ) -> SkillsResult<VisibilityPolicyRecord> {
-        self.repository.get_visibility_policy(tenant_id).await
+        self.repository
+            .get_visibility_policy(tenant_id, organization_id)
+            .await
     }
 
     pub async fn update_visibility_policy(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         role_restriction_enabled: bool,
         expected_version: u64,
         updated_by: u64,
@@ -492,6 +550,7 @@ impl<R: SkillsRepository> SkillsService<R> {
         self.repository
             .update_visibility_policy(
                 tenant_id,
+                organization_id,
                 role_restriction_enabled,
                 expected_version,
                 updated_by,
@@ -548,12 +607,12 @@ impl<R: SkillsRepository> SkillsService<R> {
         if package.status == SkillLifecycleStatus::Active {
             let current = self
                 .repository
-                .get_skill_package(package.tenant_id, package.id)
+                .get_skill_package(package.tenant_id, package.organization_id, package.id)
                 .await?;
             if current.status != SkillLifecycleStatus::Active
                 && !self
                     .repository
-                    .has_published_artifact(package.tenant_id, package.id)
+                    .has_published_artifact(package.tenant_id, package.organization_id, package.id)
                     .await?
             {
                 return Err(SkillsServiceError::InvalidArgument(
@@ -564,9 +623,14 @@ impl<R: SkillsRepository> SkillsService<R> {
         self.repository.update_skill_package(package).await
     }
 
-    pub async fn delete_skill_package(&self, tenant_id: u64, package_id: u64) -> SkillsResult<()> {
+    pub async fn delete_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<()> {
         self.repository
-            .delete_skill_package(tenant_id, package_id)
+            .delete_skill_package(tenant_id, organization_id, package_id)
             .await
     }
 
@@ -577,6 +641,7 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn set_skill_packages_status(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         target_status: SkillLifecycleStatus,
     ) -> SkillsResult<u64> {
         let source_status = target_status.bulk_source_status().ok_or_else(|| {
@@ -585,21 +650,25 @@ impl<R: SkillsRepository> SkillsService<R> {
             )
         })?;
         self.repository
-            .set_skill_packages_status(tenant_id, source_status, target_status)
+            .set_skill_packages_status(tenant_id, organization_id, source_status, target_status)
             .await
     }
 
     pub async fn get_category(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord> {
-        self.repository.get_category(tenant_id, category_id).await
+        self.repository
+            .get_category(tenant_id, organization_id, category_id)
+            .await
     }
 
     pub async fn list_categories_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_type: &str,
         params: OffsetListPageParams,
         keyword: Option<&str>,
@@ -609,6 +678,7 @@ impl<R: SkillsRepository> SkillsService<R> {
         self.repository
             .list_categories_page(
                 tenant_id,
+                organization_id,
                 category_type,
                 params,
                 keyword,
@@ -624,6 +694,7 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn set_skill_categories_status(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_type: Option<&str>,
         target_status: i16,
     ) -> SkillsResult<u64> {
@@ -637,7 +708,13 @@ impl<R: SkillsRepository> SkillsService<R> {
             }
         };
         self.repository
-            .set_skill_categories_status(tenant_id, category_type, source_status, target_status)
+            .set_skill_categories_status(
+                tenant_id,
+                organization_id,
+                category_type,
+                source_status,
+                target_status,
+            )
             .await
     }
 
@@ -652,7 +729,11 @@ impl<R: SkillsRepository> SkillsService<R> {
             ));
         }
         let categories = self
-            .categories_for_type(record.tenant_id, record.category_type.as_str())
+            .categories_for_type(
+                record.tenant_id,
+                record.organization_id,
+                record.category_type.as_str(),
+            )
             .await?;
         validation::validate_category_placement(&categories, 0, record.parent_id)?;
         let mut record = record;
@@ -672,7 +753,11 @@ impl<R: SkillsRepository> SkillsService<R> {
             ));
         }
         let categories = self
-            .categories_for_type(record.tenant_id, record.category_type.as_str())
+            .categories_for_type(
+                record.tenant_id,
+                record.organization_id,
+                record.category_type.as_str(),
+            )
             .await?;
         validation::validate_category_placement(&categories, record.id, record.parent_id)?;
         let mut record = record;
@@ -689,16 +774,20 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn delete_category(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord> {
-        let record = self.repository.get_category(tenant_id, category_id).await?;
+        let record = self
+            .repository
+            .get_category(tenant_id, organization_id, category_id)
+            .await?;
         let categories = self
-            .categories_for_type(tenant_id, record.category_type.as_str())
+            .categories_for_type(tenant_id, organization_id, record.category_type.as_str())
             .await?;
         let descendants = validation::descendant_category_ids(&categories, category_id);
         let referenced = self
             .repository
-            .count_skills_in_category(tenant_id, category_id)
+            .count_skills_in_category(tenant_id, organization_id, category_id)
             .await?;
         if referenced > 0 || !descendants.is_empty() {
             return Err(SkillsServiceError::InvalidArgument(format!(
@@ -707,7 +796,7 @@ impl<R: SkillsRepository> SkillsService<R> {
             )));
         }
         self.repository
-            .delete_category(tenant_id, category_id)
+            .delete_category(tenant_id, organization_id, category_id)
             .await
     }
 
@@ -715,12 +804,16 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn move_category(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_id: u64,
         direction: SkillCategoryMoveDirection,
     ) -> SkillsResult<()> {
-        let record = self.repository.get_category(tenant_id, category_id).await?;
+        let record = self
+            .repository
+            .get_category(tenant_id, organization_id, category_id)
+            .await?;
         let categories = self
-            .categories_for_type(tenant_id, record.category_type.as_str())
+            .categories_for_type(tenant_id, organization_id, record.category_type.as_str())
             .await?;
         let mut siblings = categories
             .iter()
@@ -765,7 +858,7 @@ impl<R: SkillsRepository> SkillsService<R> {
             })
             .collect::<Vec<_>>();
         self.repository
-            .apply_category_order(tenant_id, &orders)
+            .apply_category_order(tenant_id, organization_id, &orders)
             .await
     }
 
@@ -773,6 +866,7 @@ impl<R: SkillsRepository> SkillsService<R> {
     async fn categories_for_type(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_type: &str,
     ) -> SkillsResult<Vec<SkillCategoryRecord>> {
         let params = OffsetListPageParams {
@@ -782,7 +876,15 @@ impl<R: SkillsRepository> SkillsService<R> {
         };
         let (categories, _) = self
             .repository
-            .list_categories_page(tenant_id, category_type, params, None, false, None)
+            .list_categories_page(
+                tenant_id,
+                organization_id,
+                category_type,
+                params,
+                None,
+                false,
+                None,
+            )
             .await?;
         Ok(categories)
     }
@@ -790,21 +892,23 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn list_capabilities_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         params: OffsetListPageParams,
         keyword: Option<&str>,
     ) -> SkillsResult<(Vec<SkillCapabilityRecord>, i64)> {
         self.repository
-            .list_capabilities_page(tenant_id, params, keyword)
+            .list_capabilities_page(tenant_id, organization_id, params, keyword)
             .await
     }
 
     pub async fn get_capability(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         capability_id: u64,
     ) -> SkillsResult<SkillCapabilityRecord> {
         self.repository
-            .get_capability(tenant_id, capability_id)
+            .get_capability(tenant_id, organization_id, capability_id)
             .await
     }
 
@@ -837,17 +941,19 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn list_artifacts_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
         params: OffsetListPageParams,
     ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)> {
         self.repository
-            .list_artifacts_page(tenant_id, package_id, params)
+            .list_artifacts_page(tenant_id, organization_id, package_id, params)
             .await
     }
 
     pub async fn get_artifact(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
         artifact_id: u64,
     ) -> SkillsResult<SkillArtifactRecord> {
@@ -857,7 +963,7 @@ impl<R: SkillsRepository> SkillsService<R> {
             ));
         }
         self.repository
-            .get_artifact(tenant_id, package_id, artifact_id)
+            .get_artifact(tenant_id, organization_id, package_id, artifact_id)
             .await
     }
 
@@ -882,10 +988,19 @@ impl<R: SkillsRepository> SkillsService<R> {
 
     pub async fn create_artifact(
         &self,
+        tenant_id: u64,
+        organization_id: u64,
         artifact: SkillArtifactRecord,
     ) -> SkillsResult<SkillArtifactRecord> {
         validation::validate_artifact_record(&artifact)?;
-        self.repository.create_artifact(artifact).await
+        if artifact.tenant_id != tenant_id {
+            return Err(SkillsServiceError::InvalidArgument(
+                "artifact tenant_id must match the caller tenant".to_string(),
+            ));
+        }
+        self.repository
+            .create_artifact(tenant_id, organization_id, artifact)
+            .await
     }
 
     pub async fn install_skill(

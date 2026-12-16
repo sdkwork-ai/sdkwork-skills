@@ -317,7 +317,7 @@ async fn verify_marketplace_and_subject_installations(
     );
 
     let (packages, package_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 1), None, &CatalogViewFilter::all_data(), None)
+        .list_skill_packages_page(tenant_id, 0, page(1, 1), None, &CatalogViewFilter::all_data(), None)
         .await
         .expect("list package page");
     assert_eq!(packages.len(), 1);
@@ -339,7 +339,7 @@ async fn verify_marketplace_and_subject_installations(
     assert_eq!(skill_total, 2);
 
     let (artifacts, artifact_total) = service
-        .list_artifacts_page(tenant_id, first.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 0, first.id, page(1, 10))
         .await
         .expect("list immutable artifacts");
     assert_eq!(artifact_total, 1);
@@ -398,13 +398,13 @@ async fn verify_marketplace_and_subject_installations(
     assert_eq!(skill.install_count, 4);
 
     let duplicate = service
-        .create_artifact(artifact(tenant_id, first.id, "1.0.0"))
+        .create_artifact(tenant_id, 0, artifact(tenant_id, first.id, "1.0.0"))
         .await
         .expect_err("artifact versions are immutable and unique per package");
     assert!(matches!(duplicate, SkillsServiceError::Conflict(_)));
 
     let wrong_tenant = service
-        .get_skill_package(tenant_id + 1, first.id)
+        .get_skill_package(tenant_id + 1, 0, first.id)
         .await
         .expect_err("tenant isolation must hide another tenant package");
     assert!(matches!(wrong_tenant, SkillsServiceError::NotFound(_)));
@@ -445,7 +445,7 @@ async fn verify_optimistic_updates_and_soft_delete(service: &SkillsService<SqlxS
         .await
         .expect("create package");
     let (artifacts, _) = service
-        .list_artifacts_page(tenant_id, package.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 0, package.id, page(1, 10))
         .await
         .expect("list package artifact");
     service
@@ -460,11 +460,11 @@ async fn verify_optimistic_updates_and_soft_delete(service: &SkillsService<SqlxS
         .expect("install before package deletion");
 
     service
-        .delete_skill_package(tenant_id, package.id)
+        .delete_skill_package(tenant_id, 0, package.id)
         .await
         .expect("soft delete package aggregate");
     let deleted = service
-        .get_skill_package(tenant_id, package.id)
+        .get_skill_package(tenant_id, 0, package.id)
         .await
         .expect_err("soft-deleted package is not retrievable");
     assert!(matches!(deleted, SkillsServiceError::NotFound(_)));
@@ -503,7 +503,7 @@ async fn verify_installable_artifact_visibility(service: &SkillsService<SqlxSkil
     let mut draft = artifact(tenant_id, created.id, "1.1.0");
     draft.status = SkillArtifactStatus::Draft;
     service
-        .create_artifact(draft)
+        .create_artifact(tenant_id, 0, draft)
         .await
         .expect("create unpublished artifact");
 
@@ -577,13 +577,13 @@ async fn verify_database_integrity(service: &SkillsService<SqlxSkillsRepository>
         .await
         .expect("create second package");
     let first_artifact_id = service
-        .list_artifacts_page(tenant_id, first.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 0, first.id, page(1, 10))
         .await
         .expect("list first package artifacts")
         .0[0]
         .id;
     let second_artifact_id = service
-        .list_artifacts_page(tenant_id, second.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 0, second.id, page(1, 10))
         .await
         .expect("list second package artifacts")
         .0[0]
@@ -674,7 +674,7 @@ async fn verify_concurrent_installation(
         .await
         .expect("create package");
     let artifact_id = service
-        .list_artifacts_page(tenant_id, created.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 0, created.id, page(1, 10))
         .await
         .expect("list package artifacts")
         .0[0]
@@ -776,14 +776,14 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
 
     let all_data = CatalogViewFilter::all_data();
     let (_, all_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 10), None, &all_data, None)
+        .list_skill_packages_page(tenant_id, 0, page(1, 10), None, &all_data, None)
         .await
         .expect("list every package");
     assert_eq!(all_total, 3);
 
     let coding_only = CatalogViewFilter::from_query(Some("coding"), None);
     let (coding_packages, coding_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 10), None, &coding_only, None)
+        .list_skill_packages_page(tenant_id, 0, page(1, 10), None, &coding_only, None)
         .await
         .expect("list coding packages");
     assert_eq!(coding_total, 2);
@@ -794,6 +794,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
     let (_, coding_upper_total) = service
         .list_skill_packages_page(
             tenant_id,
+            0,
             page(1, 10),
             None,
             &CatalogViewFilter::from_query(Some("CODING"), None),
@@ -805,7 +806,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
 
     let operations_scope = CatalogViewFilter::from_query(None, Some("org_operations"));
     let (operations_packages, operations_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 10), None, &operations_scope, None)
+        .list_skill_packages_page(tenant_id, 0, page(1, 10), None, &operations_scope, None)
         .await
         .expect("list packages inside the operations role scope");
     assert_eq!(operations_total, 2);
@@ -816,6 +817,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
     let (_, finance_total) = service
         .list_skill_packages_page(
             tenant_id,
+            0,
             page(1, 10),
             None,
             &CatalogViewFilter::from_query(None, Some("ORG_FINANCE")),
@@ -827,7 +829,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
 
     let combined = CatalogViewFilter::from_query(Some("coding"), Some("org_operations"));
     let (combined_packages, combined_total) = service
-        .list_skill_packages_page(tenant_id, page(1, 10), None, &combined, None)
+        .list_skill_packages_page(tenant_id, 0, page(1, 10), None, &combined, None)
         .await
         .expect("compose the category and role filters");
     assert_eq!(combined_total, 1);
@@ -883,7 +885,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
         .all(|item| item.allowed_role_codes.is_empty()));
 
     let (visible_categories, visible_total) = service
-        .list_categories_page(tenant_id, "skill_market", page(1, 10), None, true, None)
+        .list_categories_page(tenant_id, 0, "skill_market", page(1, 10), None, true, None)
         .await
         .expect("list visible catalog categories");
     assert_eq!(visible_total, 2);
@@ -892,7 +894,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
         .all(|item| item.visible && item.status == 1));
 
     let (admin_categories, admin_total) = service
-        .list_categories_page(tenant_id, "skill_market", page(1, 10), None, false, None)
+        .list_categories_page(tenant_id, 0, "skill_market", page(1, 10), None, false, None)
         .await
         .expect("list every catalog category for the admin surface");
     assert_eq!(admin_total, 4);
@@ -917,7 +919,7 @@ async fn verify_installation_lifecycle(service: &SkillsService<SqlxSkillsReposit
         .await
         .expect("create lifecycle package");
     let artifact_id = service
-        .list_artifacts_page(tenant_id, created.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 0, created.id, page(1, 10))
         .await
         .expect("list lifecycle artifacts")
         .0[0]
@@ -1039,6 +1041,7 @@ async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>)
     let stored = service
         .upsert_featured_shelf(
             tenant_id,
+            0,
             7,
             &featured_command(
                 "collection",
@@ -1078,6 +1081,7 @@ async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>)
     let replaced = service
         .upsert_featured_shelf(
             tenant_id,
+            0,
             7,
             &featured_command(
                 "collection",
@@ -1093,7 +1097,7 @@ async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>)
     assert_eq!(stored.shelf.uuid, replaced.shelf.uuid);
 
     let admin = service
-        .list_featured_shelves_admin(tenant_id, "skill")
+        .list_featured_shelves_admin(tenant_id, 0, "skill")
         .await
         .expect("read the admin projection");
     assert_eq!(1, admin.len(), "a repeated put never duplicates a shelf");
@@ -1109,12 +1113,12 @@ async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>)
     );
 
     let consumer = service
-        .list_featured_shelves(tenant_id, "skill")
+        .list_featured_shelves(tenant_id, 0, "skill")
         .await
         .expect("read the consumer projection");
     assert_eq!(1, consumer.len());
     assert!(service
-        .list_featured_shelves(tenant_id + 1, "skill")
+        .list_featured_shelves(tenant_id + 1, 0, "skill")
         .await
         .expect("another tenant reads its own scope")
         .is_empty());
@@ -1158,7 +1162,7 @@ async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>)
 
     // An item shelf must hold exactly one member.
     let item_without_member = service
-        .upsert_featured_shelf(tenant_id, 7, &featured_command("item", Vec::new()))
+        .upsert_featured_shelf(tenant_id, 0, 7, &featured_command("item", Vec::new()))
         .await;
     assert!(matches!(
         item_without_member,
@@ -1166,11 +1170,11 @@ async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>)
     ));
 
     service
-        .delete_featured_shelf(tenant_id, "skill", "editor-picks")
+        .delete_featured_shelf(tenant_id, 0, "skill", "editor-picks")
         .await
         .expect("delete the curated shelf");
     assert!(service
-        .list_featured_shelves_admin(tenant_id, "skill")
+        .list_featured_shelves_admin(tenant_id, 0, "skill")
         .await
         .expect("read the shelves after delete")
         .is_empty());
@@ -1453,6 +1457,7 @@ async fn verify_disabled_package_catalog_visibility(
     service
         .upsert_featured_shelf(
             tenant_id,
+            0,
             23,
             &featured_command(
                 "collection",
@@ -1504,7 +1509,7 @@ async fn verify_disabled_package_catalog_visibility(
     assert!(matches!(detail, Err(SkillsServiceError::NotFound(_))));
 
     let shelves = service
-        .list_featured_shelves(tenant_id, "skill")
+        .list_featured_shelves(tenant_id, 0, "skill")
         .await
         .expect("list public featured shelves");
     assert!(
@@ -1512,7 +1517,7 @@ async fn verify_disabled_package_catalog_visibility(
         "the disabled package must not remain in the storefront shelf"
     );
     let admin_shelves = service
-        .list_featured_shelves_admin(tenant_id, "skill")
+        .list_featured_shelves_admin(tenant_id, 0, "skill")
         .await
         .expect("list admin featured shelves");
     assert_eq!(

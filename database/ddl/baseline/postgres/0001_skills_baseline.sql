@@ -533,7 +533,7 @@ CREATE TABLE IF NOT EXISTS skills_featured_shelf (
     updated_by BIGINT NOT NULL DEFAULT 0,
     deleted_at TIMESTAMPTZ,
     UNIQUE (uuid),
-    UNIQUE (tenant_id, scope, shelf_code),
+    CONSTRAINT uk_skills_featured_shelf_tenant_org_scope_code UNIQUE (tenant_id, organization_id, scope, shelf_code),
     CONSTRAINT ck_skills_featured_shelf_scope
         CHECK (scope IN ('plugin', 'skill', 'mcp', 'expert')),
     CONSTRAINT ck_skills_featured_shelf_kind
@@ -677,7 +677,7 @@ CREATE TABLE IF NOT EXISTS skills_featured_shelf (
     updated_by BIGINT NOT NULL DEFAULT 0,
     deleted_at TIMESTAMPTZ,
     UNIQUE (uuid),
-    UNIQUE (tenant_id, scope, shelf_code),
+    CONSTRAINT uk_skills_featured_shelf_tenant_org_scope_code UNIQUE (tenant_id, organization_id, scope, shelf_code),
     CONSTRAINT ck_skills_featured_shelf_scope
         CHECK (scope IN ('plugin', 'skill', 'mcp', 'expert')),
     CONSTRAINT ck_skills_featured_shelf_kind
@@ -748,11 +748,13 @@ COMMIT;
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS skills_visibility_policy (
-    tenant_id                BIGINT NOT NULL PRIMARY KEY,
+    tenant_id                BIGINT NOT NULL,
+    organization_id          BIGINT NOT NULL DEFAULT 0,
     role_restriction_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     version                  BIGINT NOT NULL DEFAULT 1,
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_by               BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (tenant_id, organization_id),
     CONSTRAINT ck_skills_visibility_policy_version CHECK (version > 0)
 );
 
@@ -1069,5 +1071,80 @@ CREATE INDEX IF NOT EXISTS idx_skill_catalog_card_rank
 CREATE INDEX IF NOT EXISTS idx_skill_catalog_card_visibility
     ON skill_catalog_card (tenant_id)
     WHERE visibility NOT IN (1, 3);
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0013_skills_artifact_source_integrity.up.sql
+-- sdkwork:migration
+-- id: 0013_skills_artifact_source_integrity
+-- engine: postgres
+-- module: sdkwork-skills
+-- purpose: Make the legacy checksum/size columns a faithful projection of
+--   source_json for archive-backed artifacts and pin the upload descriptor
+--   shape at the database boundary: an `upload` row must carry the
+--   content-addressed storage key ("<sha256>.zip"), the same checksum in the
+--   column, and a size inside the service's 10 MiB archive bound.
+-- reversible: true
+-- rollback: down-migration (constraints only; backfilled columns stay)
+-- transactional: true
+-- lock: lightweight
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+
+BEGIN;
+
+UPDATE skills_artifact
+SET artifact_ref = COALESCE(artifact_ref, NULLIF(source_json::jsonb ->> 'storageKey', '')),
+    checksum_sha256 = COALESCE(checksum_sha256, NULLIF(source_json::jsonb ->> 'checksumSha256', '')),
+    size_bytes = COALESCE(
+        size_bytes,
+        CASE
+            WHEN source_json::jsonb ->> 'sizeBytes' ~ '^[0-9]+$'
+            THEN (source_json::jsonb ->> 'sizeBytes')::bigint
+        END
+    )
+WHERE source_json::jsonb ->> 'kind' = 'upload';
+
+UPDATE skills_artifact
+SET checksum_sha256 = COALESCE(checksum_sha256, NULLIF(source_json::jsonb ->> 'checksumSha256', '')),
+    size_bytes = COALESCE(
+        size_bytes,
+        CASE
+            WHEN source_json::jsonb ->> 'sizeBytes' ~ '^[0-9]+$'
+            THEN (source_json::jsonb ->> 'sizeBytes')::bigint
+        END
+    )
+WHERE source_json::jsonb ->> 'kind' = 'drive_file';
+
+ALTER TABLE skills_artifact DROP CONSTRAINT IF EXISTS ck_skills_artifact_upload_source;
+ALTER TABLE skills_artifact ADD CONSTRAINT ck_skills_artifact_upload_source CHECK (
+    (source_json::jsonb ->> 'kind') IS DISTINCT FROM 'upload'
+    OR (
+        source_json::jsonb ->> 'storageKey' ~ '^[0-9a-f]{64}\.zip$'
+        AND source_json::jsonb ->> 'storageKey' = (source_json::jsonb ->> 'checksumSha256') || '.zip'
+        AND source_json::jsonb ->> 'checksumSha256' ~ '^[0-9a-f]{64}$'
+        AND (source_json::jsonb ->> 'sizeBytes') ~ '^[0-9]+$'
+        AND (source_json::jsonb ->> 'sizeBytes')::bigint BETWEEN 1 AND 10485760
+        AND checksum_sha256 = source_json::jsonb ->> 'checksumSha256'
+        AND size_bytes = (source_json::jsonb ->> 'sizeBytes')::bigint
+        AND artifact_ref = source_json::jsonb ->> 'storageKey'
+    )
+);
+
+ALTER TABLE skills_artifact DROP CONSTRAINT IF EXISTS ck_skills_artifact_drive_file_source;
+ALTER TABLE skills_artifact ADD CONSTRAINT ck_skills_artifact_drive_file_source CHECK (
+    (source_json::jsonb ->> 'kind') IS DISTINCT FROM 'drive_file'
+    OR (
+        source_json::jsonb ->> 'checksumSha256' ~ '^[0-9a-f]{64}$'
+        AND checksum_sha256 = source_json::jsonb ->> 'checksumSha256'
+        AND (
+            (source_json::jsonb ->> 'sizeBytes') IS NULL
+            OR (
+                (source_json::jsonb ->> 'sizeBytes') ~ '^[0-9]+$'
+                AND size_bytes = (source_json::jsonb ->> 'sizeBytes')::bigint
+            )
+        )
+    )
+);
 
 COMMIT;

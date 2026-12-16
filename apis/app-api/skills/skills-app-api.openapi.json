@@ -2666,7 +2666,7 @@
             "x-sdkwork-rust-type": "u64"
           }
         },
-        "description": "A ZIP archive uploaded through the Skills App API and stored by this service. The checksum is the SHA-256 of the uploaded archive bytes."
+        "description": "A ZIP archive uploaded through the Skills App API or the Backend API and stored by this service. The checksum is the SHA-256 of the uploaded archive bytes."
       },
       "SkillArtifactSource": {
         "oneOf": [

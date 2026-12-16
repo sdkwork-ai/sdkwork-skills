@@ -1,9 +1,15 @@
+pub mod archive;
 mod commands;
 mod list_query;
 pub mod mapper;
 mod response;
 mod service_ops;
 
+pub use archive::{
+    archive_file_stem, decode_skill_archive, ensure_uploaded_archive_stored, inspect_skill_archive,
+    prepare_stored_archive, sha256_hex, SkillArchiveError, SkillArchiveMetadata, SkillArchiveStore,
+    StoredSkillArchive, UploadedSkillArchive,
+};
 pub use commands::{
     CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
     CreateSkillInstallationCommand, CreateSkillPackageCommand, MoveSkillCategoryCommand,
@@ -11,6 +17,7 @@ pub use commands::{
     SetSkillPackagesStatusCommand, SkillCategoryMoveDirection, SkillInstallationTargetCommand,
     UpdateOwnSkillPackageCommand, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand,
     UpdateSkillInstallationCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand,
+    UploadSkillArchiveCommand,
 };
 pub use list_query::{
     FeaturedShelfListQuery, SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,

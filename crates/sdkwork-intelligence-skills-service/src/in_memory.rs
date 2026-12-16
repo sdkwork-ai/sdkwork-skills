@@ -31,10 +31,10 @@ pub struct InMemorySkillsRepository {
 
 #[derive(Default)]
 struct InMemoryState {
-    /// Curated shelves by `(tenant, scope)`, each with its members.
-    featured_shelves: HashMap<(u64, String), Vec<FeaturedShelfAdminRecord>>,
-    /// Last policy written per tenant; absent means the default (off, v1).
-    visibility_policies: HashMap<u64, VisibilityPolicyRecord>,
+    /// Curated shelves by `(tenant, organization, scope)`, each with its members.
+    featured_shelves: HashMap<(u64, u64, String), Vec<FeaturedShelfAdminRecord>>,
+    /// Last policy written per `(tenant, organization)`; absent means the default (off, v1).
+    visibility_policies: HashMap<(u64, u64), VisibilityPolicyRecord>,
     /// Active packages the catalogue can resolve by `package_key`.
     catalog_packages: HashMap<(u64, String), CatalogPackageAccess>,
     next_id: u64,
@@ -56,19 +56,20 @@ impl InMemorySkillsRepository {
     pub fn seed_featured_shelves(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
         shelves: Vec<FeaturedShelfRecord>,
     ) {
         let mut state = self.state.lock().expect("in-memory skills store poisoned");
         state.featured_shelves.insert(
-            (tenant_id, scope.to_string()),
+            (tenant_id, organization_id, scope.to_string()),
             shelves
                 .into_iter()
                 .map(|shelf| FeaturedShelfAdminRecord {
                     shelf,
                     visibility: "public".to_string(),
                     allowed_role_codes: Vec::new(),
-                    organization_id: 0,
+                    organization_id,
                     created_by: 0,
                 })
                 .collect(),
@@ -118,6 +119,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn list_skill_packages_page(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
         _filter: &CatalogViewFilter,
@@ -129,6 +131,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn list_owned_skill_packages_page(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _owner_user_id: u64,
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
@@ -139,6 +142,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn get_skill_package(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _package_id: u64,
     ) -> SkillsResult<SkillPackageRecord> {
         unsupported("get_skill_package")
@@ -210,17 +214,28 @@ impl SkillsRepository for InMemorySkillsRepository {
         unsupported("update_skill_package")
     }
 
-    async fn delete_skill_package(&self, _tenant_id: u64, _package_id: u64) -> SkillsResult<()> {
+    async fn delete_skill_package(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+        _package_id: u64,
+    ) -> SkillsResult<()> {
         unsupported("delete_skill_package")
     }
 
-    async fn has_published_artifact(&self, _tenant_id: u64, _package_id: u64) -> SkillsResult<bool> {
+    async fn has_published_artifact(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+        _package_id: u64,
+    ) -> SkillsResult<bool> {
         unsupported("has_published_artifact")
     }
 
     async fn set_skill_packages_status(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _source_status: sdkwork_skills_contract::SkillLifecycleStatus,
         _target_status: sdkwork_skills_contract::SkillLifecycleStatus,
     ) -> SkillsResult<u64> {
@@ -251,11 +266,15 @@ impl SkillsRepository for InMemorySkillsRepository {
         unsupported("get_skill")
     }
 
-    async fn get_visibility_policy(&self, tenant_id: u64) -> SkillsResult<VisibilityPolicyRecord> {
+    async fn get_visibility_policy(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+    ) -> SkillsResult<VisibilityPolicyRecord> {
         let state = self.state.lock().expect("in-memory skills store poisoned");
         Ok(state
             .visibility_policies
-            .get(&tenant_id)
+            .get(&(tenant_id, organization_id))
             .cloned()
             .unwrap_or(VisibilityPolicyRecord {
                 role_restriction_enabled: false,
@@ -268,12 +287,16 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn update_visibility_policy(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         role_restriction_enabled: bool,
         expected_version: u64,
         updated_by: u64,
     ) -> SkillsResult<VisibilityPolicyRecord> {
         let mut state = self.state.lock().expect("in-memory skills store poisoned");
-        let record = match state.visibility_policies.get_mut(&tenant_id) {
+        let record = match state
+            .visibility_policies
+            .get_mut(&(tenant_id, organization_id))
+        {
             None if expected_version > 1 => {
                 return Err(SkillsServiceError::Conflict(
                     "visibility policy was created concurrently".to_string(),
@@ -286,7 +309,9 @@ impl SkillsRepository for InMemorySkillsRepository {
                     updated_at: String::new(),
                     updated_by,
                 };
-                state.visibility_policies.insert(tenant_id, record.clone());
+                state
+                    .visibility_policies
+                    .insert((tenant_id, organization_id), record.clone());
                 record
             }
             Some(record) if record.version != expected_version => {
@@ -307,6 +332,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn get_category(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord> {
         unsupported("get_category")
@@ -315,10 +341,11 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn list_featured_shelves(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
         Ok(self
-            .list_featured_shelves_admin(tenant_id, scope)
+            .list_featured_shelves_admin(tenant_id, organization_id, scope)
             .await?
             .into_iter()
             .map(|record| record.shelf)
@@ -328,12 +355,13 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn list_featured_shelves_admin(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
         let state = self.state.lock().expect("in-memory skills store poisoned");
         Ok(state
             .featured_shelves
-            .get(&(tenant_id, scope.to_string()))
+            .get(&(tenant_id, organization_id, scope.to_string()))
             .cloned()
             .unwrap_or_default())
     }
@@ -341,11 +369,12 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn upsert_featured_shelf(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         operator_id: u64,
         command: &UpsertFeaturedShelfCommand,
     ) -> SkillsResult<FeaturedShelfAdminRecord> {
         let mut state = self.state.lock().expect("in-memory skills store poisoned");
-        let key = (tenant_id, command.scope.clone());
+        let key = (tenant_id, organization_id, command.scope.clone());
         // Take the shelf list out of the map so the new id counter stays
         // borrow-free while the record is assembled.
         let mut shelves = state.featured_shelves.remove(&key).unwrap_or_default();
@@ -384,7 +413,7 @@ impl SkillsRepository for InMemorySkillsRepository {
             allowed_role_codes: sdkwork_skills_contract::normalize_allowed_role_codes(
                 &command.allowed_role_codes,
             ),
-            organization_id: 0,
+            organization_id,
             created_by: operator_id,
         };
         match existing {
@@ -404,13 +433,14 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn delete_featured_shelf(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
         shelf_code: &str,
     ) -> SkillsResult<()> {
         let mut state = self.state.lock().expect("in-memory skills store poisoned");
         if let Some(shelves) = state
             .featured_shelves
-            .get_mut(&(tenant_id, scope.to_string()))
+            .get_mut(&(tenant_id, organization_id, scope.to_string()))
         {
             // Members live inside the shelf record, so dropping the shelf drops
             // the whole member set with it.
@@ -422,6 +452,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn list_categories_page(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_type: &str,
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
@@ -434,6 +465,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn set_skill_categories_status(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_type: Option<&str>,
         _source_status: i16,
         _target_status: i16,
@@ -451,6 +483,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn delete_category(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord> {
         unsupported("delete_category")
@@ -459,6 +492,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn apply_category_order(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _orders: &[(u64, i32)],
     ) -> SkillsResult<()> {
         unsupported("apply_category_order")
@@ -467,6 +501,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn count_skills_in_category(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_id: u64,
     ) -> SkillsResult<i64> {
         unsupported("count_skills_in_category")
@@ -475,6 +510,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn list_capabilities_page(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
     ) -> SkillsResult<(Vec<SkillCapabilityRecord>, i64)> {
@@ -484,6 +520,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn get_capability(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _capability_id: u64,
     ) -> SkillsResult<SkillCapabilityRecord> {
         unsupported("get_capability")
@@ -499,6 +536,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn list_artifacts_page(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _package_id: u64,
         _params: OffsetListPageParams,
     ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)> {
@@ -508,6 +546,7 @@ impl SkillsRepository for InMemorySkillsRepository {
     async fn get_artifact(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _package_id: u64,
         _artifact_id: u64,
     ) -> SkillsResult<SkillArtifactRecord> {
@@ -527,6 +566,8 @@ impl SkillsRepository for InMemorySkillsRepository {
 
     async fn create_artifact(
         &self,
+        _tenant_id: u64,
+        _organization_id: u64,
         _artifact: SkillArtifactRecord,
     ) -> SkillsResult<SkillArtifactRecord> {
         unsupported("create_artifact")

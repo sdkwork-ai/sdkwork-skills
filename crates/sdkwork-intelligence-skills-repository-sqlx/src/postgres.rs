@@ -4,9 +4,9 @@ use sdkwork_intelligence_skills_service::{
     FeaturedShelfAdminRecord, SkillsResult, SkillsServiceError, UpsertFeaturedShelfCommand,
 };
 use sdkwork_skills_contract::{
-    normalize_allowed_role_codes, SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord,
-    SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord, SkillRecord,
-    VisibilityPolicyRecord,
+    normalize_allowed_role_codes, SkillArtifactRecord, SkillArtifactSource, SkillCapabilityRecord,
+    SkillCategoryRecord, SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord,
+    SkillRecord, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::{role_restricted_predicate, VisibilityFilter};
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams, LIST_TOTAL_SQL_COLUMN};
@@ -438,7 +438,8 @@ fn skill_packages_page_sql() -> String {
     format!(
         "SELECT package_rows.*, COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
          FROM ({PACKAGE_SELECT}
-               WHERE p.tenant_id = $1 AND p.deleted_at IS NULL AND p.status <> 4
+               WHERE p.tenant_id = $1 AND p.organization_id = $8
+                 AND p.deleted_at IS NULL AND p.status <> 4
                  AND ($2 = '%' OR p.display_name ILIKE $2 OR p.package_key ILIKE $2 OR p.code ILIKE $2)
                  AND {category_predicate}
                  AND {role_predicate}
@@ -457,9 +458,10 @@ fn skill_packages_page_sql() -> String {
 pub async fn list_featured_shelves(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     scope: &str,
 ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
-    Ok(list_featured_shelves_inner(pool, tenant_id, scope, true)
+    Ok(list_featured_shelves_inner(pool, tenant_id, organization_id, scope, true)
         .await?
         .into_iter()
         .map(|record| record.shelf)
@@ -475,14 +477,16 @@ pub async fn list_featured_shelves(
 pub async fn list_featured_shelves_admin(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     scope: &str,
 ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
-    list_featured_shelves_inner(pool, tenant_id, scope, false).await
+    list_featured_shelves_inner(pool, tenant_id, organization_id, scope, false).await
 }
 
 async fn list_featured_shelves_inner(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     scope: &str,
     catalog_only: bool,
 ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
@@ -495,12 +499,14 @@ async fn list_featured_shelves_inner(
                artwork_url, sort_order, visibility,
                allowed_role_codes_json::text AS allowed_role_codes_json
         FROM skills_featured_shelf
-        WHERE tenant_id = $1 AND scope = $2 AND lifecycle_status = 1
+        WHERE tenant_id = $1 AND scope = $2
+          AND organization_id IN (0, $3) AND lifecycle_status = 1
         ORDER BY sort_order ASC, shelf_code ASC
         "#,
     )
     .bind(tenant_id)
     .bind(scope)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_all(pool)
     .await
     .map_err(map_sqlx)?;
@@ -516,6 +522,7 @@ async fn list_featured_shelves_inner(
         FROM skills_featured_shelf_item AS item
         JOIN skills_featured_shelf AS shelf ON shelf.id = item.featured_id
         WHERE shelf.tenant_id = $1 AND shelf.scope = $2
+          AND shelf.organization_id IN (0, $4)
           AND shelf.lifecycle_status = 1 AND item.lifecycle_status = 1
           AND (
               (NOT $3 OR $2 <> 'skill')
@@ -533,6 +540,7 @@ async fn list_featured_shelves_inner(
     .bind(tenant_id)
     .bind(scope)
     .bind(catalog_only)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_all(pool)
     .await
     .map_err(map_sqlx)?;
@@ -608,6 +616,7 @@ pub async fn upsert_featured_shelf(
     pool: &PgPool,
     id_generator: &SnowflakeIdGenerator,
     tenant_id: u64,
+    organization_id: u64,
     operator_id: u64,
     command: &UpsertFeaturedShelfCommand,
 ) -> SkillsResult<FeaturedShelfAdminRecord> {
@@ -630,9 +639,9 @@ pub async fn upsert_featured_shelf(
             title_locales_json, description_locales_json, artwork_url, sort_order, visibility,
             allowed_role_codes_json, version, created_by, updated_by
         )
-        VALUES ($1, $2, $3, 0, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12, $13,
+        VALUES ($1, $2, $3, $16, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12, $13,
                 $14::jsonb, 1, $15, $15)
-        ON CONFLICT (tenant_id, scope, shelf_code) DO UPDATE SET
+        ON CONFLICT (tenant_id, organization_id, scope, shelf_code) DO UPDATE SET
             kind = EXCLUDED.kind,
             title = EXCLUDED.title,
             description = EXCLUDED.description,
@@ -669,6 +678,7 @@ pub async fn upsert_featured_shelf(
     .bind(visibility)
     .bind(roles)
     .bind(operator_id)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_one(&mut *tx)
     .await
     .map_err(map_sqlx)?;
@@ -786,6 +796,7 @@ pub async fn upsert_featured_shelf(
 pub async fn delete_featured_shelf(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     scope: &str,
     shelf_code: &str,
 ) -> SkillsResult<()> {
@@ -797,21 +808,24 @@ pub async fn delete_featured_shelf(
         WHERE featured_id IN (
             SELECT id FROM skills_featured_shelf
             WHERE tenant_id = $1 AND scope = $2 AND shelf_code = $3
+              AND organization_id = $4
         )
         "#,
     )
     .bind(tenant_id)
     .bind(scope)
     .bind(shelf_code)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .execute(&mut *tx)
     .await
     .map_err(map_sqlx)?;
     sqlx::query(
-        "DELETE FROM skills_featured_shelf WHERE tenant_id = $1 AND scope = $2 AND shelf_code = $3",
+        "DELETE FROM skills_featured_shelf WHERE tenant_id = $1 AND scope = $2 AND shelf_code = $3 AND organization_id = $4",
     )
     .bind(tenant_id)
     .bind(scope)
     .bind(shelf_code)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .execute(&mut *tx)
     .await
     .map_err(map_sqlx)?;
@@ -828,6 +842,7 @@ fn json_from_text(input: &str, field: &str) -> SkillsResult<serde_json::Value> {
 pub async fn list_skill_packages_page(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     params: OffsetListPageParams,
     keyword: Option<&str>,
     filter: &CatalogViewFilter,
@@ -843,6 +858,7 @@ pub async fn list_skill_packages_page(
         .bind(filter.category_code())
         .bind(filter.role_codes().to_vec())
         .bind(lifecycle_code)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
         .fetch_all(pool)
         .await
         .map_err(map_sqlx)?;
@@ -856,6 +872,7 @@ pub async fn list_skill_packages_page(
             .bind(filter.category_code())
             .bind(filter.role_codes().to_vec())
             .bind(lifecycle_code)
+            .bind(uint64_to_int64(organization_id, "organization_id")?)
             .fetch_optional(pool)
             .await
             .map_err(map_sqlx)?;
@@ -869,7 +886,8 @@ fn owned_skill_packages_page_sql() -> String {
     format!(
         "SELECT package_rows.*, COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
          FROM ({PACKAGE_SELECT}
-               WHERE p.tenant_id = $1 AND p.owner_user_id = $2 AND p.deleted_at IS NULL
+               WHERE p.tenant_id = $1 AND p.owner_user_id = $2
+                 AND p.organization_id = $6 AND p.deleted_at IS NULL
                  AND p.status <> 4
                  AND ($3 = '%' OR p.display_name ILIKE $3 OR p.package_key ILIKE $3 OR p.code ILIKE $3)
          ) package_rows
@@ -880,6 +898,7 @@ fn owned_skill_packages_page_sql() -> String {
 pub async fn list_owned_skill_packages_page(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     owner_user_id: u64,
     params: OffsetListPageParams,
     keyword: Option<&str>,
@@ -891,6 +910,7 @@ pub async fn list_owned_skill_packages_page(
         .bind(search_pattern(keyword))
         .bind(params.page_size)
         .bind(params.offset)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
         .fetch_all(pool)
         .await
         .map_err(map_sqlx)?;
@@ -902,6 +922,7 @@ pub async fn list_owned_skill_packages_page(
             .bind(search_pattern(keyword))
             .bind(1_i64)
             .bind(0_i64)
+            .bind(uint64_to_int64(organization_id, "organization_id")?)
             .fetch_optional(pool)
             .await
             .map_err(map_sqlx)?;
@@ -913,14 +934,17 @@ pub async fn list_owned_skill_packages_page(
 pub async fn get_skill_package(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     package_id: u64,
 ) -> SkillsResult<SkillPackageRecord> {
     let sql = format!(
-        "{PACKAGE_SELECT} WHERE p.tenant_id = $1 AND p.id = $2 AND p.deleted_at IS NULL LIMIT 1"
+        "{PACKAGE_SELECT} WHERE p.tenant_id = $1 AND p.id = $2
+         AND p.organization_id = $3 AND p.deleted_at IS NULL LIMIT 1"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
         .bind(uint64_to_int64(package_id, "package_id")?)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
         .fetch_optional(pool)
         .await
         .map_err(map_sqlx)?;
@@ -938,12 +962,14 @@ pub async fn get_skill_package(
 pub async fn get_visibility_policy(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
 ) -> SkillsResult<VisibilityPolicyRecord> {
     let row = sqlx::query(
         "SELECT role_restriction_enabled, version, updated_at, updated_by
-         FROM skills_visibility_policy WHERE tenant_id = $1",
+         FROM skills_visibility_policy WHERE tenant_id = $1 AND organization_id = $2",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_optional(pool)
     .await
     .map_err(map_sqlx)?;
@@ -973,16 +999,20 @@ pub async fn get_visibility_policy(
 pub async fn update_visibility_policy(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     role_restriction_enabled: bool,
     expected_version: u64,
     updated_by: u64,
 ) -> SkillsResult<VisibilityPolicyRecord> {
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
     let tenant = uint64_to_int64(tenant_id, "tenant_id")?;
+    let organization = uint64_to_int64(organization_id, "organization_id")?;
     let existing = sqlx::query_scalar::<_, i64>(
-        "SELECT version FROM skills_visibility_policy WHERE tenant_id = $1 FOR UPDATE",
+        "SELECT version FROM skills_visibility_policy
+         WHERE tenant_id = $1 AND organization_id = $2 FOR UPDATE",
     )
     .bind(tenant)
+    .bind(organization)
     .fetch_optional(&mut *tx)
     .await
     .map_err(map_sqlx)?;
@@ -996,10 +1026,11 @@ pub async fn update_visibility_policy(
         None => {
             sqlx::query(
                 "INSERT INTO skills_visibility_policy
-                     (tenant_id, role_restriction_enabled, version, updated_at, updated_by)
-                 VALUES ($1, $2, 1, CURRENT_TIMESTAMP, $3)",
+                     (tenant_id, organization_id, role_restriction_enabled, version, updated_at, updated_by)
+                 VALUES ($1, $2, $3, 1, CURRENT_TIMESTAMP, $4)",
             )
             .bind(tenant)
+            .bind(organization)
             .bind(role_restriction_enabled)
             .bind(uint64_to_int64(updated_by, "updated_by")?)
             .execute(&mut *tx)
@@ -1014,13 +1045,14 @@ pub async fn update_visibility_policy(
         Some(_) => {
             sqlx::query(
                 "UPDATE skills_visibility_policy
-                 SET role_restriction_enabled = $2,
+                 SET role_restriction_enabled = $3,
                      version = version + 1,
                      updated_at = CURRENT_TIMESTAMP,
-                     updated_by = $3
-                 WHERE tenant_id = $1",
+                     updated_by = $4
+                 WHERE tenant_id = $1 AND organization_id = $2",
             )
             .bind(tenant)
+            .bind(organization)
             .bind(role_restriction_enabled)
             .bind(uint64_to_int64(updated_by, "updated_by")?)
             .execute(&mut *tx)
@@ -1029,7 +1061,7 @@ pub async fn update_visibility_policy(
         }
     }
 
-    let record = get_visibility_policy_in_tx(&mut tx, tenant_id).await?;
+    let record = get_visibility_policy_in_tx(&mut tx, tenant_id, organization_id).await?;
     tx.commit().await.map_err(map_sqlx)?;
     Ok(record)
 }
@@ -1037,12 +1069,14 @@ pub async fn update_visibility_policy(
 async fn get_visibility_policy_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: u64,
+    organization_id: u64,
 ) -> SkillsResult<VisibilityPolicyRecord> {
     let row = sqlx::query(
         "SELECT role_restriction_enabled, version, updated_at, updated_by
-         FROM skills_visibility_policy WHERE tenant_id = $1",
+         FROM skills_visibility_policy WHERE tenant_id = $1 AND organization_id = $2",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_one(&mut **tx)
     .await
     .map_err(map_sqlx)?;
@@ -1415,9 +1449,9 @@ const CATALOG_CARD_PAGE_SQL: &str = concat!(
 /// Whole-tenant card read for the process snapshot: the same projection in the
 /// same `catalog_rank` order, with no limit or offset.
 pub(crate) const CATALOG_CARD_SNAPSHOT_SQL: &str = concat!(
-"SELECT ",
-catalog_card_columns!(),
-"
+    "SELECT ",
+    catalog_card_columns!(),
+    "
 FROM skill_catalog_card
 WHERE tenant_id = $1 AND catalog_rank <= $2
 ORDER BY catalog_rank"
@@ -1769,6 +1803,7 @@ fn page<T>(
 pub async fn get_category(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     category_id: u64,
 ) -> SkillsResult<SkillCategoryRecord> {
     let row = sqlx::query(
@@ -1777,10 +1812,12 @@ pub async fn get_category(
                 permission_code, visible, status, version,
                 created_at, updated_at
          FROM skills_category
-         WHERE id=$1 AND tenant_id IN (0,$2) AND deleted_at IS NULL LIMIT 1",
+         WHERE id=$1 AND tenant_id IN (0,$2) AND organization_id IN (0,$3)
+           AND deleted_at IS NULL LIMIT 1",
     )
     .bind(uint64_to_int64(category_id, "category_id")?)
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_optional(pool)
     .await
     .map_err(map_sqlx)?;
@@ -1799,7 +1836,8 @@ fn categories_page_sql() -> String {
                 created_at, updated_at,
                 COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
          FROM skills_category
-         WHERE category_type = $1 AND tenant_id IN (0, $2) AND deleted_at IS NULL
+         WHERE category_type = $1 AND tenant_id IN (0, $2)
+           AND organization_id IN (0, $8) AND deleted_at IS NULL
            AND ($3 = '%' OR name ILIKE $3 OR code ILIKE $3)
            AND (NOT $6::boolean OR (visible = 1 AND status = 1))
            AND ($7::smallint IS NULL OR status = $7)
@@ -1810,6 +1848,7 @@ fn categories_page_sql() -> String {
 pub async fn list_categories_page(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     category_type: &str,
     params: OffsetListPageParams,
     keyword: Option<&str>,
@@ -1825,6 +1864,7 @@ pub async fn list_categories_page(
         .bind(params.offset)
         .bind(visible_only)
         .bind(status)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
         .fetch_all(pool)
         .await
         .map_err(map_sqlx)?;
@@ -1838,6 +1878,7 @@ pub async fn list_categories_page(
             .bind(0_i64)
             .bind(visible_only)
             .bind(status)
+            .bind(uint64_to_int64(organization_id, "organization_id")?)
             .fetch_optional(pool)
             .await
             .map_err(map_sqlx)?;
@@ -1922,19 +1963,22 @@ pub async fn upsert_category(
 pub async fn delete_category(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     category_id: u64,
 ) -> SkillsResult<SkillCategoryRecord> {
     let row = sqlx::query(
         "UPDATE skills_category
          SET status=2, deleted_at=CURRENT_TIMESTAMP, version=version+1,
              updated_at=CURRENT_TIMESTAMP
-         WHERE id=$1 AND tenant_id IN (0,$2) AND deleted_at IS NULL
+         WHERE id=$1 AND tenant_id IN (0,$2) AND organization_id IN (0,$3)
+           AND deleted_at IS NULL
          RETURNING id, uuid, tenant_id, organization_id, category_type, code, name,
                    description, parent_id, sort_weight, icon_ref, tags_json, attributes_json,
                    permission_code, visible, status, version, created_at, updated_at",
     )
     .bind(uint64_to_int64(category_id, "category_id")?)
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_optional(pool)
     .await
     .map_err(map_sqlx)?;
@@ -1948,16 +1992,20 @@ pub async fn delete_category(
 pub async fn count_skills_in_category(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     category_id: u64,
 ) -> SkillsResult<i64> {
     let row = sqlx::query(
         "SELECT COUNT(*) AS skill_count
          FROM skills_category_binding b
          JOIN skills_definition d ON d.id = b.skill_id AND d.deleted_at IS NULL
-         WHERE b.tenant_id = $1 AND b.category_id = $2",
+         JOIN skills_category c ON c.id = b.category_id AND c.tenant_id = b.tenant_id
+         WHERE b.tenant_id = $1 AND b.category_id = $2
+           AND c.organization_id IN (0, $3)",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
     .bind(uint64_to_int64(category_id, "category_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_one(pool)
     .await
     .map_err(map_sqlx)?;
@@ -1968,6 +2016,7 @@ pub async fn count_skills_in_category(
 pub async fn apply_category_order(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     orders: &[(u64, i32)],
 ) -> SkillsResult<()> {
     if orders.is_empty() {
@@ -1989,12 +2038,14 @@ pub async fn apply_category_order(
              updated_at = CURRENT_TIMESTAMP
          FROM ordered
          WHERE category.tenant_id IN (0, $1)
+           AND category.organization_id IN (0, $4)
            AND category.id = ordered.category_id
            AND category.deleted_at IS NULL",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
     .bind(ids)
     .bind(sort_weights)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .execute(pool)
     .await
     .map_err(map_sqlx)?;
@@ -2014,7 +2065,8 @@ fn capabilities_page_sql() -> String {
                 description, risk_level, status, version, created_at, updated_at,
                 COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
          FROM skills_capability
-         WHERE tenant_id IN (0,$1) AND deleted_at IS NULL
+         WHERE tenant_id IN (0,$1) AND organization_id IN (0,$5)
+           AND deleted_at IS NULL
            AND ($2='%' OR capability_key ILIKE $2 OR display_name ILIKE $2)
          ORDER BY capability_key ASC LIMIT $3 OFFSET $4"
     )
@@ -2023,6 +2075,7 @@ fn capabilities_page_sql() -> String {
 pub async fn list_capabilities_page(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     params: OffsetListPageParams,
     keyword: Option<&str>,
 ) -> SkillsResult<(Vec<SkillCapabilityRecord>, i64)> {
@@ -2032,6 +2085,7 @@ pub async fn list_capabilities_page(
         .bind(search_pattern(keyword))
         .bind(params.page_size)
         .bind(params.offset)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
         .fetch_all(pool)
         .await
         .map_err(map_sqlx)?;
@@ -2042,6 +2096,7 @@ pub async fn list_capabilities_page(
             .bind(search_pattern(keyword))
             .bind(1_i64)
             .bind(0_i64)
+            .bind(uint64_to_int64(organization_id, "organization_id")?)
             .fetch_optional(pool)
             .await
             .map_err(map_sqlx)?;
@@ -2053,16 +2108,19 @@ pub async fn list_capabilities_page(
 pub async fn get_capability(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     capability_id: u64,
 ) -> SkillsResult<SkillCapabilityRecord> {
     let row = sqlx::query(
         "SELECT id, uuid, tenant_id, organization_id, capability_key, display_name,
                 description, risk_level, status, version, created_at, updated_at
          FROM skills_capability
-         WHERE id=$1 AND tenant_id IN (0,$2) AND deleted_at IS NULL LIMIT 1",
+         WHERE id=$1 AND tenant_id IN (0,$2) AND organization_id IN (0,$3)
+           AND deleted_at IS NULL LIMIT 1",
     )
     .bind(uint64_to_int64(capability_id, "capability_id")?)
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_optional(pool)
     .await
     .map_err(map_sqlx)?;
@@ -2125,7 +2183,11 @@ pub async fn upsert_capability(
 fn artifacts_page_sql() -> String {
     format!(
         "SELECT artifact_rows.*, COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
-         FROM ({ARTIFACT_SELECT} WHERE a.tenant_id=$1 AND a.package_id=$2) artifact_rows
+         FROM ({ARTIFACT_SELECT} WHERE a.tenant_id=$1 AND a.package_id=$2
+               AND a.package_id IN (
+                   SELECT p.id FROM skills_package p
+                   WHERE p.tenant_id=$1 AND p.organization_id=$5 AND p.deleted_at IS NULL
+               )) artifact_rows
          ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"
     )
 }
@@ -2133,6 +2195,7 @@ fn artifacts_page_sql() -> String {
 pub async fn list_artifacts_page(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     package_id: u64,
     params: OffsetListPageParams,
 ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)> {
@@ -2142,6 +2205,7 @@ pub async fn list_artifacts_page(
         .bind(uint64_to_int64(package_id, "package_id")?)
         .bind(params.page_size)
         .bind(params.offset)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
         .fetch_all(pool)
         .await
         .map_err(map_sqlx)?;
@@ -2152,6 +2216,7 @@ pub async fn list_artifacts_page(
             .bind(uint64_to_int64(package_id, "package_id")?)
             .bind(1_i64)
             .bind(0_i64)
+            .bind(uint64_to_int64(organization_id, "organization_id")?)
             .fetch_optional(pool)
             .await
             .map_err(map_sqlx)?;
@@ -2164,15 +2229,23 @@ pub async fn list_artifacts_page(
 pub async fn get_scoped_artifact(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     package_id: u64,
     artifact_id: u64,
 ) -> SkillsResult<SkillArtifactRecord> {
     let sql =
-        format!("{ARTIFACT_SELECT} WHERE a.tenant_id=$1 AND a.package_id=$2 AND a.id=$3 LIMIT 1");
+        format!(
+            "{ARTIFACT_SELECT} WHERE a.tenant_id=$1 AND a.package_id=$2 AND a.id=$3
+             AND a.package_id IN (
+                 SELECT p.id FROM skills_package p
+                 WHERE p.tenant_id=$1 AND p.organization_id=$4 AND p.deleted_at IS NULL
+             ) LIMIT 1"
+        );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
         .bind(uint64_to_int64(package_id, "package_id")?)
-        .bind(uint64_to_int64(artifact_id, "artifact_id")?)
+    .bind(uint64_to_int64(artifact_id, "artifact_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
         .fetch_optional(pool)
         .await
         .map_err(map_sqlx)?;
@@ -2241,10 +2314,27 @@ pub async fn list_installable_artifacts_page(
 pub async fn create_artifact(
     pool: &PgPool,
     id_generator: &SnowflakeIdGenerator,
+    tenant_id: u64,
+    organization_id: u64,
     artifact: SkillArtifactRecord,
 ) -> SkillsResult<SkillArtifactRecord> {
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
-    ensure_package(&mut tx, artifact.tenant_id, artifact.package_id).await?;
+    let owns_package = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM skills_package
+         WHERE id=$1 AND tenant_id=$2 AND organization_id=$3 AND deleted_at IS NULL)",
+    )
+    .bind(uint64_to_int64(artifact.package_id, "package_id")?)
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if !owns_package {
+        return Err(SkillsServiceError::NotFound(format!(
+            "skill package {}",
+            artifact.package_id
+        )));
+    }
     let artifact_id = insert_artifact(&mut tx, id_generator, artifact).await?;
     tx.commit().await.map_err(map_sqlx)?;
     get_artifact(pool, int64_to_uint64(artifact_id, "artifact_id")?).await
@@ -2344,6 +2434,7 @@ pub async fn create_skill_package(
     get_skill_package(
         pool,
         record.tenant_id,
+        record.organization_id,
         int64_to_uint64(package_id, "package_id")?,
     )
     .await
@@ -2417,7 +2508,7 @@ pub async fn update_skill_package(
     .await?;
     bump_catalog_read_revision(&mut tx, record.tenant_id, true).await?;
     tx.commit().await.map_err(map_sqlx)?;
-    get_skill_package(pool, record.tenant_id, record.id).await
+    get_skill_package(pool, record.tenant_id, record.organization_id, record.id).await
 }
 
 /// Tenant-wide bulk package status flip in one transaction: the package
@@ -2430,6 +2521,7 @@ pub async fn update_skill_package(
 pub async fn set_skill_packages_status(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     source_status: SkillLifecycleStatus,
     target_status: SkillLifecycleStatus,
 ) -> SkillsResult<u64> {
@@ -2439,6 +2531,7 @@ pub async fn set_skill_packages_status(
             "SELECT EXISTS(
                  SELECT 1 FROM skills_package p
                  WHERE p.tenant_id = $1 AND p.deleted_at IS NULL AND p.status = $2
+                   AND p.organization_id = $3
                    AND NOT EXISTS (
                        SELECT 1 FROM skills_artifact a
                        WHERE a.tenant_id = p.tenant_id AND a.package_id = p.id
@@ -2448,6 +2541,7 @@ pub async fn set_skill_packages_status(
         )
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
         .bind(source_status.as_db_code())
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
         .fetch_one(&mut *tx)
         .await
         .map_err(map_sqlx)?;
@@ -2461,11 +2555,13 @@ pub async fn set_skill_packages_status(
     let updated = sqlx::query(
         "UPDATE skills_package
          SET status = $3, version = version + 1, updated_at = CURRENT_TIMESTAMP
-         WHERE tenant_id = $1 AND deleted_at IS NULL AND status = $2",
+         WHERE tenant_id = $1 AND deleted_at IS NULL AND status = $2
+           AND organization_id = $4",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
     .bind(source_status.as_db_code())
     .bind(target_status.as_db_code())
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .execute(&mut *tx)
     .await
     .map_err(map_sqlx)?;
@@ -2477,7 +2573,8 @@ pub async fn set_skill_packages_status(
          WHERE tenant_id = $1 AND deleted_at IS NULL
            AND package_id IN (
                SELECT id FROM skills_package
-               WHERE tenant_id = $1 AND status = $2 AND deleted_at IS NULL
+               WHERE tenant_id = $1 AND organization_id = $6
+                 AND status = $2 AND deleted_at IS NULL
            )",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
@@ -2485,6 +2582,7 @@ pub async fn set_skill_packages_status(
     .bind(package_market_status(target_status))
     .bind(package_review_status(target_status))
     .bind(i16::from(target_status == SkillLifecycleStatus::Active))
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .execute(&mut *tx)
     .await
     .map_err(map_sqlx)?;
@@ -2499,6 +2597,7 @@ pub async fn set_skill_packages_status(
 pub async fn set_skill_categories_status(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     category_type: Option<&str>,
     source_status: i16,
     target_status: i16,
@@ -2508,12 +2607,14 @@ pub async fn set_skill_categories_status(
         "UPDATE skills_category
          SET status = $4, version = version + 1, updated_at = CURRENT_TIMESTAMP
          WHERE tenant_id = $1 AND deleted_at IS NULL AND status = $2
+           AND organization_id = $5
            AND ($3::text IS NULL OR category_type = $3)",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
     .bind(source_status)
     .bind(category_type)
     .bind(target_status)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .execute(&mut *tx)
     .await
     .map_err(map_sqlx)?;
@@ -2526,17 +2627,21 @@ pub async fn set_skill_categories_status(
 pub async fn has_published_artifact(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     package_id: u64,
 ) -> SkillsResult<bool> {
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(
-             SELECT 1 FROM skills_artifact
-             WHERE tenant_id = $1 AND package_id = $2
-               AND status = 'published' AND deleted_at IS NULL
+             SELECT 1 FROM skills_artifact a
+             JOIN skills_package p ON p.id = a.package_id AND p.tenant_id = a.tenant_id
+             WHERE a.tenant_id = $1 AND a.package_id = $2
+               AND p.organization_id = $3
+               AND a.status = 'published' AND a.deleted_at IS NULL
          )",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
     .bind(uint64_to_int64(package_id, "package_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .fetch_one(pool)
     .await
     .map_err(map_sqlx)
@@ -2617,13 +2722,42 @@ async fn insert_artifact(
     let output_schema_json = json_value_to_text(&artifact.output_schema, "output_schema")?;
     let config_schema_json = json_value_to_text(&artifact.config_schema, "config_schema")?;
     let default_config_json = json_value_to_text(&artifact.default_config, "default_config")?;
+    // Legacy columns mirror the archive-backed source fields so operational
+    // queries (and the 0013 integrity constraints) can see checksum/size
+    // without parsing source_json. Directory and Git sources carry no
+    // checksum, so their columns stay NULL exactly as seeded rows do.
+    let (artifact_ref, checksum_sha256, size_bytes): (Option<String>, Option<String>, Option<i64>) =
+        match &artifact.source {
+            SkillArtifactSource::Upload {
+                storage_key,
+                checksum_sha256,
+                size_bytes,
+            } => (
+                Some(storage_key.clone()),
+                Some(checksum_sha256.clone()),
+                i64::try_from(*size_bytes).ok(),
+            ),
+            SkillArtifactSource::DriveFile {
+                drive_uri: _,
+                checksum_sha256,
+                size_bytes,
+            } => (
+                None,
+                Some(checksum_sha256.clone()),
+                size_bytes.and_then(|size| i64::try_from(size).ok()),
+            ),
+            SkillArtifactSource::DriveDirectory { drive_uri: _ }
+            | SkillArtifactSource::Git { .. } => (None, None, None),
+        };
     sqlx::query(
         "INSERT INTO skills_artifact (
              id, uuid, tenant_id, package_id, version_label, source_json,
              invocation_kind, entrypoint, input_schema_json, output_schema_json,
-             config_schema_json, default_config_json, security_profile_id, status, published_at
+             config_schema_json, default_config_json, security_profile_id, status, published_at,
+             artifact_ref, checksum_sha256, size_bytes
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
-                   CASE WHEN $14='published' THEN CURRENT_TIMESTAMP ELSE NULL END)",
+                   CASE WHEN $14='published' THEN CURRENT_TIMESTAMP ELSE NULL END,
+                   $15,$16,$17)",
     )
     .bind(artifact_id)
     .bind(new_uuid())
@@ -2639,6 +2773,9 @@ async fn insert_artifact(
     .bind(default_config_json)
     .bind(&artifact.security_profile_id)
     .bind(artifact.status.as_str())
+    .bind(artifact_ref)
+    .bind(checksum_sha256)
+    .bind(size_bytes)
     .execute(&mut **tx)
     .await
     .map_err(map_sqlx)?;
@@ -2672,16 +2809,18 @@ async fn insert_artifact(
 pub async fn delete_skill_package(
     pool: &PgPool,
     tenant_id: u64,
+    organization_id: u64,
     package_id: u64,
 ) -> SkillsResult<()> {
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
     let result = sqlx::query(
         "UPDATE skills_package SET status=4, version=version+1,
                 deleted_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
-         WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL",
+         WHERE id=$1 AND tenant_id=$2 AND organization_id=$3 AND deleted_at IS NULL",
     )
     .bind(uint64_to_int64(package_id, "package_id")?)
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
     .execute(&mut *tx)
     .await
     .map_err(map_sqlx)?;

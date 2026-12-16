@@ -69,6 +69,7 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn list_skill_packages_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         params: OffsetListPageParams,
         keyword: Option<&str>,
         filter: &CatalogViewFilter,
@@ -77,6 +78,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         postgres::list_skill_packages_page(
             &self.pool,
             tenant_id,
+            organization_id,
             params,
             keyword,
             filter,
@@ -88,22 +90,25 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn list_featured_shelves(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
-        postgres::list_featured_shelves(&self.pool, tenant_id, scope).await
+        postgres::list_featured_shelves(&self.pool, tenant_id, organization_id, scope).await
     }
 
     async fn list_featured_shelves_admin(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
-        postgres::list_featured_shelves_admin(&self.pool, tenant_id, scope).await
+        postgres::list_featured_shelves_admin(&self.pool, tenant_id, organization_id, scope).await
     }
 
     async fn upsert_featured_shelf(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         operator_id: u64,
         command: &UpsertFeaturedShelfCommand,
     ) -> SkillsResult<FeaturedShelfAdminRecord> {
@@ -111,6 +116,7 @@ impl SkillsRepository for SqlxSkillsRepository {
             &self.pool,
             &self.id_generator,
             tenant_id,
+            organization_id,
             operator_id,
             command,
         )
@@ -120,15 +126,24 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn delete_featured_shelf(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
         shelf_code: &str,
     ) -> SkillsResult<()> {
-        postgres::delete_featured_shelf(&self.pool, tenant_id, scope, shelf_code).await
+        postgres::delete_featured_shelf(
+            &self.pool,
+            tenant_id,
+            organization_id,
+            scope,
+            shelf_code,
+        )
+        .await
     }
 
     async fn list_owned_skill_packages_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         owner_user_id: u64,
         params: OffsetListPageParams,
         keyword: Option<&str>,
@@ -136,6 +151,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         postgres::list_owned_skill_packages_page(
             &self.pool,
             tenant_id,
+            organization_id,
             owner_user_id,
             params,
             keyword,
@@ -146,9 +162,10 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn get_skill_package(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
     ) -> SkillsResult<SkillPackageRecord> {
-        postgres::get_skill_package(&self.pool, tenant_id, package_id).await
+        postgres::get_skill_package(&self.pool, tenant_id, organization_id, package_id).await
     }
 
     async fn list_marketplace_skill_packages_page(
@@ -238,8 +255,15 @@ impl SkillsRepository for SqlxSkillsRepository {
         Ok(record)
     }
 
-    async fn delete_skill_package(&self, tenant_id: u64, package_id: u64) -> SkillsResult<()> {
-        let result = postgres::delete_skill_package(&self.pool, tenant_id, package_id).await?;
+    async fn delete_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<()> {
+        let result =
+            postgres::delete_skill_package(&self.pool, tenant_id, organization_id, package_id)
+                .await?;
         self.invalidate_catalog();
         Ok(result)
     }
@@ -247,20 +271,23 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn has_published_artifact(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
     ) -> SkillsResult<bool> {
-        postgres::has_published_artifact(&self.pool, tenant_id, package_id).await
+        postgres::has_published_artifact(&self.pool, tenant_id, organization_id, package_id).await
     }
 
     async fn set_skill_packages_status(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         source_status: sdkwork_skills_contract::SkillLifecycleStatus,
         target_status: sdkwork_skills_contract::SkillLifecycleStatus,
     ) -> SkillsResult<u64> {
         let moved = postgres::set_skill_packages_status(
             &self.pool,
             tenant_id,
+            organization_id,
             source_status,
             target_status,
         )
@@ -312,13 +339,18 @@ impl SkillsRepository for SqlxSkillsRepository {
         .await
     }
 
-    async fn get_visibility_policy(&self, tenant_id: u64) -> SkillsResult<VisibilityPolicyRecord> {
-        postgres::get_visibility_policy(&self.pool, tenant_id).await
+    async fn get_visibility_policy(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+    ) -> SkillsResult<VisibilityPolicyRecord> {
+        postgres::get_visibility_policy(&self.pool, tenant_id, organization_id).await
     }
 
     async fn update_visibility_policy(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         role_restriction_enabled: bool,
         expected_version: u64,
         updated_by: u64,
@@ -326,6 +358,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         postgres::update_visibility_policy(
             &self.pool,
             tenant_id,
+            organization_id,
             role_restriction_enabled,
             expected_version,
             updated_by,
@@ -336,14 +369,16 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn get_category(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord> {
-        postgres::get_category(&self.pool, tenant_id, category_id).await
+        postgres::get_category(&self.pool, tenant_id, organization_id, category_id).await
     }
 
     async fn list_categories_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_type: &str,
         params: OffsetListPageParams,
         keyword: Option<&str>,
@@ -353,6 +388,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         postgres::list_categories_page(
             &self.pool,
             tenant_id,
+            organization_id,
             category_type,
             params,
             keyword,
@@ -365,6 +401,7 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn set_skill_categories_status(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_type: Option<&str>,
         source_status: i16,
         target_status: i16,
@@ -372,6 +409,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         let moved = postgres::set_skill_categories_status(
             &self.pool,
             tenant_id,
+            organization_id,
             category_type,
             source_status,
             target_status,
@@ -393,9 +431,11 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn delete_category(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord> {
-        let record = postgres::delete_category(&self.pool, tenant_id, category_id).await?;
+        let record =
+            postgres::delete_category(&self.pool, tenant_id, organization_id, category_id).await?;
         self.invalidate_catalog();
         Ok(record)
     }
@@ -403,9 +443,12 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn apply_category_order(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         orders: &[(u64, i32)],
     ) -> SkillsResult<()> {
-        let result = postgres::apply_category_order(&self.pool, tenant_id, orders).await?;
+        let result =
+            postgres::apply_category_order(&self.pool, tenant_id, organization_id, orders)
+                .await?;
         self.invalidate_catalog();
         Ok(result)
     }
@@ -413,26 +456,30 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn count_skills_in_category(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         category_id: u64,
     ) -> SkillsResult<i64> {
-        postgres::count_skills_in_category(&self.pool, tenant_id, category_id).await
+        postgres::count_skills_in_category(&self.pool, tenant_id, organization_id, category_id).await
     }
 
     async fn list_capabilities_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         params: OffsetListPageParams,
         keyword: Option<&str>,
     ) -> SkillsResult<(Vec<SkillCapabilityRecord>, i64)> {
-        postgres::list_capabilities_page(&self.pool, tenant_id, params, keyword).await
+        postgres::list_capabilities_page(&self.pool, tenant_id, organization_id, params, keyword)
+            .await
     }
 
     async fn get_capability(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         capability_id: u64,
     ) -> SkillsResult<SkillCapabilityRecord> {
-        postgres::get_capability(&self.pool, tenant_id, capability_id).await
+        postgres::get_capability(&self.pool, tenant_id, organization_id, capability_id).await
     }
 
     async fn upsert_capability(
@@ -445,19 +492,29 @@ impl SkillsRepository for SqlxSkillsRepository {
     async fn list_artifacts_page(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
         params: OffsetListPageParams,
     ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)> {
-        postgres::list_artifacts_page(&self.pool, tenant_id, package_id, params).await
+        postgres::list_artifacts_page(&self.pool, tenant_id, organization_id, package_id, params)
+            .await
     }
 
     async fn get_artifact(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         package_id: u64,
         artifact_id: u64,
     ) -> SkillsResult<SkillArtifactRecord> {
-        postgres::get_scoped_artifact(&self.pool, tenant_id, package_id, artifact_id).await
+        postgres::get_scoped_artifact(
+            &self.pool,
+            tenant_id,
+            organization_id,
+            package_id,
+            artifact_id,
+        )
+        .await
     }
 
     async fn list_installable_artifacts_page(
@@ -481,9 +538,18 @@ impl SkillsRepository for SqlxSkillsRepository {
 
     async fn create_artifact(
         &self,
+        tenant_id: u64,
+        organization_id: u64,
         artifact: SkillArtifactRecord,
     ) -> SkillsResult<SkillArtifactRecord> {
-        postgres::create_artifact(&self.pool, &self.id_generator, artifact).await
+        postgres::create_artifact(
+            &self.pool,
+            &self.id_generator,
+            tenant_id,
+            organization_id,
+            artifact,
+        )
+        .await
     }
 
     async fn install_skill(

@@ -15,6 +15,7 @@ import {
 } from 'sdkwork-drive-pc-upload-image';
 import {
   canManagePackagesInCategories,
+  createSkillArtifact,
   createSkillPackage,
   deleteSkillPackage,
   getVisibilityPolicy,
@@ -35,6 +36,7 @@ import {
 import { ConfirmModal, SurfaceDrawer } from './components/SurfaceOverlay.tsx';
 import { RowActionsMenu } from './components/RowActionsMenu.tsx';
 import { ArtifactSourceField } from './components/ArtifactSourceField.tsx';
+import { ArtifactSourcesField } from './components/ArtifactSourceField.tsx';
 import { CategoryMultiSelect } from './components/CategoryMultiSelect.tsx';
 import { RoleMultiSelect } from './components/RoleMultiSelect.tsx';
 import { useSkillsAdminCopy } from './copy/skillsAdminCopy';
@@ -76,6 +78,10 @@ export {
 export {
   ArtifactSourceField,
   type ArtifactSourceFieldProps,
+} from './components/ArtifactSourceField';
+export {
+  ArtifactSourcesField,
+  type ArtifactSourcesFieldProps,
 } from './components/ArtifactSourceField';
 /*
  * The capability admin package (`@sdkwork/skills-pc-admin-skill`) renders the
@@ -123,9 +129,7 @@ export interface SkillAdminTabAction {
 }
 
 type CreatePackageForm = Omit<CreatePackageInput, 'initialArtifact'> & {
-  initialArtifact: Omit<CreatePackageInput['initialArtifact'], 'source'> & {
-    source: SkillArtifactSource | null;
-  };
+  initialArtifact: Omit<CreatePackageInput['initialArtifact'], 'source'>;
 };
 
 /**
@@ -349,6 +353,10 @@ export function AdminSkillsPage({
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [artifactSourceKey, setArtifactSourceKey] = useState(0);
+  // Every source the operator filled in the create drawer. The first becomes
+  // the package's initial artifact; the rest are attached right after the
+  // package exists, so the three sources are not mutually exclusive.
+  const [artifactSources, setArtifactSources] = useState<SkillArtifactSource[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<SkillPackageRecord | null>(null);
   const [coverUploading, setCoverUploading] = useState(false);
@@ -431,7 +439,6 @@ export function AdminSkillsPage({
     visibility: 'tenant',
     initialArtifact: {
       versionLabel: '1.0.0',
-      source: null,
       invocationKind: 'local-workflow',
       entrypoint: 'run',
       inputSchema: {},
@@ -602,8 +609,7 @@ export function AdminSkillsPage({
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    const source = form.initialArtifact.source;
-    if (!source) {
+    if (artifactSources.length === 0) {
       setError(copy.admin.errors.needArtifact);
       return;
     }
@@ -621,18 +627,31 @@ export function AdminSkillsPage({
     }
     const input: CreatePackageInput = {
       ...form,
-      initialArtifact: { ...form.initialArtifact, source },
+      initialArtifact: { ...form.initialArtifact, source: artifactSources[0]! },
     };
     setCreating(true);
     try {
-      await createSkillPackage(clients, input);
+      const created = await createSkillPackage(clients, input);
+      const attachmentErrors: string[] = [];
+      for (const source of artifactSources.slice(1)) {
+        try {
+          await createSkillArtifact(clients, created.id, {
+            ...form.initialArtifact,
+            source,
+          });
+        } catch (cause) {
+          attachmentErrors.push(cause instanceof Error ? cause.message : String(cause));
+        }
+      }
       setCreateOpen(false);
       setArtifactSourceKey((key) => key + 1);
-      setForm((current) => ({
-        ...current,
-        initialArtifact: { ...current.initialArtifact, source: null },
-      }));
+      setArtifactSources([]);
       await reload();
+      if (attachmentErrors.length > 0) {
+        setError(
+          `${copy.admin.errors.partialArtifactCreate} ${attachmentErrors.join('; ')}`,
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -1121,7 +1140,7 @@ export function AdminSkillsPage({
               type="submit"
               form={createFormId}
               className={PRIMARY_BUTTON_CLASS}
-              disabled={creating || !form.initialArtifact.source}
+              disabled={creating || artifactSources.length === 0}
             >
               {creating
                 ? copy.admin.createDrawer.submitting
@@ -1184,16 +1203,11 @@ export function AdminSkillsPage({
               ))}
             </select>
           </Field>
-          <ArtifactSourceField
+          <ArtifactSourcesField
             key={artifactSourceKey}
             driveClient={clients.drive}
-            value={form.initialArtifact.source}
-            onChange={(source) =>
-              setForm((current) => ({
-                ...current,
-                initialArtifact: { ...current.initialArtifact, source },
-              }))
-            }
+            value={artifactSources}
+            onChange={setArtifactSources}
             disabled={creating}
           />
           <Field label={copy.admin.createDrawer.artifactVersion}>

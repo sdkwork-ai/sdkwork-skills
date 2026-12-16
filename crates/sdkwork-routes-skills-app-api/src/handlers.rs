@@ -9,13 +9,14 @@ use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService};
 use sdkwork_routes_skills_common::mapper::{artifact_record, self_service_package_aggregate};
 use sdkwork_routes_skills_common::{
     create_artifact, create_skill_package, delete_skill_package, ensure_app_package_visible,
-    finish_api_json, finish_created_api_json, finish_no_content, get_marketplace_skill_package,
-    get_skill, install_skill, list_categories, list_hub_skills, list_installable_artifacts,
-    list_installations, list_marketplace_skill_packages, list_owned_skill_packages, ok_json,
-    parse_resource_id, update_installation as update_skill_installation, update_skill_package,
-    ApiProblem, CreateSkillArtifactCommand, CreateSkillInstallationCommand,
-    CreateSkillPackageCommand, SdkWorkListQuery, SkillCategoryListQuery,
-    SkillInstallationListQuery, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand,
+    ensure_uploaded_archive_stored, finish_api_json, finish_created_api_json, finish_no_content,
+    get_marketplace_skill_package, get_skill, install_skill, list_categories, list_hub_skills,
+    list_installable_artifacts, list_installations, list_marketplace_skill_packages,
+    list_owned_skill_packages, ok_json, parse_resource_id,
+    update_installation as update_skill_installation, update_skill_package, ApiProblem,
+    CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand,
+    SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
+    UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand,
 };
 use sdkwork_skills_contract::{
     SkillCategoryType, SkillInstallationStatus, SkillInstallationSubjectKind, SkillPackageRecord,
@@ -23,8 +24,9 @@ use sdkwork_skills_contract::{
 };
 use sdkwork_web_core::WebRequestContext;
 
+use sdkwork_routes_skills_common::SkillArchiveStore;
+
 use crate::mapper::installation_record;
-use crate::upload::SkillArchiveStore;
 use crate::{SkillInstallationTargetAuthorizer, SkillsAppRequestContext};
 
 #[derive(Clone)]
@@ -206,6 +208,7 @@ where
         list_owned_skill_packages(
             state.service.as_ref(),
             context.tenant_id,
+            context.organization_id,
             context.actor_id,
             &query,
         )
@@ -228,6 +231,13 @@ where
         context.actor_id,
         body,
     );
+    // An upload source must reference bytes stored by `skillPackages.upload`
+    // or the Backend API upload; a typed checksum alone is a phantom archive.
+    if let Err(problem) =
+        ensure_uploaded_archive_stored(state.archive_store.as_ref(), &initial_artifact.source)
+    {
+        return problem.into_response_for(&ctx);
+    }
     finish_created_api_json(
         &ctx,
         create_skill_package(state.service.as_ref(), package, initial_artifact).await,
@@ -250,7 +260,7 @@ where
             let package_id = parse_resource_id(&package_id, "packageId")?;
             let mut record = state
                 .service
-                .get_skill_package(context.tenant_id, package_id)
+                .get_skill_package(context.tenant_id, context.organization_id, package_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_owned_package(&context, &record)?;
@@ -296,11 +306,17 @@ where
             let package_id = parse_resource_id(&package_id, "packageId")?;
             let package = state
                 .service
-                .get_skill_package(context.tenant_id, package_id)
+                .get_skill_package(context.tenant_id, context.organization_id, package_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_owned_package(&context, &package)?;
-            delete_skill_package(state.service.as_ref(), context.tenant_id, package_id).await
+            delete_skill_package(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                package_id,
+            )
+            .await
         }
         .await,
     )
@@ -322,12 +338,15 @@ where
             let package_id = parse_resource_id(&package_id, "packageId")?;
             let package = state
                 .service
-                .get_skill_package(context.tenant_id, package_id)
+                .get_skill_package(context.tenant_id, context.organization_id, package_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_owned_package(&context, &package)?;
+            ensure_uploaded_archive_stored(state.archive_store.as_ref(), &body.source)?;
             create_artifact(
                 state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
                 artifact_record(context.tenant_id, package_id, body),
             )
             .await
@@ -353,6 +372,7 @@ where
         list_categories(
             state.service.as_ref(),
             context.tenant_id,
+            context.organization_id,
             category_type.as_str(),
             // The end-user catalog hides categories the registry marks hidden
             // or inactive; the backend admin list keeps returning them.

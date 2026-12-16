@@ -78,18 +78,29 @@ discriminated descriptor:
 | `drive_file` | `driveUri`, `checksumSha256`, optional `sizeBytes` | Archive uploaded to sdkwork-drive |
 | `drive_directory` | `driveUri` | Existing sdkwork-drive folder; no archive checksum |
 | `git` | `repositoryUrl`, `repositoryPath`, optional `gitRef` | Path inside an https Git repository |
-| `upload` | `storageKey`, `checksumSha256`, `sizeBytes` | ZIP uploaded through the Skills App API and stored by this service |
+| `upload` | `storageKey`, `checksumSha256`, `sizeBytes` | ZIP uploaded through the Skills App API or the Backend API and stored by this service |
 
-An `upload` source fixes the package release to the archive bytes uploaded in
-the same request: `storageKey` is the archive's lowercase SHA-256 followed by
-`.zip`, a bare file name under the service's configured archive root. The kind
-is widened onto `skills_artifact.source_json` by
+An `upload` source fixes the package release to the stored archive bytes:
+`storageKey` is the archive's lowercase SHA-256 followed by `.zip`, a bare
+file name under the service's configured archive root. The kind is widened
+onto `skills_artifact.source_json` by
 `database/migrations/postgres/0009_skills_upload_artifact_source.up.sql` and is
-part of the baseline for fresh installations.
+part of the baseline for fresh installations. The App API stores the archive
+and creates the package in one call (`skillPackages.upload`); the Backend API
+stores it first (`skillPackages.uploadArchive`, content-addressed and
+idempotent) and the admin form then attaches the returned descriptor to the
+package it creates. Both surfaces share the same store, and artifact
+creation on either surface rejects an `upload` source whose bytes were never
+stored.
 
 The legacy `artifact_ref`, `checksum_sha256`, and `size_bytes` columns remain
-nullable for pre-`source_json` compatibility. New writes populate only
-`source_json`, and every read path uses the structured source.
+nullable for pre-`source_json` compatibility (directory and Git sources leave
+them NULL). For archive-backed sources a new write populates them from the
+descriptor — `artifact_ref` carries the upload `storageKey` — and migration
+`0013_skills_artifact_source_integrity` backfills existing rows and pins the
+agreement in `ck_skills_artifact_upload_source` /
+`ck_skills_artifact_drive_file_source` (key format, checksum equality, and
+the 10 MiB upload bound). Every read path still uses the structured source.
 
 Artifact lifecycle timestamps form a database-checked state machine: drafts
 have no publication timestamps, published artifacts have `published_at`, and

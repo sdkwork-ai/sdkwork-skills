@@ -30,10 +30,10 @@ use sdkwork_web_core::{
     ServerRequestId, WebApiSurface, WebAuthMode, WebRequestContext, WebTransportFacts,
 };
 
+use sdkwork_routes_skills_common::SkillArchiveStore;
+
 use crate::handlers::AppState;
-use crate::upload::{
-    download_package_artifact, upload_package, SkillArchiveStore, UploadSkillPackageCommand,
-};
+use crate::upload::{download_package_artifact, upload_package, UploadSkillPackageCommand};
 use crate::{DenyExternalInstallationTargets, SkillsAppRequestContext};
 
 const TENANT_ID: u64 = 7;
@@ -171,7 +171,11 @@ impl SkillsRepository for StubSkillsRepository {
         unused()
     }
 
-    async fn has_published_artifact(&self, _tenant_id: u64, _package_id: u64) -> SkillsResult<bool> {
+    async fn has_published_artifact(
+        &self,
+        _tenant_id: u64,
+        _package_id: u64,
+    ) -> SkillsResult<bool> {
         unused()
     }
 

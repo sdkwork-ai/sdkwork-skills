@@ -7,7 +7,7 @@ import {
 } from '@sdkwork/skills-pc-admin-core';
 import { useSkillsClients, type SkillArtifactSource } from '@sdkwork/skills-pc-core';
 import {
-  ArtifactSourceField,
+  ArtifactSourcesField,
   SurfaceDrawer,
   useSkillsAdminCopy,
 } from '@sdkwork/skills-pc-admin';
@@ -23,7 +23,7 @@ export function PackageArtifactsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({
     versionLabel: '1.1.0',
-    source: null as SkillArtifactSource | null,
+    sources: [] as SkillArtifactSource[],
     invocationKind: 'local-workflow' as const,
     entrypoint: 'run',
     inputSchema: {} as Record<string, unknown>,
@@ -53,21 +53,37 @@ export function PackageArtifactsPage() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    const source = form.source;
-    if (!source) {
+    if (form.sources.length === 0) {
       setError(copy.artifacts.errors.needArtifact);
       return;
     }
     setSubmitting(true);
     try {
-      await createSkillArtifact(clients, packageId, {
-        ...form,
-        source,
-      });
-      setForm((current) => ({ ...current, source: null }));
+      const failures: string[] = [];
+      for (const source of form.sources) {
+        try {
+          await createSkillArtifact(clients, packageId, {
+            versionLabel: form.versionLabel,
+            source,
+            invocationKind: form.invocationKind,
+            entrypoint: form.entrypoint,
+            inputSchema: form.inputSchema,
+            outputSchema: form.outputSchema,
+            configSchema: form.configSchema,
+            defaultConfig: form.defaultConfig,
+            capabilityKeys: form.capabilityKeys,
+          });
+        } catch (cause) {
+          failures.push(cause instanceof Error ? cause.message : String(cause));
+        }
+      }
+      setForm((current) => ({ ...current, sources: [] }));
       setArtifactSourceKey((key) => key + 1);
       setCreateOpen(false);
       await reload();
+      if (failures.length > 0) {
+        setError(`${copy.artifacts.errors.partialCreate} ${failures.join('; ')}`);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -148,18 +164,18 @@ export function PackageArtifactsPage() {
             placeholder={copy.artifacts.drawer.versionLabelPlaceholder}
             required
           />
-          <ArtifactSourceField
+          <ArtifactSourcesField
             key={artifactSourceKey}
             driveClient={clients.drive}
-            value={form.source}
-            onChange={(source) => setForm((current) => ({ ...current, source }))}
+            value={form.sources}
+            onChange={(sources) => setForm((current) => ({ ...current, sources }))}
             disabled={submitting}
           />
           <div className="sdkwork-surface-drawer-form-actions">
             <button type="button" onClick={closeCreate} disabled={submitting}>
               {copy.artifacts.drawer.cancel}
             </button>
-            <button type="submit" disabled={submitting || !form.source}>
+            <button type="submit" disabled={submitting || form.sources.length === 0}>
               {submitting ? copy.artifacts.drawer.submitting : copy.artifacts.drawer.submit}
             </button>
           </div>

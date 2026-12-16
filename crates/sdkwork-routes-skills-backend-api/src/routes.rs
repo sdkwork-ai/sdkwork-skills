@@ -6,6 +6,8 @@ use axum::{
 };
 use sdkwork_intelligence_skills_service::{SkillsRepository, SkillsService};
 
+use sdkwork_routes_skills_common::SkillArchiveStore;
+
 use crate::handlers::{
     create_package, create_package_artifact, create_skill_capability, create_skill_category,
     delete_featured_shelf, delete_package, delete_skill_category, get_visibility_policy,
@@ -13,7 +15,7 @@ use crate::handlers::{
     list_skill_categories, list_skills, move_skill_category, retrieve_capability,
     retrieve_category, retrieve_package, set_category_status_bulk, set_package_status_bulk,
     update_package, update_skill_capability, update_skill_category, update_visibility_policy,
-    upsert_featured_shelf, BackendState,
+    upload_package_archive, upsert_featured_shelf, BackendState,
 };
 use crate::paths;
 
@@ -30,6 +32,10 @@ where
         .route(
             paths::SKILL_PACKAGES_BULK_STATUS,
             axum::routing::post(set_package_status_bulk::<R>),
+        )
+        .route(
+            paths::SKILL_PACKAGES_UPLOAD_ARCHIVE,
+            axum::routing::post(upload_package_archive::<R>),
         )
         .route(
             paths::SKILL_PACKAGE,
@@ -83,5 +89,8 @@ pub fn build_router<R>(service: Arc<SkillsService<R>>) -> Router
 where
     R: SkillsRepository + Clone + Send + Sync + 'static,
 {
-    router(BackendState { service })
+    router(BackendState {
+        service,
+        archive_store: Arc::new(SkillArchiveStore::from_env()),
+    })
 }

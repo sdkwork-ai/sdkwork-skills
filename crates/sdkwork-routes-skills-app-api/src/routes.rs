@@ -63,7 +63,7 @@ where
     router(AppState {
         service,
         target_authorizer,
-        archive_store: Arc::new(crate::upload::SkillArchiveStore::from_env()),
+        archive_store: Arc::new(sdkwork_routes_skills_common::SkillArchiveStore::from_env()),
     })
 }
 

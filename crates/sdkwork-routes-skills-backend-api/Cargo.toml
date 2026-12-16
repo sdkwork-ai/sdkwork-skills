@@ -19,3 +19,4 @@ sdkwork-skills-contract.workspace = true
 sdkwork-web-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true

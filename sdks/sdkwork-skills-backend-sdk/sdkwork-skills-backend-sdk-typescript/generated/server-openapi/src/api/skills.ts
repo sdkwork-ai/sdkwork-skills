@@ -1,7 +1,7 @@
 import { backendApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, FeaturedShelfAdminRecord, FeaturedShelvesPageData, MoveSkillCategoryCommand, SdkWorkCommandData, SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillBulkSetStatusResult, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UpsertFeaturedShelfCommand, VisibilityPolicyRecord } from '../types';
+import type { CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, FeaturedShelfAdminRecord, FeaturedShelvesPageData, MoveSkillCategoryCommand, SdkWorkCommandData, SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillBulkSetStatusResult, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadedSkillArchive, UploadSkillArchiveCommand, UpsertFeaturedShelfCommand, VisibilityPolicyRecord } from '../types';
 
 
 export interface SkillsFeaturedShelvesListParams {
@@ -261,6 +261,11 @@ export class SkillsSkillPackagesApi {
 /** skillPackages.create */
   async create(body: CreateSkillPackageCommand, requestOptions?: ApiRequestOptions): Promise<SkillPackageRecord> {
     return this.client.request<SkillPackageRecord>(backendApiPath(`/skill_packages`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+
+/** skillPackages.uploadArchive */
+  async uploadArchive(body: UploadSkillArchiveCommand, requestOptions?: ApiRequestOptions): Promise<UploadedSkillArchive> {
+    return this.client.request<UploadedSkillArchive>(backendApiPath(`/skill_packages/upload_archive`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'data' });
   }
 
 /** skillPackages.retrieve */

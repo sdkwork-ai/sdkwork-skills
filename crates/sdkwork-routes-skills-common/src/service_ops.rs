@@ -44,12 +44,15 @@ pub fn parse_resource_id(value: &str, resource: &str) -> ApiResult<u64> {
 pub async fn catalog_visibility<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     viewer_role_codes: &[String],
 ) -> ApiResult<VisibilityFilter> {
     // The database is the single authority. Reading the policy on every
     // consumer request keeps an enable/disable write immediately effective
     // across instances; a process-local cache would leave a stale-open window.
-    let record = service.get_visibility_policy(tenant_id).await?;
+    let record = service
+        .get_visibility_policy(tenant_id, organization_id)
+        .await?;
     let policy = VisibilityPolicy {
         role_restriction_enabled: record.role_restriction_enabled,
         version: record.version,
@@ -71,7 +74,7 @@ pub async fn list_hub_skills<R: SkillsRepository>(
     query.validate()?;
     let params = query.offset_params()?;
     let filter = query.catalog_filter();
-    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
+    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     let (items, total) = service
         .list_hub_skills_page(
             tenant_id,
@@ -122,7 +125,7 @@ pub async fn get_skill<R: SkillsRepository>(
     skill_key: &str,
     viewer_role_codes: &[String],
 ) -> ApiResult<SdkWorkResourceData<SkillRecord>> {
-    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
+    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     Ok(item_data(
         service
             .get_skill(tenant_id, organization_id, user_id, skill_key, &visibility)
@@ -133,6 +136,7 @@ pub async fn get_skill<R: SkillsRepository>(
 pub async fn list_skill_packages<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     query: &SdkWorkListQuery,
 ) -> ApiResult<SdkWorkPageData<SkillPackageRecord>> {
     query.validate()?;
@@ -142,6 +146,7 @@ pub async fn list_skill_packages<R: SkillsRepository>(
     let (items, total) = service
         .list_skill_packages_page(
             tenant_id,
+            organization_id,
             params,
             query.search_keyword(),
             &filter,
@@ -154,13 +159,20 @@ pub async fn list_skill_packages<R: SkillsRepository>(
 pub async fn list_owned_skill_packages<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     owner_user_id: u64,
     query: &SdkWorkListQuery,
 ) -> ApiResult<SdkWorkPageData<SkillPackageRecord>> {
     query.validate()?;
     let params = query.offset_params()?;
     let (items, total) = service
-        .list_owned_skill_packages_page(tenant_id, owner_user_id, params, query.search_keyword())
+        .list_owned_skill_packages_page(
+            tenant_id,
+            organization_id,
+            owner_user_id,
+            params,
+            query.search_keyword(),
+        )
         .await?;
     Ok(offset_list_page_data(items, total, params))
 }
@@ -168,10 +180,13 @@ pub async fn list_owned_skill_packages<R: SkillsRepository>(
 pub async fn get_skill_package<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     package_id: u64,
 ) -> ApiResult<SdkWorkResourceData<SkillPackageRecord>> {
     Ok(item_data(
-        service.get_skill_package(tenant_id, package_id).await?,
+        service
+            .get_skill_package(tenant_id, organization_id, package_id)
+            .await?,
     ))
 }
 
@@ -186,7 +201,7 @@ pub async fn list_marketplace_skill_packages<R: SkillsRepository>(
     query.validate()?;
     let params = query.offset_params()?;
     let filter = query.catalog_filter();
-    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
+    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     let (items, total) = service
         .list_marketplace_skill_packages_page(
             tenant_id,
@@ -209,7 +224,7 @@ pub async fn get_marketplace_skill_package<R: SkillsRepository>(
     package_id: u64,
     viewer_role_codes: &[String],
 ) -> ApiResult<SdkWorkResourceData<SkillPackageRecord>> {
-    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
+    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     Ok(item_data(
         service
             .get_marketplace_skill_package(
@@ -240,7 +255,7 @@ pub async fn ensure_app_package_visible<R: SkillsRepository>(
     package_id: u64,
     viewer_role_codes: &[String],
 ) -> ApiResult<()> {
-    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
+    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     service
         .get_marketplace_skill_package(
             tenant_id,
@@ -279,9 +294,12 @@ pub async fn update_skill_package<R: SkillsRepository>(
 pub async fn delete_skill_package<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     package_id: u64,
 ) -> ApiResult<()> {
-    service.delete_skill_package(tenant_id, package_id).await?;
+    service
+        .delete_skill_package(tenant_id, organization_id, package_id)
+        .await?;
     Ok(())
 }
 
@@ -314,10 +332,11 @@ fn bulk_package_result(
 pub async fn set_skill_packages_status<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     target_status: SkillLifecycleStatus,
 ) -> ApiResult<BulkSetStatusResult> {
     let updated_count = service
-        .set_skill_packages_status(tenant_id, target_status)
+        .set_skill_packages_status(tenant_id, organization_id, target_status)
         .await?;
     bulk_package_result(target_status, updated_count)
 }
@@ -328,11 +347,17 @@ pub async fn set_skill_packages_status<R: SkillsRepository>(
 pub async fn set_skill_categories_status<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     category_type: Option<&str>,
     target_status: i16,
 ) -> ApiResult<BulkSetStatusResult> {
     let updated_count = service
-        .set_skill_categories_status(tenant_id, category_type, target_status)
+        .set_skill_categories_status(
+            tenant_id,
+            organization_id,
+            category_type,
+            target_status,
+        )
         .await?;
     let (source_status, target) = match target_status {
         1 => (SkillLifecycleStatus::Disabled, SkillLifecycleStatus::Active),
@@ -394,9 +419,9 @@ pub async fn list_featured_shelves<R: SkillsRepository>(
 ) -> ApiResult<SdkWorkPageData<FeaturedShelfRecord>> {
     query.validate()?;
     let params = query.offset_params()?;
-    let visibility = catalog_visibility(service, tenant_id, viewer_role_codes).await?;
+    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     let records = service
-        .list_featured_shelves_admin(tenant_id, scope)
+        .list_featured_shelves_admin(tenant_id, organization_id, scope)
         .await?;
     let keyword = query.search_keyword().map(str::to_lowercase);
     let mut shelves = Vec::new();
@@ -453,13 +478,14 @@ pub async fn list_featured_shelves<R: SkillsRepository>(
 pub async fn list_featured_shelves_admin<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     scope: &str,
     query: &SdkWorkListQuery,
 ) -> ApiResult<SdkWorkPageData<FeaturedShelfAdminRecord>> {
     query.validate()?;
     let params = query.offset_params()?;
     let mut shelves = service
-        .list_featured_shelves_admin(tenant_id, scope)
+        .list_featured_shelves_admin(tenant_id, organization_id, scope)
         .await?;
     if let Some(keyword) = query.search_keyword() {
         let keyword = keyword.to_lowercase();
@@ -484,12 +510,13 @@ pub async fn list_featured_shelves_admin<R: SkillsRepository>(
 pub async fn upsert_featured_shelf<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     operator_id: u64,
     command: UpsertFeaturedShelfCommand,
 ) -> ApiResult<SdkWorkResourceData<FeaturedShelfAdminRecord>> {
     Ok(item_data(
         service
-            .upsert_featured_shelf(tenant_id, operator_id, &command)
+            .upsert_featured_shelf(tenant_id, organization_id, operator_id, &command)
             .await?,
     ))
 }
@@ -498,11 +525,12 @@ pub async fn upsert_featured_shelf<R: SkillsRepository>(
 pub async fn delete_featured_shelf<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     scope: &str,
     shelf_code: &str,
 ) -> ApiResult<()> {
     service
-        .delete_featured_shelf(tenant_id, scope, shelf_code)
+        .delete_featured_shelf(tenant_id, organization_id, scope, shelf_code)
         .await?;
     Ok(())
 }
@@ -510,6 +538,7 @@ pub async fn delete_featured_shelf<R: SkillsRepository>(
 pub async fn list_categories<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     category_type: &str,
     visible_only: bool,
     status: Option<i16>,
@@ -520,6 +549,7 @@ pub async fn list_categories<R: SkillsRepository>(
     let (items, total) = service
         .list_categories_page(
             tenant_id,
+            organization_id,
             category_type,
             params,
             query.search_keyword(),
@@ -533,10 +563,13 @@ pub async fn list_categories<R: SkillsRepository>(
 pub async fn get_category<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     category_id: u64,
 ) -> ApiResult<SdkWorkResourceData<SkillCategoryRecord>> {
     Ok(item_data(
-        service.get_category(tenant_id, category_id).await?,
+        service
+            .get_category(tenant_id, organization_id, category_id)
+            .await?,
     ))
 }
 
@@ -557,15 +590,19 @@ pub async fn update_category<R: SkillsRepository>(
 pub async fn delete_category<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     category_id: u64,
 ) -> ApiResult<SdkWorkCommandData> {
-    service.delete_category(tenant_id, category_id).await?;
+    service
+        .delete_category(tenant_id, organization_id, category_id)
+        .await?;
     Ok(SdkWorkCommandData::accepted())
 }
 
 pub async fn move_category<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     category_id: u64,
     direction: crate::commands::SkillCategoryMoveDirection,
 ) -> ApiResult<SdkWorkCommandData> {
@@ -578,7 +615,7 @@ pub async fn move_category<R: SkillsRepository>(
         }
     };
     service
-        .move_category(tenant_id, category_id, direction)
+        .move_category(tenant_id, organization_id, category_id, direction)
         .await?;
     Ok(SdkWorkCommandData::accepted())
 }
@@ -586,12 +623,13 @@ pub async fn move_category<R: SkillsRepository>(
 pub async fn list_capabilities<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     query: &SdkWorkListQuery,
 ) -> ApiResult<SdkWorkPageData<SkillCapabilityRecord>> {
     query.validate()?;
     let params = query.offset_params()?;
     let (items, total) = service
-        .list_capabilities_page(tenant_id, params, query.search_keyword())
+        .list_capabilities_page(tenant_id, organization_id, params, query.search_keyword())
         .await?;
     Ok(offset_list_page_data(items, total, params))
 }
@@ -599,10 +637,13 @@ pub async fn list_capabilities<R: SkillsRepository>(
 pub async fn get_capability<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     capability_id: u64,
 ) -> ApiResult<SdkWorkResourceData<SkillCapabilityRecord>> {
     Ok(item_data(
-        service.get_capability(tenant_id, capability_id).await?,
+        service
+            .get_capability(tenant_id, organization_id, capability_id)
+            .await?,
     ))
 }
 
@@ -623,13 +664,14 @@ pub async fn update_capability<R: SkillsRepository>(
 pub async fn list_artifacts<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     package_id: u64,
     query: &SdkWorkListQuery,
 ) -> ApiResult<SdkWorkPageData<SkillArtifactRecord>> {
     query.validate()?;
     let params = query.offset_params()?;
     let (items, total) = service
-        .list_artifacts_page(tenant_id, package_id, params)
+        .list_artifacts_page(tenant_id, organization_id, package_id, params)
         .await?;
     Ok(offset_list_page_data(items, total, params))
 }
@@ -652,9 +694,15 @@ pub async fn list_installable_artifacts<R: SkillsRepository>(
 
 pub async fn create_artifact<R: SkillsRepository>(
     service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
     artifact: SkillArtifactRecord,
 ) -> ApiResult<SdkWorkResourceData<SkillArtifactRecord>> {
-    Ok(item_data(service.create_artifact(artifact).await?))
+    Ok(item_data(
+        service
+            .create_artifact(tenant_id, organization_id, artifact)
+            .await?,
+    ))
 }
 
 pub async fn install_skill<R: SkillsRepository>(
@@ -723,20 +771,27 @@ pub async fn list_installations<R: SkillsRepository>(
 pub async fn get_visibility_policy<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
 ) -> ApiResult<SdkWorkResourceData<VisibilityPolicyRecord>> {
-    Ok(item_data(service.get_visibility_policy(tenant_id).await?))
+    Ok(item_data(
+        service
+            .get_visibility_policy(tenant_id, organization_id)
+            .await?,
+    ))
 }
 
 /// Flips the tenant's role-restriction policy with optimistic concurrency.
 pub async fn update_visibility_policy<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
+    organization_id: u64,
     command: &UpdateVisibilityPolicyCommand,
     updated_by: u64,
 ) -> ApiResult<SdkWorkResourceData<VisibilityPolicyRecord>> {
     let record = service
         .update_visibility_policy(
             tenant_id,
+            organization_id,
             command.role_restriction_enabled,
             command.expected_version,
             updated_by,
@@ -824,7 +879,7 @@ mod tests {
             shelf("org-member", 60, "public", &[], &["org-member"]),
         ] {
             service
-                .upsert_featured_shelf(TENANT, OPERATOR, &command)
+                .upsert_featured_shelf(TENANT, 0, OPERATOR, &command)
                 .await
                 .expect("seed curated shelf");
         }

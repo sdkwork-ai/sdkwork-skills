@@ -138,6 +138,22 @@ pub struct CreateSkillArtifactCommand {
     pub capability_keys: Vec<String>,
 }
 
+/// Backend-api archive upload command (`skillPackages.uploadArchive`).
+///
+/// Stores one ZIP archive and returns its verified descriptor; it creates no
+/// package or artifact row. The admin form attaches the returned descriptor
+/// to the package it creates, so identity, visibility, and lifecycle stay
+/// administrator-chosen instead of being derived from the archive contents.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UploadSkillArchiveCommand {
+    /// Original archive file name, echoed back for the operator's confirmation.
+    pub file_name: String,
+    /// Base64 of the ZIP archive bytes; the decoded archive is capped at
+    /// `MAX_UPLOADED_ARCHIVE_BYTES`.
+    pub archive: String,
+}
+
 /// Backend-api package aggregate creation command.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

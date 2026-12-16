@@ -5,9 +5,9 @@ use sdkwork_skills_contract::{
     OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES, OP_LIST_FEATURED_SHELVES, OP_LIST_SKILLS,
     OP_LIST_SKILL_PACKAGES, OP_MOVE_CATEGORY, OP_SET_SKILL_CATEGORIES_STATUS,
     OP_SET_SKILL_PACKAGES_STATUS, OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY,
-    OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY, OP_UPSERT_FEATURED_SHELF,
-    PERM_ARTIFACTS_MANAGE, PERM_CAPABILITIES_MANAGE, PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ,
-    PERM_PACKAGES_MANAGE,
+    OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY, OP_UPLOAD_SKILL_ARCHIVE,
+    OP_UPSERT_FEATURED_SHELF, PERM_ARTIFACTS_MANAGE, PERM_CAPABILITIES_MANAGE,
+    PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ, PERM_PACKAGES_MANAGE,
 };
 use sdkwork_web_core::{HttpMethod, HttpRoute, HttpRouteManifest, RateLimitTier};
 
@@ -84,6 +84,12 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         "/backend/v3/api/skill_packages/bulk_status",
         OP_SET_SKILL_PACKAGES_STATUS,
         PERM_PACKAGES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skill_packages/upload_archive",
+        OP_UPLOAD_SKILL_ARCHIVE,
+        PERM_ARTIFACTS_MANAGE,
     ),
     skills_admin_route(
         HttpMethod::Get,
@@ -249,6 +255,23 @@ mod tests {
                 route.path
             );
         }
+    }
+
+    /// The store-only archive upload is registered on the package collection
+    /// with the artifact-manage permission, so the admin form can stage a ZIP
+    /// before creating its package without widening package permissions.
+    #[test]
+    fn upload_archive_route_is_registered_with_artifact_permission() {
+        let manifest = backend_route_manifest();
+        let route = manifest
+            .match_route("POST", "/backend/v3/api/skill_packages/upload_archive")
+            .expect("upload_archive route must be registered");
+        assert_eq!(OP_UPLOAD_SKILL_ARCHIVE, route.operation_id);
+        assert_eq!(Some(PERM_ARTIFACTS_MANAGE), route.required_permission,);
+        assert_eq!(
+            "/backend/v3/api/skill_packages/upload_archive",
+            crate::paths::SKILL_PACKAGES_UPLOAD_ARCHIVE
+        );
     }
 
     /// The path constants mirror the manifest so no featured-shelf handler can

@@ -37,6 +37,9 @@ export type { SetSkillPackagesStatusCommand } from './set-skill-packages-status-
 export type { SetSkillCategoriesStatusCommand } from './set-skill-categories-status-command';
 export type { SkillBulkSetStatusResult } from './skill-bulk-set-status-result';
 export type { SkillBulkSetStatusResponse } from './skill-bulk-set-status-response';
+export type { UploadSkillArchiveCommand } from './upload-skill-archive-command';
+export type { UploadedSkillArchive } from './uploaded-skill-archive';
+export type { SkillPackageUploadArchiveResponse } from './skill-package-upload-archive-response';
 export type { CreateSkillCapabilityCommand } from './create-skill-capability-command';
 export type { UpdateSkillCapabilityCommand } from './update-skill-capability-command';
 export type { SkillsPageData } from './skills-page-data';

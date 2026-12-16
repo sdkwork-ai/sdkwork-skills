@@ -29,6 +29,19 @@ const en = {
   artifactSource: {
     legend: 'Artifact source',
     hint: 'Choose how the skill package content is provided.',
+    tabsLabel: 'Artifact sources',
+    multipleHint:
+      'Add one or more artifact sources for this skill package. Every completed source becomes its own artifact; the first one is the initial artifact. Switching tabs keeps what you entered in the other tabs.',
+    included: 'Included',
+    remove: 'Remove',
+    removeSource: (kind: string) => `Remove the ${kind} source`,
+    summaryTitle: 'Sources in this package',
+    summaryCount: (count: number) =>
+      count === 1 ? '1 artifact will be created' : `${count} artifacts will be created`,
+    emptySummary: 'No source added yet. Complete a source above to include it.',
+    sourceRemoved: 'Source removed.',
+    tabIncluded: 'Included',
+    tabPending: 'Not added',
     mode: {
       driveFile: 'Upload archive',
       driveDirectory: 'Drive directory',
@@ -190,6 +203,8 @@ const en = {
       selectArchive: 'Select a Skill package archive to upload through sdkwork-drive.',
       needArtifact:
         'Provide an artifact source (archive, Drive directory, or Git repository) before creating the Skill package.',
+      partialArtifactCreate:
+        'The package was created, but some additional artifact sources failed:',
       checksum: 'The uploaded artifact is missing a valid SHA-256 checksum.',
       noCategoryPermission: 'You do not have package-manage permission for the selected categories.',
     },
@@ -442,6 +457,7 @@ const en = {
     errors: {
       selectArchive: 'Select an artifact archive to upload through sdkwork-drive.',
       needArtifact: 'Provide an artifact source (archive, Drive directory, or Git repository) before attaching the artifact.',
+      partialCreate: 'Some artifact sources could not be attached:',
       checksum: 'The uploaded artifact is missing a valid SHA-256 checksum.',
     },
   },
@@ -588,6 +604,18 @@ const zh: SkillsAdminCopy = {
   artifactSource: {
     legend: '产物来源',
     hint: '选择技能包内容的提供方式。',
+    tabsLabel: '制品来源',
+    multipleHint:
+      '为一个技能包添加一个或多个制品来源：填好的每个来源都会生成一份制品，第一个作为初始制品；切换标签不会清空其他标签已填写的内容。',
+    included: '已包含',
+    remove: '移除',
+    removeSource: (kind: string) => `移除${kind}来源`,
+    summaryTitle: '本技能包的来源',
+    summaryCount: (count: number) => `将创建 ${count} 份制品`,
+    emptySummary: '还没有添加来源，请在上方填写一个来源。',
+    sourceRemoved: '已移除该来源。',
+    tabIncluded: '已包含',
+    tabPending: '未添加',
     mode: {
       driveFile: '本地压缩包',
       driveDirectory: 'Drive 目录',
@@ -748,6 +776,7 @@ const zh: SkillsAdminCopy = {
     errors: {
       selectArchive: '请选择要通过 sdkwork-drive 上传的技能包压缩包。',
       needArtifact: '创建技能包前，请先选择产物来源（压缩包、Drive 目录或 Git 仓库）。',
+      partialArtifactCreate: '技能包已创建，但部分附加来源创建失败：',
       checksum: '上传的产物缺少有效的 SHA-256 校验和。',
       noCategoryPermission: '你没有所选分类的技能包管理权限。',
     },
@@ -986,6 +1015,7 @@ const zh: SkillsAdminCopy = {
     errors: {
       selectArchive: '请选择要通过 sdkwork-drive 上传的产物压缩包。',
       needArtifact: '添加产物前，请先选择产物来源（压缩包、Drive 目录或 Git 仓库）。',
+      partialCreate: '部分产物来源创建失败：',
       checksum: '上传的产物缺少有效的 SHA-256 校验和。',
     },
   },

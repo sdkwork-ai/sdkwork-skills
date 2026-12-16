@@ -10,17 +10,19 @@ use sdkwork_intelligence_skills_service::{
 };
 use sdkwork_routes_skills_common::{
     create_artifact, create_capability, create_category, create_skill_package, delete_category,
-    delete_featured_shelf as delete_featured_shelf_op, delete_skill_package, finish_api_json,
-    finish_created_api_json, finish_no_content, get_capability, get_category, get_skill_package,
-    list_artifacts, list_capabilities, list_categories, list_featured_shelves_admin,
-    list_hub_skills_admin, list_skill_packages, move_category, parse_resource_id,
-    set_skill_categories_status, set_skill_packages_status,
-    update_capability, update_category, update_skill_package,
+    delete_featured_shelf as delete_featured_shelf_op, delete_skill_package,
+    ensure_uploaded_archive_stored, finish_api_json, finish_created_api_json, finish_no_content,
+    get_capability, get_category, get_skill_package, list_artifacts, list_capabilities,
+    list_categories, list_featured_shelves_admin, list_hub_skills_admin, list_skill_packages,
+    move_category, parse_resource_id, prepare_stored_archive, set_skill_categories_status,
+    set_skill_packages_status, update_capability, update_category, update_skill_package,
     upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem, CreateSkillArtifactCommand,
     CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand,
-    FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery, SkillCategoryListQuery,
-    UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand,
-    SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, UpdateVisibilityPolicyCommand,
+    FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery,
+    SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArchiveStore,
+    SkillCategoryListQuery, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand,
+    UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadSkillArchiveCommand,
+    UploadedSkillArchive,
 };
 use sdkwork_routes_skills_common::{
     get_visibility_policy as get_visibility_policy_op,
@@ -35,6 +37,9 @@ use crate::SkillsBackendRequestContext;
 #[derive(Clone)]
 pub struct BackendState<R: SkillsRepository> {
     pub service: Arc<SkillsService<R>>,
+    /// Content-addressed store shared with the App API archive upload, so an
+    /// archive stored here can be downloaded there and vice versa.
+    pub archive_store: Arc<SkillArchiveStore>,
 }
 
 fn ensure_package_scope(
@@ -97,7 +102,12 @@ where
 {
     finish_api_json(
         &ctx,
-        get_visibility_policy_op(state.service.as_ref(), context.tenant_id).await,
+        get_visibility_policy_op(
+            state.service.as_ref(),
+            context.tenant_id,
+            context.organization_id,
+        )
+        .await,
     )
 }
 
@@ -115,6 +125,7 @@ where
         update_visibility_policy_op(
             state.service.as_ref(),
             context.tenant_id,
+            context.organization_id,
             &body,
             context.operator_id,
         )
@@ -133,7 +144,13 @@ where
 {
     finish_api_json(
         &ctx,
-        list_skill_packages(state.service.as_ref(), context.tenant_id, &query).await,
+        list_skill_packages(
+            state.service.as_ref(),
+            context.tenant_id,
+            context.organization_id,
+            &query,
+        )
+        .await,
     )
 }
 
@@ -150,8 +167,13 @@ where
         &ctx,
         async {
             let package_id = parse_resource_id(&package_id, "packageId")?;
-            let data =
-                get_skill_package(state.service.as_ref(), context.tenant_id, package_id).await?;
+            let data = get_skill_package(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                package_id,
+            )
+            .await?;
             ensure_package_scope(&context, data.item.organization_id)?;
             Ok(data)
         }
@@ -174,6 +196,13 @@ where
         context.operator_id,
         body,
     );
+    // An upload source must reference bytes this service actually stored via
+    // `skillPackages.uploadArchive`; a typed checksum alone is a phantom.
+    if let Err(problem) =
+        ensure_uploaded_archive_stored(state.archive_store.as_ref(), &initial_artifact.source)
+    {
+        return problem.into_response_for(&ctx);
+    }
     finish_created_api_json(
         &ctx,
         create_skill_package(state.service.as_ref(), package, initial_artifact).await,
@@ -196,7 +225,7 @@ where
             let package_id = parse_resource_id(&package_id, "packageId")?;
             let mut record = state
                 .service
-                .get_skill_package(context.tenant_id, package_id)
+                .get_skill_package(context.tenant_id, context.organization_id, package_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_package_scope(&context, record.organization_id)?;
@@ -256,6 +285,7 @@ where
         set_skill_packages_status(
             state.service.as_ref(),
             context.tenant_id,
+            context.organization_id,
             body.status,
         )
         .await,
@@ -276,6 +306,7 @@ where
         set_skill_categories_status(
             state.service.as_ref(),
             context.tenant_id,
+            context.organization_id,
             body.category_type.as_ref().map(|kind| kind.as_str()),
             body.status,
         )
@@ -298,11 +329,17 @@ where
             let package_id = parse_resource_id(&package_id, "packageId")?;
             let package = state
                 .service
-                .get_skill_package(context.tenant_id, package_id)
+                .get_skill_package(context.tenant_id, context.organization_id, package_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_package_scope(&context, package.organization_id)?;
-            delete_skill_package(state.service.as_ref(), context.tenant_id, package_id).await
+            delete_skill_package(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                package_id,
+            )
+            .await
         }
         .await,
     )
@@ -324,13 +361,14 @@ where
             let package_id = parse_resource_id(&package_id, "packageId")?;
             let package = state
                 .service
-                .get_skill_package(context.tenant_id, package_id)
+                .get_skill_package(context.tenant_id, context.organization_id, package_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_package_scope(&context, package.organization_id)?;
             list_artifacts(
                 state.service.as_ref(),
                 context.tenant_id,
+                context.organization_id,
                 package_id,
                 &query,
             )
@@ -356,18 +394,61 @@ where
             let package_id = parse_resource_id(&package_id, "packageId")?;
             let package = state
                 .service
-                .get_skill_package(context.tenant_id, package_id)
+                .get_skill_package(context.tenant_id, context.organization_id, package_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_package_scope(&context, package.organization_id)?;
+            ensure_uploaded_archive_stored(state.archive_store.as_ref(), &body.source)?;
             create_artifact(
                 state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
                 artifact_record(context.tenant_id, package_id, body),
             )
             .await
         }
         .await,
     )
+}
+
+/// `POST /backend/v3/api/skill_packages/upload_archive`
+///
+/// Stores one ZIP archive and answers with its verified descriptor
+/// (content-addressed storage key, SHA-256, byte size, detected `SKILL.md`
+/// path, and frontmatter name/description). No package or artifact row is
+/// created: the admin form attaches the descriptor to the package it creates
+/// with `skillPackages.create`, so an abandoned form leaves only a reusable,
+/// deduplicated stored object.
+pub(crate) async fn upload_package_archive<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(_context): Extension<SkillsBackendRequestContext>,
+    Json(body): Json<UploadSkillArchiveCommand>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    let store = state.archive_store.clone();
+    let file_name = body.file_name.clone();
+    // Decoding, ZIP inspection, and the local write are blocking local work,
+    // kept off the request executor under the same archive bounds the App API
+    // upload enforces.
+    let stored =
+        tokio::task::spawn_blocking(move || prepare_stored_archive(store.as_ref(), &body.archive))
+            .await
+            .map_err(|error| {
+                ApiProblem::internal_server_error(format!(
+                    "skill archive preparation task failed: {error}"
+                ))
+            });
+    let result = match stored {
+        Ok(Ok(stored)) => Ok(UploadedSkillArchive::from((file_name.as_str(), stored))),
+        Ok(Err(error)) => Err(ApiProblem::from(error)),
+        Err(problem) => Err(problem),
+    };
+    // The operation is a command on the package collection, not a resource
+    // creation: the contract answers 200 with the stored-archive descriptor.
+    finish_api_json(&ctx, result)
 }
 
 pub(crate) async fn list_skill_categories<R>(
@@ -389,6 +470,7 @@ where
             list_categories(
                 state.service.as_ref(),
                 context.tenant_id,
+                context.organization_id,
                 category_type.as_str(),
                 // The admin list keeps hidden and inactive categories so operators
                 // can manage them; the end-user catalog filters them out.
@@ -415,7 +497,13 @@ where
         &ctx,
         async {
             let category_id = parse_resource_id(&category_id, "categoryId")?;
-            get_category(state.service.as_ref(), context.tenant_id, category_id).await
+            get_category(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                category_id,
+            )
+            .await
         }
         .await,
     )
@@ -452,7 +540,7 @@ where
             let category_id = parse_resource_id(&category_id, "categoryId")?;
             let mut record = state
                 .service
-                .get_category(context.tenant_id, category_id)
+                .get_category(context.tenant_id, context.organization_id, category_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_owned_definition(
@@ -507,7 +595,7 @@ where
             let category_id = parse_resource_id(&category_id, "categoryId")?;
             let record = state
                 .service
-                .get_category(context.tenant_id, category_id)
+                .get_category(context.tenant_id, context.organization_id, category_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_owned_definition(
@@ -516,7 +604,13 @@ where
                 record.organization_id,
                 "skill category",
             )?;
-            delete_category(state.service.as_ref(), context.tenant_id, category_id).await?;
+            delete_category(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                category_id,
+            )
+            .await?;
             Ok(())
         }
         .await,
@@ -539,7 +633,7 @@ where
             let category_id = parse_resource_id(&category_id, "categoryId")?;
             let record = state
                 .service
-                .get_category(context.tenant_id, category_id)
+                .get_category(context.tenant_id, context.organization_id, category_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_owned_definition(
@@ -551,6 +645,7 @@ where
             move_category(
                 state.service.as_ref(),
                 context.tenant_id,
+                context.organization_id,
                 category_id,
                 body.direction,
             )
@@ -571,7 +666,13 @@ where
 {
     finish_api_json(
         &ctx,
-        list_capabilities(state.service.as_ref(), context.tenant_id, &query).await,
+        list_capabilities(
+            state.service.as_ref(),
+            context.tenant_id,
+            context.organization_id,
+            &query,
+        )
+        .await,
     )
 }
 
@@ -588,7 +689,13 @@ where
         &ctx,
         async {
             let capability_id = parse_resource_id(&capability_id, "capabilityId")?;
-            get_capability(state.service.as_ref(), context.tenant_id, capability_id).await
+            get_capability(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                capability_id,
+            )
+            .await
         }
         .await,
     )
@@ -625,7 +732,7 @@ where
             let capability_id = parse_resource_id(&capability_id, "capabilityId")?;
             let mut record = state
                 .service
-                .get_capability(context.tenant_id, capability_id)
+                .get_capability(context.tenant_id, context.organization_id, capability_id)
                 .await
                 .map_err(ApiProblem::from)?;
             ensure_owned_definition(
@@ -685,6 +792,7 @@ where
             list_featured_shelves_admin(
                 state.service.as_ref(),
                 context.tenant_id,
+                context.organization_id,
                 scope,
                 &query.pagination,
             )
@@ -727,6 +835,7 @@ where
             upsert_featured_shelf_op(
                 state.service.as_ref(),
                 context.tenant_id,
+                context.organization_id,
                 context.operator_id,
                 body,
             )
@@ -752,6 +861,7 @@ where
             delete_featured_shelf_op(
                 state.service.as_ref(),
                 context.tenant_id,
+                context.organization_id,
                 scope,
                 shelf_code.as_str(),
             )

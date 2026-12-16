@@ -164,7 +164,7 @@ const artifactSourceSchemas = {
       },
     ),
     description:
-      "A ZIP archive uploaded through the Skills App API and stored by this service. The checksum is the SHA-256 of the uploaded archive bytes.",
+      "A ZIP archive uploaded through the Skills App API or the Backend API and stored by this service. The checksum is the SHA-256 of the uploaded archive bytes.",
   },
   SkillArtifactSource: {
     oneOf: [
@@ -429,6 +429,52 @@ const domainSchemas = {
         "Accepted for wire compatibility. The self-service upload always publishes tenant visibility.",
     },
   }),
+  UploadSkillArchiveCommand: strictObject(["fileName", "archive"], {
+    fileName: {
+      type: "string",
+      minLength: 1,
+      maxLength: 255,
+      description:
+        "Original archive file name, echoed back in the stored-archive descriptor for operator confirmation.",
+    },
+    archive: {
+      type: "string",
+      minLength: 4,
+      maxLength: Math.ceil(maxUploadedArchiveBytes / 3) * 4,
+      contentEncoding: "base64",
+      description:
+        "Base64 of the ZIP archive bytes. The decoded archive is capped at 10 MiB, must contain SKILL.md at its root or in one top-level directory, and is stored content-addressed by its SHA-256. No package or artifact row is created by this operation.",
+    },
+  }),
+  UploadedSkillArchive: strictObject(
+    ["storageKey", "checksumSha256", "sizeBytes", "fileName", "skillFilePath", "name", "description"],
+    {
+      storageKey: {
+        type: "string",
+        pattern: "^[0-9a-f]{64}\\.zip$",
+        description:
+          "Bare file name of the stored archive: its lowercase SHA-256 followed by .zip. Use it as the upload artifact source storageKey.",
+      },
+      checksumSha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      sizeBytes: uint64StringProperty(),
+      fileName: { type: "string", minLength: 1, maxLength: 255 },
+      skillFilePath: {
+        type: "string",
+        minLength: 1,
+        maxLength: 255,
+        description:
+          "Detected SKILL.md path inside the ZIP (at the root or inside its single top-level directory); the suggested artifact entrypoint.",
+      },
+      name: nullable({
+        type: "string",
+        description: "SKILL.md frontmatter name, when declared.",
+      }),
+      description: nullable({
+        type: "string",
+        description: "SKILL.md frontmatter description, when declared.",
+      }),
+    },
+  ),
   UpdateSkillPackageCommand: strictObject(["version"], {
     version: uint64StringProperty(),
     displayName: { type: "string", minLength: 1, maxLength: 255 },
@@ -857,6 +903,14 @@ const backendSchemas = {
       },
     ],
   },
+  UploadSkillArchiveCommand: domainSchemas.UploadSkillArchiveCommand,
+  UploadedSkillArchive: domainSchemas.UploadedSkillArchive,
+  SkillPackageUploadArchiveResponse: {
+    allOf: [
+      { $ref: "#/components/schemas/SdkWorkApiResponse" },
+      { type: "object", required: ["data"], properties: { data: { $ref: "#/components/schemas/UploadedSkillArchive" } } },
+    ],
+  },
   CreateSkillCapabilityCommand: domainSchemas.CreateSkillCapabilityCommand,
   UpdateSkillCapabilityCommand: domainSchemas.UpdateSkillCapabilityCommand,
   ...registerListSchemas("Skills", "SkillRecord"),
@@ -976,6 +1030,7 @@ const backendRoutes = [
   route("get", "/backend/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), [...catalogListParameters(), lifecycleStatusParameter()], null, "skills.packages.manage"),
   route("post", "/backend/v3/api/skill_packages/bulk_status", "skillPackages.bulkStatus.update", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillPackagesStatusCommand", "skills.packages.manage"),
   route("post", "/backend/v3/api/skill_packages", "skillPackages.create", resourceResponse("SkillPackage"), [], "CreateSkillPackageCommand", "skills.packages.manage", { successStatus: 201 }),
+  route("post", "/backend/v3/api/skill_packages/upload_archive", "skillPackages.uploadArchive", { $ref: "#/components/schemas/SkillPackageUploadArchiveResponse" }, [], "UploadSkillArchiveCommand", "skills.artifacts.manage"),
   route("get", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.retrieve", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage"),
   route("patch", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.update", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], "UpdateSkillPackageCommand", "skills.packages.manage"),
   route("delete", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.delete", null, [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage", { successStatus: 204, rateLimitTier: "auth_critical" }),

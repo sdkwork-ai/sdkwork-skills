@@ -602,6 +602,122 @@
         "x-sdkwork-permission": "skills.packages.manage"
       }
     },
+    "/backend/v3/api/skill_packages/upload_archive": {
+      "post": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "skillPackages.uploadArchive",
+        "operationId": "skillPackages.uploadArchive",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadSkillArchiveCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPackageUploadArchiveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Resource state conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AuthToken": [],
+            "AccessToken": []
+          }
+        ],
+        "x-sdkwork-owner": "sdkwork-skills",
+        "x-sdkwork-api-authority": "sdkwork-skills-backend-api",
+        "x-sdkwork-domain": "skills",
+        "x-sdkwork-resource": "skillPackages",
+        "x-sdkwork-public": false,
+        "x-sdkwork-api-surface": "backend-api",
+        "x-sdkwork-request-context": "WebRequestContext",
+        "x-sdkwork-permission": "skills.artifacts.manage"
+      }
+    },
     "/backend/v3/api/skill_packages/{packageId}": {
       "get": {
         "tags": [
@@ -3733,7 +3849,7 @@
             "x-sdkwork-rust-type": "u64"
           }
         },
-        "description": "A ZIP archive uploaded through the Skills App API and stored by this service. The checksum is the SHA-256 of the uploaded archive bytes."
+        "description": "A ZIP archive uploaded through the Skills App API or the Backend API and stored by this service. The checksum is the SHA-256 of the uploaded archive bytes."
       },
       "SkillArtifactSource": {
         "oneOf": [
@@ -5371,6 +5487,100 @@
             "properties": {
               "data": {
                 "$ref": "#/components/schemas/SkillBulkSetStatusResult"
+              }
+            }
+          }
+        ]
+      },
+      "UploadSkillArchiveCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fileName",
+          "archive"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Original archive file name, echoed back in the stored-archive descriptor for operator confirmation."
+          },
+          "archive": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 13981016,
+            "contentEncoding": "base64",
+            "description": "Base64 of the ZIP archive bytes. The decoded archive is capped at 10 MiB, must contain SKILL.md at its root or in one top-level directory, and is stored content-addressed by its SHA-256. No package or artifact row is created by this operation."
+          }
+        }
+      },
+      "UploadedSkillArchive": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "storageKey",
+          "checksumSha256",
+          "sizeBytes",
+          "fileName",
+          "skillFilePath",
+          "name",
+          "description"
+        ],
+        "properties": {
+          "storageKey": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}\\.zip$",
+            "description": "Bare file name of the stored archive: its lowercase SHA-256 followed by .zip. Use it as the upload artifact source storageKey."
+          },
+          "checksumSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "sizeBytes": {
+            "type": "string",
+            "format": "int64",
+            "pattern": "^[0-9]+$",
+            "minLength": 1,
+            "x-sdkwork-int64-string": true,
+            "x-sdkwork-rust-type": "u64"
+          },
+          "fileName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "skillFilePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Detected SKILL.md path inside the ZIP (at the root or inside its single top-level directory); the suggested artifact entrypoint."
+          },
+          "name": {
+            "type": "string",
+            "description": "SKILL.md frontmatter name, when declared.",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "SKILL.md frontmatter description, when declared.",
+            "nullable": true
+          }
+        }
+      },
+      "SkillPackageUploadArchiveResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SdkWorkApiResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/UploadedSkillArchive"
               }
             }
           }

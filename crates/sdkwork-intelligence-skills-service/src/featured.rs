@@ -215,12 +215,13 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn upsert_featured_shelf(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         operator_id: u64,
         command: &UpsertFeaturedShelfCommand,
     ) -> SkillsResult<FeaturedShelfAdminRecord> {
         validate_featured_shelf_command(command)?;
         self.repository
-            .upsert_featured_shelf(tenant_id, operator_id, command)
+            .upsert_featured_shelf(tenant_id, organization_id, operator_id, command)
             .await
     }
 
@@ -228,6 +229,7 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn delete_featured_shelf(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
         shelf_code: &str,
     ) -> SkillsResult<()> {
@@ -242,7 +244,7 @@ impl<R: SkillsRepository> SkillsService<R> {
             ));
         }
         self.repository
-            .delete_featured_shelf(tenant_id, scope, shelf_code)
+            .delete_featured_shelf(tenant_id, organization_id, scope, shelf_code)
             .await
     }
 
@@ -250,6 +252,7 @@ impl<R: SkillsRepository> SkillsService<R> {
     pub async fn list_featured_shelves_admin(
         &self,
         tenant_id: u64,
+        organization_id: u64,
         scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
         if !FEATURED_SCOPES.contains(&scope) {
@@ -258,7 +261,7 @@ impl<R: SkillsRepository> SkillsService<R> {
             )));
         }
         self.repository
-            .list_featured_shelves_admin(tenant_id, scope)
+            .list_featured_shelves_admin(tenant_id, organization_id, scope)
             .await
     }
 }
