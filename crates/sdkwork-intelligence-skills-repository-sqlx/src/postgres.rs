@@ -2535,7 +2535,7 @@ pub async fn set_skill_packages_status(
                    AND NOT EXISTS (
                        SELECT 1 FROM skills_artifact a
                        WHERE a.tenant_id = p.tenant_id AND a.package_id = p.id
-                         AND a.status = 'published' AND a.deleted_at IS NULL
+                         AND a.status = 'published'
                    )
              )",
         )
@@ -2636,7 +2636,7 @@ pub async fn has_published_artifact(
              JOIN skills_package p ON p.id = a.package_id AND p.tenant_id = a.tenant_id
              WHERE a.tenant_id = $1 AND a.package_id = $2
                AND p.organization_id = $3
-               AND a.status = 'published' AND a.deleted_at IS NULL
+               AND a.status = 'published'
          )",
     )
     .bind(uint64_to_int64(tenant_id, "tenant_id")?)

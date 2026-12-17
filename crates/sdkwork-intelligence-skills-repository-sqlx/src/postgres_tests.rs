@@ -82,10 +82,10 @@ impl PostgresTestContext {
             .execute(&pool)
             .await
             .expect("apply Skills PostgreSQL baseline");
-        sqlx::raw_sql(POSTGRES_BASELINE)
-            .execute(&pool)
-            .await
-            .expect("reapply Skills PostgreSQL baseline idempotently");
+        // The consolidated baseline already folds in the legacy migrations.
+        // Replaying it after the post-GA migrations have dropped obsolete
+        // columns trips their stale indexes; each fresh test schema needs one
+        // clean baseline apply.
         sqlx::raw_sql(POSTGRES_VISIBILITY_MIGRATION)
             .execute(&pool)
             .await
@@ -317,7 +317,14 @@ async fn verify_marketplace_and_subject_installations(
     );
 
     let (packages, package_total) = service
-        .list_skill_packages_page(tenant_id, 0, page(1, 1), None, &CatalogViewFilter::all_data(), None)
+        .list_skill_packages_page(
+            tenant_id,
+            0,
+            page(1, 1),
+            None,
+            &CatalogViewFilter::all_data(),
+            None,
+        )
         .await
         .expect("list package page");
     assert_eq!(packages.len(), 1);
@@ -1750,4 +1757,126 @@ async fn postgres_catalog_snapshot_loader() {
     .await
     .expect("drop isolated Skills snapshot schema");
     admin_pool.close().await;
+}
+
+/// Package activation must use the artifact table's real lifecycle columns.
+/// `skills_artifact` has no `deleted_at`; publication is represented by
+/// `status = 'published'`, so a stale tombstone predicate turns both the
+/// single-package and bulk enable guards into a database error (HTTP 500).
+async fn verify_package_activation_artifact_guard(service: &SkillsService<SqlxSkillsRepository>) {
+    let tenant_id = 73;
+    service
+        .create_category(category(tenant_id))
+        .await
+        .expect("create the category for the draft-artifact package");
+    service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create the capability for the draft-artifact package");
+    let mut draft_package = package(tenant_id, "draft-artifact");
+    draft_package.status = SkillLifecycleStatus::Draft;
+    let mut draft_artifact = artifact(tenant_id, 0, "1.0.0");
+    draft_artifact.status = SkillArtifactStatus::Draft;
+    draft_artifact.published_at = None;
+    let draft = service
+        .create_skill_package(draft_package, draft_artifact)
+        .await
+        .expect("create a draft package with a draft artifact");
+
+    let mut enable_draft = draft.clone();
+    enable_draft.status = SkillLifecycleStatus::Active;
+    let error = service
+        .update_skill_package(enable_draft)
+        .await
+        .expect_err("a draft artifact must not enable its package");
+    assert!(
+        matches!(
+            &error,
+            SkillsServiceError::InvalidArgument(message)
+                if message == "an active package requires a published artifact"
+        ),
+        "single enable must return the business validation error, not a database error: {error:?}"
+    );
+
+    let mut disable_draft = draft.clone();
+    disable_draft.status = SkillLifecycleStatus::Disabled;
+    let disabled_draft = service
+        .update_skill_package(disable_draft)
+        .await
+        .expect("disable the draft-artifact package");
+    let error = service
+        .set_skill_packages_status(tenant_id, 17, SkillLifecycleStatus::Active)
+        .await
+        .expect_err("bulk enable must reject a package whose only artifact is draft");
+    assert!(
+        matches!(
+            &error,
+            SkillsServiceError::InvalidArgument(message)
+                if message == "bulk enable requires every disabled package to own a published artifact"
+        ),
+        "bulk enable must return the business validation error, not a database error: {error:?}"
+    );
+    let still_disabled = service
+        .get_skill_package(tenant_id, 17, disabled_draft.id)
+        .await
+        .expect("reload the rejected package");
+    assert_eq!(still_disabled.status, SkillLifecycleStatus::Disabled);
+
+    let published_tenant_id = 74;
+    service
+        .create_category(category(published_tenant_id))
+        .await
+        .expect("create the category for the published-artifact package");
+    service
+        .create_capability(capability(published_tenant_id))
+        .await
+        .expect("create the capability for the published-artifact package");
+    let created = service
+        .create_skill_package(
+            package(published_tenant_id, "published-artifact"),
+            artifact(published_tenant_id, 0, "1.0.0"),
+        )
+        .await
+        .expect("create a package with a published artifact");
+    let mut disabled = created.clone();
+    disabled.status = SkillLifecycleStatus::Disabled;
+    let disabled = service
+        .update_skill_package(disabled)
+        .await
+        .expect("disable the published-artifact package");
+    let mut enabled = disabled.clone();
+    enabled.status = SkillLifecycleStatus::Active;
+    let enabled = service
+        .update_skill_package(enabled)
+        .await
+        .expect("single enable must accept a published artifact");
+    assert_eq!(enabled.status, SkillLifecycleStatus::Active);
+
+    let mut disabled = enabled;
+    disabled.status = SkillLifecycleStatus::Disabled;
+    service
+        .update_skill_package(disabled)
+        .await
+        .expect("disable the published-artifact package again");
+    let moved = service
+        .set_skill_packages_status(published_tenant_id, 17, SkillLifecycleStatus::Active)
+        .await
+        .expect("bulk enable must accept a published artifact");
+    assert_eq!(moved, 1);
+    let current = service
+        .get_skill_package(published_tenant_id, 17, created.id)
+        .await
+        .expect("reload the bulk-enabled package");
+    assert_eq!(current.status, SkillLifecycleStatus::Active);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_package_activation_artifact_guard() {
+    let Some(context) = PostgresTestContext::from_env().await else {
+        return;
+    };
+
+    verify_package_activation_artifact_guard(&context.service).await;
+
+    context.cleanup().await;
 }
