@@ -21,6 +21,7 @@ pub use commands::{
 };
 pub use list_query::{
     FeaturedShelfListQuery, SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
+    SkillPackageSummaryQuery,
 };
 pub use response::{
     attach_trace_header, finish_api_json, finish_created_api_json, finish_no_content, item_data,
@@ -34,7 +35,7 @@ pub use service_ops::{
     list_featured_shelves, list_featured_shelves_admin, list_hub_skills, list_hub_skills_admin,
     list_installable_artifacts, list_installations, list_marketplace_skill_packages,
     list_owned_skill_packages, list_skill_packages, move_category, parse_resource_id,
-    set_skill_categories_status, set_skill_packages_status, update_capability, update_category,
-    update_installation, update_skill_package, update_visibility_policy, upsert_featured_shelf,
-    BulkSetStatusResult,
+    set_skill_categories_status, set_skill_packages_status, summarize_skill_packages,
+    update_capability, update_category, update_installation, update_skill_package,
+    update_visibility_policy, upsert_featured_shelf, BulkSetStatusResult,
 };

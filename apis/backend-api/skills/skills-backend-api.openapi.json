@@ -486,6 +486,157 @@
         "x-sdkwork-permission": "skills.packages.manage"
       }
     },
+    "/backend/v3/api/skill_packages/summary": {
+      "get": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "skillPackages.summary.retrieve",
+        "operationId": "skillPackages.summary.retrieve",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "category_code",
+            "in": "query",
+            "required": false,
+            "description": "One skill category code from the registered taxonomy. Omit it, or send `all`, to keep every category.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "role_codes",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated IAM role codes of the signed-in caller, used as the catalog's role scope. An empty value keeps the all-data view; a value keeps records naming one of these roles plus the records open to every role.",
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          {
+            "name": "lifecycle_status",
+            "in": "query",
+            "required": false,
+            "description": "Backend-admin narrowing by package lifecycle status. Omitted keeps every non-deleted row.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "active",
+                "disabled",
+                "archived"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPackageSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Resource state conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AuthToken": [],
+            "AccessToken": []
+          }
+        ],
+        "x-sdkwork-owner": "sdkwork-skills",
+        "x-sdkwork-api-authority": "sdkwork-skills-backend-api",
+        "x-sdkwork-domain": "skills",
+        "x-sdkwork-resource": "skillPackages",
+        "x-sdkwork-public": false,
+        "x-sdkwork-api-surface": "backend-api",
+        "x-sdkwork-request-context": "WebRequestContext",
+        "x-sdkwork-permission": "skills.packages.manage"
+      }
+    },
     "/backend/v3/api/skill_packages/bulk_status": {
       "post": {
         "tags": [
@@ -4603,6 +4754,68 @@
             "nullable": true
           }
         }
+      },
+      "SkillPackageSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "active",
+          "disabled",
+          "featured"
+        ],
+        "properties": {
+          "total": {
+            "type": "string",
+            "format": "int64",
+            "pattern": "^[0-9]+$",
+            "minLength": 1,
+            "x-sdkwork-int64-string": true,
+            "x-sdkwork-rust-type": "i64"
+          },
+          "active": {
+            "type": "string",
+            "format": "int64",
+            "pattern": "^[0-9]+$",
+            "minLength": 1,
+            "x-sdkwork-int64-string": true,
+            "x-sdkwork-rust-type": "i64"
+          },
+          "disabled": {
+            "type": "string",
+            "format": "int64",
+            "pattern": "^[0-9]+$",
+            "minLength": 1,
+            "x-sdkwork-int64-string": true,
+            "x-sdkwork-rust-type": "i64"
+          },
+          "featured": {
+            "type": "string",
+            "format": "int64",
+            "pattern": "^[0-9]+$",
+            "minLength": 1,
+            "x-sdkwork-int64-string": true,
+            "x-sdkwork-rust-type": "i64"
+          }
+        }
+      },
+      "SkillPackageSummaryResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SdkWorkApiResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/SkillPackageSummary"
+              }
+            }
+          }
+        ]
       },
       "SkillArtifactRecord": {
         "type": "object",

@@ -1,5 +1,6 @@
 pub const SKILLS: &str = "/backend/v3/api/skills";
 pub const SKILL_PACKAGES: &str = "/backend/v3/api/skill_packages";
+pub const SKILL_PACKAGES_SUMMARY: &str = "/backend/v3/api/skill_packages/summary";
 pub const SKILL_PACKAGES_BULK_STATUS: &str = "/backend/v3/api/skill_packages/bulk_status";
 pub const SKILL_PACKAGES_UPLOAD_ARCHIVE: &str = "/backend/v3/api/skill_packages/upload_archive";
 pub const SKILL_CATEGORIES_BULK_STATUS: &str = "/backend/v3/api/skill_categories/bulk_status";

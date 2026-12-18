@@ -3,7 +3,7 @@
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
-  "packageManager": "pnpm@10.33.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "stop": "pnpm exec sdkwork-app stop",
     "dev": "pnpm dev:standalone",
@@ -85,12 +85,5 @@
   "devDependencies": {
     "@sdkwork/app-topology": "workspace:*",
     "typescript": "catalog:"
-  },
-  "pnpm": {
-    "overrides": {
-      "@sdkwork/sdk-common": "workspace:*",
-      "react": "19.3.1",
-      "react-dom": "19.3.1"
-    }
   }
 }

@@ -101,32 +101,13 @@ impl SdkWorkListQuery {
     }
 
     pub fn search_keyword(&self) -> Option<&str> {
-        self.q
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
+        search_keyword_filter(self.q.as_deref())
     }
 
     /// Parses the admin package lifecycle narrowing. Unknown values and
     /// `deleted` (soft-deleted rows are never listable) are a typed `40003`.
     pub fn lifecycle_status_filter(&self) -> Result<Option<SkillLifecycleStatus>, ApiProblem> {
-        let Some(raw) = self
-            .lifecycle_status
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        else {
-            return Ok(None);
-        };
-        match raw.to_ascii_lowercase().as_str() {
-            "draft" => Ok(Some(SkillLifecycleStatus::Draft)),
-            "active" => Ok(Some(SkillLifecycleStatus::Active)),
-            "disabled" => Ok(Some(SkillLifecycleStatus::Disabled)),
-            "archived" => Ok(Some(SkillLifecycleStatus::Archived)),
-            _ => Err(ApiProblem::invalid_parameter(format!(
-                "lifecycle_status must be one of draft, active, disabled, archived; got {raw}"
-            ))),
-        }
+        lifecycle_status_filter(self.lifecycle_status.as_deref())
     }
 
     /// Parses the admin category status narrowing (`0`/`1` only).
@@ -147,6 +128,50 @@ impl SdkWorkListQuery {
     /// lowercase; the repository binds them straight into its predicates.
     pub fn catalog_filter(&self) -> CatalogViewFilter {
         self.catalog.to_filter()
+    }
+}
+
+/// Query parameters of `skillPackages.summary.retrieve`: the package listing's
+/// catalog filters without a pagination window, so the aggregate always
+/// covers every matching row.
+#[derive(Debug, Default, Deserialize)]
+pub struct SkillPackageSummaryQuery {
+    pub q: Option<String>,
+    pub lifecycle_status: Option<String>,
+    #[serde(flatten)]
+    pub catalog: CatalogViewQuery,
+}
+
+impl SkillPackageSummaryQuery {
+    pub fn search_keyword(&self) -> Option<&str> {
+        search_keyword_filter(self.q.as_deref())
+    }
+
+    pub fn lifecycle_status_filter(&self) -> Result<Option<SkillLifecycleStatus>, ApiProblem> {
+        lifecycle_status_filter(self.lifecycle_status.as_deref())
+    }
+
+    pub fn catalog_filter(&self) -> CatalogViewFilter {
+        self.catalog.to_filter()
+    }
+}
+
+fn search_keyword_filter(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn lifecycle_status_filter(raw: Option<&str>) -> Result<Option<SkillLifecycleStatus>, ApiProblem> {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    match raw.to_ascii_lowercase().as_str() {
+        "draft" => Ok(Some(SkillLifecycleStatus::Draft)),
+        "active" => Ok(Some(SkillLifecycleStatus::Active)),
+        "disabled" => Ok(Some(SkillLifecycleStatus::Disabled)),
+        "archived" => Ok(Some(SkillLifecycleStatus::Archived)),
+        _ => Err(ApiProblem::invalid_parameter(format!(
+            "lifecycle_status must be one of draft, active, disabled, archived; got {raw}"
+        ))),
     }
 }
 
@@ -337,5 +362,48 @@ mod tests {
     fn wrapper_queries_still_reject_junk_paging() {
         let uri: Uri = "/categories?page=next".parse().expect("url parses");
         assert!(Query::<SkillCategoryListQuery>::try_from_uri(&uri).is_err());
+    }
+
+    #[test]
+    fn summary_query_carries_only_the_catalog_filters() {
+        let uri: Uri = "/skill_packages/summary?q=%20code%20&category_code=CODING&role_codes=Org_Admin%2CORG_AUDITOR&lifecycle_status=DISABLED"
+            .parse()
+            .expect("url parses");
+        let Query(query) = Query::<SkillPackageSummaryQuery>::try_from_uri(&uri)
+            .expect("extract the summary query");
+        assert_eq!(query.search_keyword(), Some("code"));
+        assert_eq!(query.catalog_filter().category_code(), Some("coding"));
+        assert_eq!(
+            query.catalog_filter().role_codes(),
+            ["org_admin".to_string(), "org_auditor".to_string()].as_slice()
+        );
+        assert_eq!(
+            query.lifecycle_status_filter().expect("disabled"),
+            Some(SkillLifecycleStatus::Disabled)
+        );
+
+        let unknown: SkillPackageSummaryQuery = serde_json::from_value(serde_json::json!({
+            "q": "code",
+            "page": 2,
+            "page_size": 1,
+        }))
+        .expect("pagination fields are not part of the summary query");
+        assert_eq!(unknown.search_keyword(), Some("code"));
+        assert!(unknown.catalog_filter().is_all_data());
+        assert_eq!(unknown.lifecycle_status_filter().expect("omitted"), None);
+    }
+
+    #[test]
+    fn summary_query_rejects_non_listable_lifecycle_statuses() {
+        for raw in ["deleted", "bogus"] {
+            let query = SkillPackageSummaryQuery {
+                lifecycle_status: Some(raw.to_string()),
+                ..Default::default()
+            };
+            assert!(
+                query.lifecycle_status_filter().is_err(),
+                "summary must reject {raw}"
+            );
+        }
     }
 }

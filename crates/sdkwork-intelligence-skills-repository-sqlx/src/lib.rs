@@ -21,7 +21,7 @@ use sdkwork_intelligence_skills_service::{
 };
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
+    SkillPackageRecord, SkillPackageSummary, SkillRecord, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -80,6 +80,25 @@ impl SkillsRepository for SqlxSkillsRepository {
             tenant_id,
             organization_id,
             params,
+            keyword,
+            filter,
+            lifecycle_status,
+        )
+        .await
+    }
+
+    async fn summarize_skill_packages(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        keyword: Option<&str>,
+        filter: &CatalogViewFilter,
+        lifecycle_status: Option<sdkwork_skills_contract::SkillLifecycleStatus>,
+    ) -> SkillsResult<SkillPackageSummary> {
+        postgres::summarize_skill_packages(
+            &self.pool,
+            tenant_id,
+            organization_id,
             keyword,
             filter,
             lifecycle_status,

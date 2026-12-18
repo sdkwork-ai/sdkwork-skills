@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillRecord, SkillVisibility, VisibilityPolicyRecord,
+    SkillPackageRecord, SkillPackageSummary, SkillRecord, SkillVisibility, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -126,6 +126,17 @@ impl SkillsRepository for InMemorySkillsRepository {
         _lifecycle_status: Option<sdkwork_skills_contract::SkillLifecycleStatus>,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
         unsupported("list_skill_packages_page")
+    }
+
+    async fn summarize_skill_packages(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+        _keyword: Option<&str>,
+        _filter: &CatalogViewFilter,
+        _lifecycle_status: Option<sdkwork_skills_contract::SkillLifecycleStatus>,
+    ) -> SkillsResult<SkillPackageSummary> {
+        unsupported("summarize_skill_packages")
     }
 
     async fn list_owned_skill_packages_page(

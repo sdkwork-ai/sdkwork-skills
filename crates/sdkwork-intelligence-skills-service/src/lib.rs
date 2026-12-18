@@ -12,7 +12,7 @@ use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillArtifactStatus, SkillCapabilityRecord, SkillCategoryRecord,
     SkillInstallationRecord, SkillInstallationStatus, SkillLifecycleStatus, SkillPackageRecord,
-    SkillRecord, VisibilityPolicyRecord,
+    SkillPackageSummary, SkillRecord, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -49,6 +49,17 @@ pub trait SkillsRepository: Send + Sync {
         filter: &CatalogViewFilter,
         lifecycle_status: Option<SkillLifecycleStatus>,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)>;
+    /// Aggregate every package in the resolved tenant+organization scope under
+    /// the same catalog filters as [`Self::list_skill_packages_page`], without
+    /// a pagination window.
+    async fn summarize_skill_packages(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        keyword: Option<&str>,
+        filter: &CatalogViewFilter,
+        lifecycle_status: Option<SkillLifecycleStatus>,
+    ) -> SkillsResult<SkillPackageSummary>;
     async fn list_owned_skill_packages_page(
         &self,
         tenant_id: u64,
@@ -410,6 +421,25 @@ impl<R: SkillsRepository> SkillsService<R> {
                 tenant_id,
                 organization_id,
                 params,
+                keyword,
+                filter,
+                lifecycle_status,
+            )
+            .await
+    }
+
+    pub async fn summarize_skill_packages(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        keyword: Option<&str>,
+        filter: &CatalogViewFilter,
+        lifecycle_status: Option<SkillLifecycleStatus>,
+    ) -> SkillsResult<SkillPackageSummary> {
+        self.repository
+            .summarize_skill_packages(
+                tenant_id,
+                organization_id,
                 keyword,
                 filter,
                 lifecycle_status,
@@ -823,7 +853,8 @@ impl<R: SkillsRepository> SkillsService<R> {
         siblings.sort_by(|left, right| {
             left.sort_weight
                 .cmp(&right.sort_weight)
-                .then_with(|| left.code.cmp(&right.code))
+                .then_with(|| right.created_at.cmp(&left.created_at))
+                .then_with(|| right.id.cmp(&left.id))
         });
         let index = siblings
             .iter()

@@ -21,7 +21,7 @@ use sdkwork_intelligence_skills_service::{
 };
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillRecord, SkillVisibility, VisibilityPolicyRecord,
+    SkillPackageRecord, SkillPackageSummary, SkillRecord, SkillVisibility, VisibilityPolicyRecord,
     MAX_UPLOADED_ARCHIVE_BYTES,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
@@ -77,6 +77,17 @@ impl SkillsRepository for StubSkillsRepository {
         _filter: &CatalogViewFilter,
         _lifecycle_status: Option<sdkwork_skills_contract::SkillLifecycleStatus>,
     ) -> SkillsResult<(Vec<SkillPackageRecord>, i64)> {
+        unused()
+    }
+
+    async fn summarize_skill_packages(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+        _keyword: Option<&str>,
+        _filter: &CatalogViewFilter,
+        _lifecycle_status: Option<sdkwork_skills_contract::SkillLifecycleStatus>,
+    ) -> SkillsResult<SkillPackageSummary> {
         unused()
     }
 

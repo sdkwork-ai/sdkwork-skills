@@ -5,7 +5,8 @@ use sdkwork_intelligence_skills_service::{
 };
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillLifecycleStatus, SkillPackageRecord, SkillRecord, VisibilityPolicyRecord,
+    SkillLifecycleStatus, SkillPackageRecord, SkillPackageSummary, SkillRecord,
+    VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::{VisibilityFilter, VisibilityPolicy, VisibilityViewer};
 use sdkwork_utils_rust::{
@@ -154,6 +155,29 @@ pub async fn list_skill_packages<R: SkillsRepository>(
         )
         .await?;
     Ok(offset_list_page_data(items, total, params))
+}
+
+/// Tenant-and-organization scoped package counts under the list's catalog
+/// filters. No pagination is validated or forwarded: the aggregate always
+/// covers every matching row, so its `total` equals the list total for the
+/// same filters.
+pub async fn summarize_skill_packages<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    query: &crate::SkillPackageSummaryQuery,
+) -> ApiResult<SkillPackageSummary> {
+    let lifecycle_status = query.lifecycle_status_filter()?;
+    let filter = query.catalog_filter();
+    Ok(service
+        .summarize_skill_packages(
+            tenant_id,
+            organization_id,
+            query.search_keyword(),
+            &filter,
+            lifecycle_status,
+        )
+        .await?)
 }
 
 pub async fn list_owned_skill_packages<R: SkillsRepository>(

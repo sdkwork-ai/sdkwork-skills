@@ -2,13 +2,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sdkwork_database_id::SnowflakeIdGenerator;
 use sdkwork_intelligence_skills_service::{
-    FeaturedShelfMemberCommand, SkillsService, SkillsServiceError, UpsertFeaturedShelfCommand,
+    FeaturedShelfMemberCommand, SkillCategoryMoveDirection, SkillsService, SkillsServiceError,
+    UpsertFeaturedShelfCommand,
 };
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus, SkillCapabilityRecord,
     SkillCapabilityRiskLevel, SkillCategoryRecord, SkillInstallationRecord,
     SkillInstallationSubjectKind, SkillInvocationKind, SkillLifecycleStatus, SkillPackageRecord,
-    SkillVisibility,
+    SkillPackageSummary, SkillVisibility,
 };
 use sdkwork_utils_rust::data_visibility::{VisibilityFilter, VisibilityPolicy, VisibilityViewer};
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -28,6 +29,8 @@ const POSTGRES_CATALOG_READ_MIGRATION: &str =
     include_str!("../../../database/migrations/postgres/0010_skills_catalog_read_indexes.up.sql");
 const POSTGRES_CATALOG_CARD_MIGRATION: &str =
     include_str!("../../../database/migrations/postgres/0011_skills_catalog_rank.up.sql");
+const POSTGRES_CATALOG_CREATED_ORDER_MIGRATION: &str =
+    include_str!("../../../database/migrations/postgres/0014_skills_catalog_created_order.up.sql");
 const POSTGRES_TEST_URL_ENV: &str = "SDKWORK_SKILLS_POSTGRES_URL";
 
 struct PostgresTestContext {
@@ -102,6 +105,10 @@ impl PostgresTestContext {
             .execute(&pool)
             .await
             .expect("apply Skills catalog card migration");
+        sqlx::raw_sql(POSTGRES_CATALOG_CREATED_ORDER_MIGRATION)
+            .execute(&pool)
+            .await
+            .expect("apply Skills catalog created-order migration");
 
         let generator = SnowflakeIdGenerator::new(731).expect("create test Snowflake generator");
         let service = SkillsService::new(SqlxSkillsRepository::new(pool.clone(), generator));
@@ -906,6 +913,381 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
         .expect("list every catalog category for the admin surface");
     assert_eq!(admin_total, 4);
     assert_eq!(admin_categories.len(), 4);
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn create_summary_package(
+    service: &SkillsService<SqlxSkillsRepository>,
+    tenant_id: u64,
+    suffix: &str,
+    organization_id: u64,
+    status: SkillLifecycleStatus,
+    featured: bool,
+    categories: &[&str],
+    allowed_role_codes: &[&str],
+) -> SkillPackageRecord {
+    let mut record = package(tenant_id, suffix);
+    record.organization_id = organization_id;
+    record.status = status;
+    record.featured = featured;
+    record.categories = categories.iter().map(|code| code.to_string()).collect();
+    record.allowed_role_codes = allowed_role_codes
+        .iter()
+        .map(|code| code.to_string())
+        .collect();
+    service
+        .create_skill_package(record, artifact(tenant_id, 0, "1.0.0"))
+        .await
+        .expect("create summary fixture package")
+}
+
+/// Package summary counts cover every matching row in the resolved scope under
+/// the same keyword, category, role and lifecycle filters as the list, and
+/// `total` equals the list total rather than the size of one page.
+async fn verify_package_summary_aggregates_filters_and_scope(
+    service: &SkillsService<SqlxSkillsRepository>,
+) {
+    let tenant_id = 61;
+    let organization_id = 17;
+    let other_tenant_id = 62;
+    let other_organization_id = 18;
+
+    for code in ["coding", "writing"] {
+        service
+            .create_category(catalog_category(tenant_id, code, true, 1))
+            .await
+            .expect("create summary catalog category");
+    }
+    service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create summary catalog capability");
+    service
+        .create_capability(capability(other_tenant_id))
+        .await
+        .expect("create other tenant summary catalog capability");
+
+    create_summary_package(
+        service,
+        tenant_id,
+        "summary-alpha",
+        organization_id,
+        SkillLifecycleStatus::Active,
+        true,
+        &["coding"],
+        &[],
+    )
+    .await;
+    create_summary_package(
+        service,
+        tenant_id,
+        "summary-beta",
+        organization_id,
+        SkillLifecycleStatus::Active,
+        false,
+        &["coding"],
+        &["org_finance"],
+    )
+    .await;
+    create_summary_package(
+        service,
+        tenant_id,
+        "summary-gamma",
+        organization_id,
+        SkillLifecycleStatus::Disabled,
+        true,
+        &["writing"],
+        &["org_legal"],
+    )
+    .await;
+    create_summary_package(
+        service,
+        tenant_id,
+        "summary-delta",
+        organization_id,
+        SkillLifecycleStatus::Draft,
+        false,
+        &["coding"],
+        &[],
+    )
+    .await;
+    create_summary_package(
+        service,
+        tenant_id,
+        "summary-epsilon",
+        organization_id,
+        SkillLifecycleStatus::Archived,
+        true,
+        &["coding"],
+        &[],
+    )
+    .await;
+    let soft_deleted = create_summary_package(
+        service,
+        tenant_id,
+        "summary-zeta",
+        organization_id,
+        SkillLifecycleStatus::Active,
+        true,
+        &["coding"],
+        &[],
+    )
+    .await;
+    service
+        .delete_skill_package(tenant_id, organization_id, soft_deleted.id)
+        .await
+        .expect("soft-delete the summary fixture package");
+
+    create_summary_package(
+        service,
+        tenant_id,
+        "summary-global",
+        0,
+        SkillLifecycleStatus::Active,
+        true,
+        &["coding"],
+        &[],
+    )
+    .await;
+    create_summary_package(
+        service,
+        tenant_id,
+        "summary-other-org",
+        other_organization_id,
+        SkillLifecycleStatus::Active,
+        true,
+        &["coding"],
+        &[],
+    )
+    .await;
+    create_summary_package(
+        service,
+        other_tenant_id,
+        "summary-other-tenant",
+        organization_id,
+        SkillLifecycleStatus::Active,
+        true,
+        &[],
+        &[],
+    )
+    .await;
+
+    let all_data = CatalogViewFilter::all_data();
+
+    let summary = service
+        .summarize_skill_packages(tenant_id, organization_id, None, &all_data, None)
+        .await
+        .expect("summarize the whole resolved scope");
+    assert_eq!(
+        summary,
+        SkillPackageSummary {
+            total: 5,
+            active: 2,
+            disabled: 1,
+            featured: 3,
+        }
+    );
+
+    let (first_page, list_total) = service
+        .list_skill_packages_page(
+            tenant_id,
+            organization_id,
+            page(1, 2),
+            None,
+            &all_data,
+            None,
+        )
+        .await
+        .expect("read the first package page");
+    assert_eq!(first_page.len(), 2);
+    assert_eq!(list_total, summary.total);
+    assert_eq!(list_total, 5);
+
+    let keyword_summary = service
+        .summarize_skill_packages(tenant_id, organization_id, Some("alpha"), &all_data, None)
+        .await
+        .expect("summarize the keyword match");
+    assert_eq!(
+        keyword_summary,
+        SkillPackageSummary {
+            total: 1,
+            active: 1,
+            disabled: 0,
+            featured: 1,
+        }
+    );
+
+    let writing = CatalogViewFilter::from_query(Some("writing"), None);
+    let category_summary = service
+        .summarize_skill_packages(tenant_id, organization_id, None, &writing, None)
+        .await
+        .expect("summarize the category match");
+    assert_eq!(
+        category_summary,
+        SkillPackageSummary {
+            total: 1,
+            active: 0,
+            disabled: 1,
+            featured: 1,
+        }
+    );
+    let (_, category_total) = service
+        .list_skill_packages_page(
+            tenant_id,
+            organization_id,
+            page(1, 10),
+            None,
+            &writing,
+            None,
+        )
+        .await
+        .expect("list the category match");
+    assert_eq!(category_total, category_summary.total);
+
+    let finance = CatalogViewFilter::from_query(None, Some("org_finance"));
+    let finance_summary = service
+        .summarize_skill_packages(tenant_id, organization_id, None, &finance, None)
+        .await
+        .expect("summarize the finance role scope");
+    assert_eq!(
+        finance_summary,
+        SkillPackageSummary {
+            total: 4,
+            active: 2,
+            disabled: 0,
+            featured: 2,
+        }
+    );
+    let (_, finance_total) = service
+        .list_skill_packages_page(
+            tenant_id,
+            organization_id,
+            page(1, 10),
+            None,
+            &finance,
+            None,
+        )
+        .await
+        .expect("list the finance role scope");
+    assert_eq!(finance_total, finance_summary.total);
+
+    let legal = CatalogViewFilter::from_query(None, Some("org_legal"));
+    let legal_summary = service
+        .summarize_skill_packages(tenant_id, organization_id, None, &legal, None)
+        .await
+        .expect("summarize the legal role scope");
+    assert_eq!(
+        legal_summary,
+        SkillPackageSummary {
+            total: 4,
+            active: 1,
+            disabled: 1,
+            featured: 3,
+        }
+    );
+
+    let active_summary = service
+        .summarize_skill_packages(
+            tenant_id,
+            organization_id,
+            None,
+            &all_data,
+            Some(SkillLifecycleStatus::Active),
+        )
+        .await
+        .expect("summarize the active lifecycle");
+    assert_eq!(
+        active_summary,
+        SkillPackageSummary {
+            total: 2,
+            active: 2,
+            disabled: 0,
+            featured: 1,
+        }
+    );
+
+    let combined_summary = service
+        .summarize_skill_packages(
+            tenant_id,
+            organization_id,
+            Some("summary"),
+            &CatalogViewFilter::from_query(Some("coding"), Some("org_finance")),
+            Some(SkillLifecycleStatus::Active),
+        )
+        .await
+        .expect("summarize the combined filters");
+    assert_eq!(
+        combined_summary,
+        SkillPackageSummary {
+            total: 2,
+            active: 2,
+            disabled: 0,
+            featured: 1,
+        }
+    );
+    let (_, combined_total) = service
+        .list_skill_packages_page(
+            tenant_id,
+            organization_id,
+            page(1, 10),
+            Some("summary"),
+            &CatalogViewFilter::from_query(Some("coding"), Some("org_finance")),
+            Some(SkillLifecycleStatus::Active),
+        )
+        .await
+        .expect("list the combined filters");
+    assert_eq!(combined_total, combined_summary.total);
+
+    let global_summary = service
+        .summarize_skill_packages(tenant_id, 0, None, &all_data, None)
+        .await
+        .expect("summarize the tenant-global organization bucket");
+    assert_eq!(
+        global_summary,
+        SkillPackageSummary {
+            total: 1,
+            active: 1,
+            disabled: 0,
+            featured: 1,
+        }
+    );
+    let (_, global_total) = service
+        .list_skill_packages_page(tenant_id, 0, page(1, 10), None, &all_data, None)
+        .await
+        .expect("list the tenant-global organization bucket");
+    assert_eq!(global_total, global_summary.total);
+
+    let other_org_summary = service
+        .summarize_skill_packages(tenant_id, other_organization_id, None, &all_data, None)
+        .await
+        .expect("summarize the other organization");
+    assert_eq!(
+        other_org_summary,
+        SkillPackageSummary {
+            total: 1,
+            active: 1,
+            disabled: 0,
+            featured: 1,
+        }
+    );
+    let other_tenant_summary = service
+        .summarize_skill_packages(other_tenant_id, organization_id, None, &all_data, None)
+        .await
+        .expect("summarize the other tenant");
+    assert_eq!(
+        other_tenant_summary,
+        SkillPackageSummary {
+            total: 1,
+            active: 1,
+            disabled: 0,
+            featured: 1,
+        }
+    );
+    let empty_summary = service
+        .summarize_skill_packages(other_tenant_id, 0, None, &all_data, None)
+        .await
+        .expect("summarize an empty tenant-global bucket");
+    assert_eq!(empty_summary, SkillPackageSummary::default());
 }
 
 async fn verify_installation_lifecycle(service: &SkillsService<SqlxSkillsRepository>) {
@@ -1759,6 +2141,455 @@ async fn postgres_catalog_snapshot_loader() {
     admin_pool.close().await;
 }
 
+/// Every unconfigured admin list defaults to the newest row first, while the
+/// marketplace and category surfaces keep their explicit curation order and
+/// only use newest-first as the fallback tie-break.
+async fn verify_default_list_orders(service: &SkillsService<SqlxSkillsRepository>, pool: &PgPool) {
+    async fn set_created_at(pool: &PgPool, table: &str, id: u64, created_at: &str) {
+        let sql = format!("UPDATE {table} SET created_at = $2::timestamptz WHERE id = $1");
+        sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(id as i64)
+            .bind(created_at)
+            .execute(pool)
+            .await
+            .expect("set the controlled created_at");
+    }
+
+    async fn set_package_times(
+        pool: &PgPool,
+        tenant_id: u64,
+        package_id: u64,
+        created_at: &str,
+        updated_at: &str,
+    ) {
+        sqlx::query(
+            "UPDATE skills_package
+             SET created_at = $3::timestamptz, updated_at = $4::timestamptz
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant_id as i64)
+        .bind(package_id as i64)
+        .bind(created_at)
+        .bind(updated_at)
+        .execute(pool)
+        .await
+        .expect("set the controlled package timestamps");
+        sqlx::query(
+            "UPDATE skills_definition
+             SET created_at = $3::timestamptz, updated_at = $4::timestamptz
+             WHERE tenant_id = $1 AND package_id = $2",
+        )
+        .bind(tenant_id as i64)
+        .bind(package_id as i64)
+        .bind(created_at)
+        .bind(updated_at)
+        .execute(pool)
+        .await
+        .expect("set the controlled skill definition timestamps");
+    }
+
+    let tenant_id = 91;
+    let organization_id = 17;
+    let user_id = 23;
+    let all_data = CatalogViewFilter::all_data();
+    let all_roles = all_roles_visibility();
+
+    let mut coding_category = catalog_category(tenant_id, "coding", true, 1);
+    coding_category.sort_weight = 50;
+    let coding_category = service
+        .create_category(coding_category)
+        .await
+        .expect("create the package taxonomy category");
+
+    let mut newest_unconfigured = catalog_category(tenant_id, "zeta-zero-new", true, 1);
+    newest_unconfigured.sort_weight = 0;
+    let newest_unconfigured = service
+        .create_category(newest_unconfigured)
+        .await
+        .expect("create the newest unconfigured category");
+    let mut oldest_unconfigured = catalog_category(tenant_id, "alpha-zero-old", true, 1);
+    oldest_unconfigured.sort_weight = 0;
+    let oldest_unconfigured = service
+        .create_category(oldest_unconfigured)
+        .await
+        .expect("create the oldest unconfigured category");
+    let mut weight_five = catalog_category(tenant_id, "middle-weight-5", true, 1);
+    weight_five.sort_weight = 5;
+    let weight_five = service
+        .create_category(weight_five)
+        .await
+        .expect("create the weight-5 category");
+    let mut weight_ten = catalog_category(tenant_id, "beta-weight-10", true, 1);
+    weight_ten.sort_weight = 10;
+    let weight_ten = service
+        .create_category(weight_ten)
+        .await
+        .expect("create the weight-10 category");
+
+    for (id, created_at) in [
+        (newest_unconfigured.id, "2026-03-03T00:00:00Z"),
+        (oldest_unconfigured.id, "2026-03-01T00:00:00Z"),
+        (weight_five.id, "2026-03-02T00:00:00Z"),
+        (weight_ten.id, "2026-03-04T00:00:00Z"),
+        (coding_category.id, "2026-03-05T00:00:00Z"),
+    ] {
+        set_created_at(pool, "skills_category", id, created_at).await;
+    }
+
+    let project_read = service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create the artifact capability");
+    let mut newest_capability = capability(tenant_id);
+    newest_capability.capability_key = "zeta.new".to_string();
+    newest_capability.display_name = "Zeta new capability".to_string();
+    let newest_capability = service
+        .create_capability(newest_capability)
+        .await
+        .expect("create the newest capability");
+    let mut oldest_capability = capability(tenant_id);
+    oldest_capability.capability_key = "alpha.old".to_string();
+    oldest_capability.display_name = "Alpha old capability".to_string();
+    let oldest_capability = service
+        .create_capability(oldest_capability)
+        .await
+        .expect("create the oldest capability");
+    let mut middle_capability = capability(tenant_id);
+    middle_capability.capability_key = "middle.mid".to_string();
+    middle_capability.display_name = "Middle capability".to_string();
+    let middle_capability = service
+        .create_capability(middle_capability)
+        .await
+        .expect("create the middle capability");
+
+    for (id, created_at) in [
+        (newest_capability.id, "2026-02-03T00:00:00Z"),
+        (middle_capability.id, "2026-02-02T00:00:00Z"),
+        (oldest_capability.id, "2026-02-01T00:00:00Z"),
+        (project_read.id, "2026-01-15T00:00:00Z"),
+    ] {
+        set_created_at(pool, "skills_capability", id, created_at).await;
+    }
+
+    let mut oldest_package = package(tenant_id, "order-old");
+    oldest_package.featured = true;
+    oldest_package.sort_weight = 900;
+    let oldest_package = service
+        .create_skill_package(oldest_package, artifact(tenant_id, 0, "1.0.0"))
+        .await
+        .expect("create the oldest curated package");
+    let mut alpha_package = package(tenant_id, "order-alpha");
+    alpha_package.featured = false;
+    alpha_package.sort_weight = 0;
+    let alpha_package = service
+        .create_skill_package(alpha_package, artifact(tenant_id, 0, "1.0.0"))
+        .await
+        .expect("create the alpha unconfigured package");
+    let mut beta_package = package(tenant_id, "order-beta");
+    beta_package.featured = false;
+    beta_package.sort_weight = 0;
+    let beta_package = service
+        .create_skill_package(beta_package, artifact(tenant_id, 0, "1.0.0"))
+        .await
+        .expect("create the beta unconfigured package");
+    let mut middle_package = package(tenant_id, "order-mid");
+    middle_package.featured = true;
+    middle_package.sort_weight = 50;
+    let middle_package = service
+        .create_skill_package(middle_package, artifact(tenant_id, 0, "1.0.0"))
+        .await
+        .expect("create the middle curated package");
+    assert!(
+        beta_package.id > alpha_package.id,
+        "the equal-timestamp packages need distinct descending ids"
+    );
+
+    for (package_id, created_at, updated_at) in [
+        (
+            oldest_package.id,
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:00Z",
+        ),
+        (
+            alpha_package.id,
+            "2026-01-03T00:00:00Z",
+            "2026-01-05T00:00:00Z",
+        ),
+        (
+            beta_package.id,
+            "2026-01-03T00:00:00Z",
+            "2026-01-04T00:00:00Z",
+        ),
+        (
+            middle_package.id,
+            "2026-01-02T00:00:00Z",
+            "2026-01-02T00:00:00Z",
+        ),
+    ] {
+        set_package_times(pool, tenant_id, package_id, created_at, updated_at).await;
+    }
+
+    let (admin_first, admin_total) = service
+        .list_skill_packages_page(
+            tenant_id,
+            organization_id,
+            page(1, 2),
+            None,
+            &all_data,
+            None,
+        )
+        .await
+        .expect("list the first admin package page");
+    assert_eq!(admin_total, 4);
+    assert_eq!(
+        admin_first
+            .iter()
+            .map(|item| item.code.as_str())
+            .collect::<Vec<_>>(),
+        vec!["order-beta", "order-alpha"],
+        "admin package listing must ignore curation and put newest-created first"
+    );
+    let (admin_second, admin_second_total) = service
+        .list_skill_packages_page(
+            tenant_id,
+            organization_id,
+            page(2, 2),
+            None,
+            &all_data,
+            None,
+        )
+        .await
+        .expect("list the second admin package page");
+    assert_eq!(admin_second_total, 4);
+    assert_eq!(
+        admin_second
+            .iter()
+            .map(|item| item.code.as_str())
+            .collect::<Vec<_>>(),
+        vec!["order-mid", "order-old"]
+    );
+
+    let (marketplace_first, marketplace_total) = service
+        .list_marketplace_skill_packages_page(
+            tenant_id,
+            organization_id,
+            user_id,
+            page(1, 2),
+            None,
+            &all_data,
+            &all_roles,
+        )
+        .await
+        .expect("list the first marketplace package page");
+    assert_eq!(marketplace_total, 4);
+    assert_eq!(
+        marketplace_first
+            .iter()
+            .map(|item| item.code.as_str())
+            .collect::<Vec<_>>(),
+        vec!["order-old", "order-mid"],
+        "marketplace package listing must keep featured and sort_weight priority"
+    );
+    let (marketplace_second, _) = service
+        .list_marketplace_skill_packages_page(
+            tenant_id,
+            organization_id,
+            user_id,
+            page(2, 2),
+            None,
+            &all_data,
+            &all_roles,
+        )
+        .await
+        .expect("list the second marketplace package page");
+    assert_eq!(
+        marketplace_second
+            .iter()
+            .map(|item| item.code.as_str())
+            .collect::<Vec<_>>(),
+        vec!["order-beta", "order-alpha"],
+        "unconfigured marketplace packages fall back to created_at DESC, id DESC"
+    );
+
+    let (hub_first, hub_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            organization_id,
+            user_id,
+            page(1, 2),
+            None,
+            &all_data,
+            &all_roles,
+        )
+        .await
+        .expect("list the first marketplace skill page from the live statement");
+    assert_eq!(hub_total, 4);
+    assert_eq!(
+        hub_first
+            .iter()
+            .map(|item| item.skill_key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["skill.order-mid", "skill.order-old"],
+        "the live marketplace skill page must put featured skills before newest-created"
+    );
+    let (hub_second, _) = service
+        .list_hub_skills_page(
+            tenant_id,
+            organization_id,
+            user_id,
+            page(2, 2),
+            None,
+            &all_data,
+            &all_roles,
+        )
+        .await
+        .expect("list the second marketplace skill page from the live statement");
+    assert_eq!(
+        hub_second
+            .iter()
+            .map(|item| item.skill_key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["skill.order-beta", "skill.order-alpha"]
+    );
+
+    refresh_catalog_card(pool)
+        .await
+        .expect("refresh the materialized catalog cards");
+    let card_order: Vec<String> = sqlx::query_scalar(
+        "SELECT skill_key FROM skill_catalog_card
+         WHERE tenant_id = $1 ORDER BY catalog_rank",
+    )
+    .bind(tenant_id as i64)
+    .fetch_all(pool)
+    .await
+    .expect("read the materialized catalog rank order");
+    assert_eq!(
+        card_order,
+        vec![
+            "skill.order-mid".to_string(),
+            "skill.order-old".to_string(),
+            "skill.order-beta".to_string(),
+            "skill.order-alpha".to_string()
+        ],
+        "the materialized catalog rank must use the same featured + newest-created order"
+    );
+    let (card_first, card_total) = service
+        .list_hub_skills_page(
+            tenant_id,
+            organization_id,
+            user_id,
+            page(1, 2),
+            None,
+            &all_data,
+            &all_roles,
+        )
+        .await
+        .expect("list the first marketplace skill page from the materialized cards");
+    assert_eq!(card_total, 4);
+    assert_eq!(
+        card_first
+            .iter()
+            .map(|item| item.skill_key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["skill.order-mid", "skill.order-old"]
+    );
+
+    let (category_first, category_total) = service
+        .list_categories_page(tenant_id, 0, "skill_market", page(1, 2), None, false, None)
+        .await
+        .expect("list the first category page");
+    assert_eq!(category_total, 5);
+    assert_eq!(
+        category_first
+            .iter()
+            .map(|item| item.code.as_str())
+            .collect::<Vec<_>>(),
+        vec!["zeta-zero-new", "alpha-zero-old"],
+        "unconfigured category rows (sort_weight 0) must put newest-created first"
+    );
+    let (category_tail, _) = service
+        .list_categories_page(tenant_id, 0, "skill_market", page(2, 2), None, false, None)
+        .await
+        .expect("list the second category page");
+    assert_eq!(
+        category_tail
+            .iter()
+            .map(|item| item.code.as_str())
+            .collect::<Vec<_>>(),
+        vec!["middle-weight-5", "beta-weight-10"],
+        "configured category sort_weight must stay ahead of the newest tie-break"
+    );
+    let (category_last, _) = service
+        .list_categories_page(tenant_id, 0, "skill_market", page(3, 2), None, false, None)
+        .await
+        .expect("list the last category page");
+    assert_eq!(category_last.len(), 1);
+    assert_eq!(category_last[0].code, "coding");
+
+    service
+        .move_category(
+            tenant_id,
+            0,
+            newest_unconfigured.id,
+            SkillCategoryMoveDirection::Down,
+        )
+        .await
+        .expect("move the category that the listing shows first");
+    let (moved_categories, _) = service
+        .list_categories_page(tenant_id, 0, "skill_market", page(1, 10), None, false, None)
+        .await
+        .expect("list categories after moving the first row down");
+    assert_eq!(
+        moved_categories
+            .iter()
+            .map(|item| item.code.as_str())
+            .collect::<Vec<_>>(),
+        vec![
+            "alpha-zero-old",
+            "zeta-zero-new",
+            "middle-weight-5",
+            "beta-weight-10",
+            "coding"
+        ],
+        "moving a category must use the same ordering that the listing shows"
+    );
+
+    let (capability_first, capability_total) = service
+        .list_capabilities_page(tenant_id, 0, page(1, 2), None)
+        .await
+        .expect("list the first capability page");
+    assert_eq!(capability_total, 4);
+    assert_eq!(
+        capability_first
+            .iter()
+            .map(|item| item.capability_key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["zeta.new", "middle.mid"]
+    );
+    let (capability_second, _) = service
+        .list_capabilities_page(tenant_id, 0, page(2, 2), None)
+        .await
+        .expect("list the second capability page");
+    assert_eq!(
+        capability_second
+            .iter()
+            .map(|item| item.capability_key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["alpha.old", "project.read"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_default_list_orders() {
+    let Some(context) = PostgresTestContext::from_env().await else {
+        return;
+    };
+
+    verify_default_list_orders(&context.service, &context.pool).await;
+
+    context.cleanup().await;
+}
+
 /// Package activation must use the artifact table's real lifecycle columns.
 /// `skills_artifact` has no `deleted_at`; publication is represented by
 /// `status = 'published'`, so a stale tombstone predicate turns both the
@@ -1877,6 +2708,17 @@ async fn postgres_package_activation_artifact_guard() {
     };
 
     verify_package_activation_artifact_guard(&context.service).await;
+
+    context.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_package_summary_aggregates_filters_and_scope() {
+    let Some(context) = PostgresTestContext::from_env().await else {
+        return;
+    };
+
+    verify_package_summary_aggregates_filters_and_scope(&context.service).await;
 
     context.cleanup().await;
 }

@@ -33,6 +33,17 @@ function uint64StringProperty() {
   };
 }
 
+function int64StringProperty() {
+  return {
+    type: "string",
+    format: "int64",
+    pattern: "^[0-9]+$",
+    minLength: 1,
+    "x-sdkwork-int64-string": true,
+    "x-sdkwork-rust-type": "i64",
+  };
+}
+
 function nullable(schema) {
   return { ...schema, nullable: true };
 }
@@ -704,13 +715,20 @@ const featuredSchemas = {
   }),
 };
 
-function listQueryParameters() {
+function paginationParameters() {
   return [
     { name: "page", in: "query", required: false, schema: { type: "integer", format: "int32", minimum: 1, default: 1 } },
     { name: "page_size", in: "query", required: false, schema: { type: "integer", format: "int32", minimum: 1, maximum: 200, default: 20 } },
     { name: "cursor", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 512 } },
-    { name: "q", in: "query", required: false, schema: { type: "string", maxLength: 256 } },
   ];
+}
+
+function qParameter() {
+  return { name: "q", in: "query", required: false, schema: { type: "string", maxLength: 256 } };
+}
+
+function listQueryParameters() {
+  return [...paginationParameters(), qParameter()];
 }
 
 function categoryListParameters() {
@@ -748,9 +766,10 @@ function categoryStatusParameter() {
   };
 }
 
-function catalogListParameters() {
+/** Catalog-view narrowing shared by the package list and its summary. */
+function catalogFilterParameters() {
   return [
-    ...listQueryParameters(),
+    qParameter(),
     {
       name: "category_code",
       in: "query",
@@ -768,6 +787,10 @@ function catalogListParameters() {
       schema: { type: "string", maxLength: 1024 },
     },
   ];
+}
+
+function catalogListParameters() {
+  return [...paginationParameters(), ...catalogFilterParameters()];
 }
 
 function installationListParameters() {
@@ -879,6 +902,27 @@ const backendSchemas = {
   ),
   SkillRecord: domainSchemas.SkillRecord,
   SkillPackageRecord: domainSchemas.SkillPackageRecord,
+  SkillPackageSummary: strictObject(
+    ["total", "active", "disabled", "featured"],
+    {
+      total: int64StringProperty(),
+      active: int64StringProperty(),
+      disabled: int64StringProperty(),
+      featured: int64StringProperty(),
+    },
+  ),
+  SkillPackageSummaryResponse: {
+    allOf: [
+      { $ref: "#/components/schemas/SdkWorkApiResponse" },
+      {
+        type: "object",
+        required: ["data"],
+        properties: {
+          data: { $ref: "#/components/schemas/SkillPackageSummary" },
+        },
+      },
+    ],
+  },
   SkillArtifactRecord: domainSchemas.SkillArtifactRecord,
   SkillCategoryRecord: domainSchemas.SkillCategoryRecord,
   SkillCapabilityRecord: domainSchemas.SkillCapabilityRecord,
@@ -1028,6 +1072,7 @@ const appRoutes = [
 const backendRoutes = [
   route("get", "/backend/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read"),
   route("get", "/backend/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), [...catalogListParameters(), lifecycleStatusParameter()], null, "skills.packages.manage"),
+  route("get", "/backend/v3/api/skill_packages/summary", "skillPackages.summary.retrieve", { $ref: "#/components/schemas/SkillPackageSummaryResponse" }, [...catalogFilterParameters(), lifecycleStatusParameter()], null, "skills.packages.manage"),
   route("post", "/backend/v3/api/skill_packages/bulk_status", "skillPackages.bulkStatus.update", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillPackagesStatusCommand", "skills.packages.manage"),
   route("post", "/backend/v3/api/skill_packages", "skillPackages.create", resourceResponse("SkillPackage"), [], "CreateSkillPackageCommand", "skills.packages.manage", { successStatus: 201 }),
   route("post", "/backend/v3/api/skill_packages/upload_archive", "skillPackages.uploadArchive", { $ref: "#/components/schemas/SkillPackageUploadArchiveResponse" }, [], "UploadSkillArchiveCommand", "skills.artifacts.manage"),

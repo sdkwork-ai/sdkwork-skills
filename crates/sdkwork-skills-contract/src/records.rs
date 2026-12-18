@@ -142,6 +142,24 @@ pub struct SkillPackageRecord {
     pub deleted_at: Option<String>,
 }
 
+/// Tenant-and-organization scoped aggregate of the backend-admin package
+/// catalog under the filters the caller supplied.
+///
+/// Every field is a 64-bit count that crosses the HTTP JSON boundary as a
+/// decimal string (`API_SPEC.md` §13.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillPackageSummary {
+    #[serde(with = "sdkwork_utils_rust::serde_int64")]
+    pub total: i64,
+    #[serde(with = "sdkwork_utils_rust::serde_int64")]
+    pub active: i64,
+    #[serde(with = "sdkwork_utils_rust::serde_int64")]
+    pub disabled: i64,
+    #[serde(with = "sdkwork_utils_rust::serde_int64")]
+    pub featured: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillRecord {

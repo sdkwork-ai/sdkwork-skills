@@ -14,8 +14,8 @@ use crate::handlers::{
     list_featured_shelves, list_package_artifacts, list_packages, list_skill_capabilities,
     list_skill_categories, list_skills, move_skill_category, retrieve_capability,
     retrieve_category, retrieve_package, set_category_status_bulk, set_package_status_bulk,
-    update_package, update_skill_capability, update_skill_category, update_visibility_policy,
-    upload_package_archive, upsert_featured_shelf, BackendState,
+    summarize_packages, update_package, update_skill_capability, update_skill_category,
+    update_visibility_policy, upload_package_archive, upsert_featured_shelf, BackendState,
 };
 use crate::paths;
 
@@ -29,6 +29,7 @@ where
             paths::SKILL_PACKAGES,
             get(list_packages::<R>).post(create_package::<R>),
         )
+        .route(paths::SKILL_PACKAGES_SUMMARY, get(summarize_packages::<R>))
         .route(
             paths::SKILL_PACKAGES_BULK_STATUS,
             axum::routing::post(set_package_status_bulk::<R>),

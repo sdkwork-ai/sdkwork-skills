@@ -24,6 +24,8 @@ export type { VisibilityPolicyRecord } from './visibility-policy-record';
 export type { UpdateVisibilityPolicyCommand } from './update-visibility-policy-command';
 export type { SkillRecord } from './skill-record';
 export type { SkillPackageRecord } from './skill-package-record';
+export type { SkillPackageSummary } from './skill-package-summary';
+export type { SkillPackageSummaryResponse } from './skill-package-summary-response';
 export type { SkillArtifactRecord } from './skill-artifact-record';
 export type { SkillCategoryRecord } from './skill-category-record';
 export type { SkillCapabilityRecord } from './skill-capability-record';

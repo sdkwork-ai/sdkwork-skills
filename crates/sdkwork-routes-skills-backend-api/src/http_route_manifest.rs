@@ -3,11 +3,11 @@ use sdkwork_skills_contract::{
     OP_DELETE_CATEGORY, OP_DELETE_FEATURED_SHELF, OP_DELETE_SKILL_PACKAGE, OP_GET_CAPABILITY,
     OP_GET_CATEGORY, OP_GET_SKILL_PACKAGE, OP_GET_VISIBILITY_POLICY, OP_LIST_ARTIFACTS,
     OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES, OP_LIST_FEATURED_SHELVES, OP_LIST_SKILLS,
-    OP_LIST_SKILL_PACKAGES, OP_MOVE_CATEGORY, OP_SET_SKILL_CATEGORIES_STATUS,
-    OP_SET_SKILL_PACKAGES_STATUS, OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY,
-    OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY, OP_UPLOAD_SKILL_ARCHIVE,
-    OP_UPSERT_FEATURED_SHELF, PERM_ARTIFACTS_MANAGE, PERM_CAPABILITIES_MANAGE,
-    PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ, PERM_PACKAGES_MANAGE,
+    OP_LIST_SKILL_PACKAGES, OP_MOVE_CATEGORY, OP_RETRIEVE_SKILL_PACKAGES_SUMMARY,
+    OP_SET_SKILL_CATEGORIES_STATUS, OP_SET_SKILL_PACKAGES_STATUS, OP_UPDATE_CAPABILITY,
+    OP_UPDATE_CATEGORY, OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY,
+    OP_UPLOAD_SKILL_ARCHIVE, OP_UPSERT_FEATURED_SHELF, PERM_ARTIFACTS_MANAGE,
+    PERM_CAPABILITIES_MANAGE, PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ, PERM_PACKAGES_MANAGE,
 };
 use sdkwork_web_core::{HttpMethod, HttpRoute, HttpRouteManifest, RateLimitTier};
 
@@ -53,6 +53,12 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         HttpMethod::Get,
         "/backend/v3/api/skill_packages",
         OP_LIST_SKILL_PACKAGES,
+        PERM_PACKAGES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Get,
+        "/backend/v3/api/skill_packages/summary",
+        OP_RETRIEVE_SKILL_PACKAGES_SUMMARY,
         PERM_PACKAGES_MANAGE,
     ),
     skills_admin_route(
@@ -271,6 +277,22 @@ mod tests {
         assert_eq!(
             "/backend/v3/api/skill_packages/upload_archive",
             crate::paths::SKILL_PACKAGES_UPLOAD_ARCHIVE
+        );
+    }
+
+    /// The aggregate summary is a read-only package operation under the same
+    /// permission and static path as the list it mirrors.
+    #[test]
+    fn package_summary_route_keeps_the_package_read_contract() {
+        let manifest = backend_route_manifest();
+        let route = manifest
+            .match_route("GET", "/backend/v3/api/skill_packages/summary")
+            .expect("skill package summary route must be registered");
+        assert_eq!(OP_RETRIEVE_SKILL_PACKAGES_SUMMARY, route.operation_id);
+        assert_eq!(Some(PERM_PACKAGES_MANAGE), route.required_permission);
+        assert_eq!(
+            "/backend/v3/api/skill_packages/summary",
+            crate::paths::SKILL_PACKAGES_SUMMARY
         );
     }
 

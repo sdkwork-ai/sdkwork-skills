@@ -20,7 +20,7 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 26,
+  "ownerOnlyOperationCount": 27,
   "operations": [
     {
       "method": "DELETE",
@@ -131,6 +131,11 @@
       "method": "GET",
       "operationId": "skillPackages.retrieve",
       "path": "/backend/v3/api/skill_packages/{packageId}"
+    },
+    {
+      "method": "GET",
+      "operationId": "skillPackages.summary.retrieve",
+      "path": "/backend/v3/api/skill_packages/summary"
     },
     {
       "method": "PATCH",

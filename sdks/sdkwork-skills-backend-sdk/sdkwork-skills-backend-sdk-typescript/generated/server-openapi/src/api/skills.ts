@@ -1,7 +1,7 @@
 import { backendApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, FeaturedShelfAdminRecord, FeaturedShelvesPageData, MoveSkillCategoryCommand, SdkWorkCommandData, SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillBulkSetStatusResult, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadedSkillArchive, UploadSkillArchiveCommand, UpsertFeaturedShelfCommand, VisibilityPolicyRecord } from '../types';
+import type { CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, FeaturedShelfAdminRecord, FeaturedShelvesPageData, MoveSkillCategoryCommand, SdkWorkCommandData, SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillBulkSetStatusResult, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillPackageSummary, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadedSkillArchive, UploadSkillArchiveCommand, UpsertFeaturedShelfCommand, VisibilityPolicyRecord } from '../types';
 
 
 export interface SkillsFeaturedShelvesListParams {
@@ -222,6 +222,33 @@ export class SkillsSkillPackagesBulkStatusApi {
   }
 }
 
+export interface SkillsSkillPackagesSummaryRetrieveParams {
+  q?: string;
+  categoryCode?: string;
+  roleCodes?: string;
+  lifecycleStatus?: 'draft' | 'active' | 'disabled' | 'archived';
+}
+
+export class SkillsSkillPackagesSummaryApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** skillPackages.summary.retrieve */
+  async retrieve(params?: SkillsSkillPackagesSummaryRetrieveParams, requestOptions?: ApiRequestOptions): Promise<SkillPackageSummary> {
+    const query = buildQueryString([
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+      { name: 'category_code', value: params?.categoryCode, style: 'form', explode: true, allowReserved: false },
+      { name: 'role_codes', value: params?.roleCodes, style: 'form', explode: true, allowReserved: false },
+      { name: 'lifecycle_status', value: params?.lifecycleStatus, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<SkillPackageSummary>(appendQueryString(backendApiPath(`/skill_packages/summary`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'data' });
+  }
+}
+
 export interface SkillsSkillPackagesListParams {
   page?: number;
   pageSize?: number;
@@ -234,11 +261,13 @@ export interface SkillsSkillPackagesListParams {
 
 export class SkillsSkillPackagesApi {
   private client: HttpClient;
+  public readonly summary: SkillsSkillPackagesSummaryApi;
   public readonly bulkStatus: SkillsSkillPackagesBulkStatusApi;
   public readonly artifacts: SkillsSkillPackagesArtifactsApi;
 
   constructor(client: HttpClient) {
     this.client = client;
+    this.summary = new SkillsSkillPackagesSummaryApi(client);
     this.bulkStatus = new SkillsSkillPackagesBulkStatusApi(client);
     this.artifacts = new SkillsSkillPackagesArtifactsApi(client);
   }

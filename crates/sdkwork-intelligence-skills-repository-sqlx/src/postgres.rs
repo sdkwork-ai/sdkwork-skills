@@ -6,7 +6,7 @@ use sdkwork_intelligence_skills_service::{
 use sdkwork_skills_contract::{
     normalize_allowed_role_codes, SkillArtifactRecord, SkillArtifactSource, SkillCapabilityRecord,
     SkillCategoryRecord, SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord,
-    SkillRecord, VisibilityPolicyRecord,
+    SkillPackageSummary, SkillRecord, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::{role_restricted_predicate, VisibilityFilter};
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams, LIST_TOTAL_SQL_COLUMN};
@@ -445,7 +445,35 @@ fn skill_packages_page_sql() -> String {
                  AND {role_predicate}
                  AND ($7::smallint IS NULL OR p.status = $7)
          ) package_rows
-         ORDER BY featured DESC, sort_weight DESC, updated_at DESC, code ASC LIMIT $3 OFFSET $4"
+         ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"
+    )
+}
+
+/// Aggregate package counts over the exact row set and filter predicates of
+/// [`skill_packages_page_sql`], without a pagination window.
+///
+/// The statement binds the resolved tenant and organization exactly, as the
+/// list does: a `TENANT` login resolves to organization `0`, an
+/// `ORGANIZATION` login to its own organization. Every non-deleted row
+/// (`status <> 4`) participates, and the same keyword, category, role and
+/// lifecycle filters narrow the aggregate that narrows the page.
+fn skill_packages_summary_sql() -> String {
+    let category_predicate = catalog_category_predicate("$3", false);
+    let role_predicate = catalog_role_scope_predicate("$4");
+    let keyword_predicate = package_keyword_predicate("$2");
+    format!(
+        "SELECT COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE p.status = 1) AS active,
+                COUNT(*) FILTER (WHERE p.status = 2) AS disabled,
+                COUNT(*) FILTER (WHERE p.featured = 1) AS featured
+         FROM skills_package p
+         JOIN skills_definition s ON s.package_id = p.id AND s.deleted_at IS NULL
+         WHERE p.tenant_id = $1 AND p.organization_id = $6
+           AND p.deleted_at IS NULL AND p.status <> 4
+           AND {keyword_predicate}
+           AND {category_predicate}
+           AND {role_predicate}
+           AND ($5::smallint IS NULL OR p.status = $5)"
     )
 }
 
@@ -881,6 +909,34 @@ pub async fn list_skill_packages_page(
     Ok((items, total))
 }
 
+pub async fn summarize_skill_packages(
+    pool: &PgPool,
+    tenant_id: u64,
+    organization_id: u64,
+    keyword: Option<&str>,
+    filter: &CatalogViewFilter,
+    lifecycle_status: Option<SkillLifecycleStatus>,
+) -> SkillsResult<SkillPackageSummary> {
+    let lifecycle_code = lifecycle_status.map(|status| status.as_db_code());
+    let sql = skill_packages_summary_sql();
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(search_pattern(keyword))
+        .bind(filter.category_code())
+        .bind(filter.role_codes().to_vec())
+        .bind(lifecycle_code)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
+        .fetch_one(pool)
+        .await
+        .map_err(map_sqlx)?;
+    Ok(SkillPackageSummary {
+        total: row.try_get("total").map_err(map_sqlx)?,
+        active: row.try_get("active").map_err(map_sqlx)?,
+        disabled: row.try_get("disabled").map_err(map_sqlx)?,
+        featured: row.try_get("featured").map_err(map_sqlx)?,
+    })
+}
+
 /// Paged owner-scoped skill package listing over `PACKAGE_SELECT`.
 fn owned_skill_packages_page_sql() -> String {
     format!(
@@ -1200,7 +1256,7 @@ fn marketplace_skill_packages_page_sql(role_restriction_enabled: bool) -> String
                  AND {category_predicate}
                  {role_predicate}
          ) package_rows
-         ORDER BY featured DESC, sort_weight DESC, updated_at DESC, code ASC LIMIT $5 OFFSET $6"
+         ORDER BY featured DESC, sort_weight DESC, created_at DESC, id DESC LIMIT $5 OFFSET $6"
     )
 }
 
@@ -1381,7 +1437,7 @@ fn skills_page_sql(role_restriction_enabled: bool) -> String {
     format!(
         "{SKILL_SELECT}
          WHERE {}
-         ORDER BY s.featured DESC, s.updated_at DESC, s.skill_key ASC LIMIT $5 OFFSET $6",
+         ORDER BY s.featured DESC, s.created_at DESC, s.id DESC LIMIT $5 OFFSET $6",
         skills_catalog_predicate(role_restriction_enabled, "$7", "$4", "$8")
     )
 }
@@ -1841,7 +1897,7 @@ fn categories_page_sql() -> String {
            AND ($3 = '%' OR name ILIKE $3 OR code ILIKE $3)
            AND (NOT $6::boolean OR (visible = 1 AND status = 1))
            AND ($7::smallint IS NULL OR status = $7)
-         ORDER BY sort_weight ASC, code ASC LIMIT $4 OFFSET $5"
+         ORDER BY sort_weight ASC, created_at DESC, id DESC LIMIT $4 OFFSET $5"
     )
 }
 
@@ -1933,7 +1989,8 @@ pub async fn upsert_category(
                     sort_weight=$7, icon_ref=$8, tags_json=$9, attributes_json=$10,
                     permission_code=$11, visible=$12, status=$13,
                     version=version+1, updated_at=CURRENT_TIMESTAMP
-             WHERE id=$1 AND tenant_id IN (0,$2) AND version=$3 AND deleted_at IS NULL
+             WHERE id=$1 AND tenant_id = $2 AND organization_id = $14 AND version=$3
+               AND deleted_at IS NULL
              RETURNING id, uuid, tenant_id, organization_id, category_type, code, name,
                        description, parent_id, sort_weight, icon_ref, tags_json, attributes_json,
                        permission_code, visible, status, version, created_at, updated_at",
@@ -1951,6 +2008,7 @@ pub async fn upsert_category(
         .bind(&record.permission_code)
         .bind(i16::from(record.visible))
         .bind(record.status)
+        .bind(uint64_to_int64(record.organization_id, "organization_id")?)
         .fetch_optional(pool)
         .await
         .map_err(map_sqlx)?
@@ -1970,7 +2028,7 @@ pub async fn delete_category(
         "UPDATE skills_category
          SET status=2, deleted_at=CURRENT_TIMESTAMP, version=version+1,
              updated_at=CURRENT_TIMESTAMP
-         WHERE id=$1 AND tenant_id IN (0,$2) AND organization_id IN (0,$3)
+         WHERE id=$1 AND tenant_id = $2 AND organization_id = $3
            AND deleted_at IS NULL
          RETURNING id, uuid, tenant_id, organization_id, category_type, code, name,
                    description, parent_id, sort_weight, icon_ref, tags_json, attributes_json,
@@ -2037,8 +2095,8 @@ pub async fn apply_category_order(
              version = category.version + 1,
              updated_at = CURRENT_TIMESTAMP
          FROM ordered
-         WHERE category.tenant_id IN (0, $1)
-           AND category.organization_id IN (0, $4)
+         WHERE category.tenant_id = $1
+           AND category.organization_id = $4
            AND category.id = ordered.category_id
            AND category.deleted_at IS NULL",
     )
@@ -2068,7 +2126,7 @@ fn capabilities_page_sql() -> String {
          WHERE tenant_id IN (0,$1) AND organization_id IN (0,$5)
            AND deleted_at IS NULL
            AND ($2='%' OR capability_key ILIKE $2 OR display_name ILIKE $2)
-         ORDER BY capability_key ASC LIMIT $3 OFFSET $4"
+         ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"
     )
 }
 
@@ -2160,7 +2218,8 @@ pub async fn upsert_capability(
         sqlx::query(
             "UPDATE skills_capability SET display_name=$4, description=$5, risk_level=$6,
                     status=$7, version=version+1, updated_at=CURRENT_TIMESTAMP
-             WHERE id=$1 AND tenant_id IN (0,$2) AND version=$3 AND deleted_at IS NULL
+             WHERE id=$1 AND tenant_id = $2 AND organization_id = $8 AND version=$3
+               AND deleted_at IS NULL
              RETURNING id, uuid, tenant_id, organization_id, capability_key, display_name,
                        description, risk_level, status, version, created_at, updated_at",
         )
@@ -2171,6 +2230,7 @@ pub async fn upsert_capability(
         .bind(&record.description)
         .bind(record.risk_level.as_str())
         .bind(record.status)
+        .bind(uint64_to_int64(record.organization_id, "organization_id")?)
         .fetch_optional(pool)
         .await
         .map_err(map_sqlx)?
@@ -3198,6 +3258,116 @@ mod page_tests {
         }
     }
 
+    /// The package summary is one aggregate over the complete filtered row
+    /// set: it reuses the listing's joins and predicates, binds the resolved
+    /// tenant and organization exactly, and never carries a pagination window.
+    #[test]
+    fn package_summary_aggregates_the_listing_row_set_without_pagination() {
+        let sql = skill_packages_summary_sql();
+        assert!(sql.starts_with("SELECT COUNT(*) AS total"), "{sql}");
+        assert!(
+            sql.contains("COUNT(*) FILTER (WHERE p.status = 1) AS active"),
+            "{sql}"
+        );
+        assert!(
+            sql.contains("COUNT(*) FILTER (WHERE p.status = 2) AS disabled"),
+            "{sql}"
+        );
+        assert!(
+            sql.contains("COUNT(*) FILTER (WHERE p.featured = 1) AS featured"),
+            "{sql}"
+        );
+        assert!(
+            sql.contains("FROM skills_package p\n         JOIN skills_definition s ON s.package_id = p.id AND s.deleted_at IS NULL"),
+            "{sql}"
+        );
+        assert!(sql.contains("p.tenant_id = $1"), "{sql}");
+        assert!(sql.contains("p.organization_id = $6"), "{sql}");
+        assert!(
+            !sql.contains("p.organization_id IN") && !sql.contains("p.organization_id = 0"),
+            "summary must use the exact resolved organization, never a widened fallback: {sql}"
+        );
+        assert!(sql.contains("p.deleted_at IS NULL"), "{sql}");
+        assert!(sql.contains("p.status <> 4"), "{sql}");
+        assert!(sql.contains("$2::text = '%'"), "{sql}");
+        assert!(sql.contains("filter_category"), "{sql}");
+        assert!(sql.contains("filter_binding.skill_id = s.id"), "{sql}");
+        assert!(sql.contains("preview_grant.role_code = ANY($4::text[])"), "{sql}");
+        assert!(sql.contains("$5::smallint IS NULL OR p.status = $5"), "{sql}");
+        assert!(!sql.contains("LIMIT"), "summary has no page window: {sql}");
+        assert!(!sql.contains("OFFSET"), "summary has no page window: {sql}");
+
+        let list = skill_packages_page_sql();
+        for shared_predicate in [
+            "JOIN skills_definition s ON s.package_id = p.id AND s.deleted_at IS NULL",
+            "p.deleted_at IS NULL AND p.status <> 4",
+            "filter_category",
+            "preview_grant.role_code = ANY",
+        ] {
+            assert!(
+                list.contains(shared_predicate) && sql.contains(shared_predicate),
+                "summary and list must share the predicate `{shared_predicate}`"
+            );
+        }
+    }
+
+    /// Unconfigured admin listings default to the newest rows first. The
+    /// marketplace package listing keeps its curator flags ahead of the
+    /// newest-created fallback, and the curated category/shelf surfaces keep
+    /// their configured order ahead of the same deterministic tie-break.
+    #[test]
+    fn default_listings_order_newest_first() {
+        let packages = skill_packages_page_sql();
+        assert!(
+            packages.ends_with("ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"),
+            "admin package inventory must default to newest-created: {packages}"
+        );
+        assert!(
+            !packages.contains("ORDER BY featured"),
+            "admin package inventory must not use marketplace curation order: {packages}"
+        );
+
+        for marketplace in [
+            marketplace_skill_packages_page_sql(false),
+            marketplace_skill_packages_page_sql(true),
+        ] {
+            assert!(
+                marketplace.ends_with(
+                    "ORDER BY featured DESC, sort_weight DESC, created_at DESC, id DESC LIMIT $5 OFFSET $6"
+                ),
+                "marketplace package listing must keep curation before newest-created: {marketplace}"
+            );
+        }
+
+        for skills in [skills_page_sql(false), skills_page_sql(true)] {
+            assert!(
+                skills.contains(
+                    "ORDER BY s.featured DESC, s.created_at DESC, s.id DESC LIMIT $5 OFFSET $6"
+                ),
+                "marketplace skill directory must keep featured before newest-created: {skills}"
+            );
+        }
+
+        let categories = categories_page_sql();
+        assert!(
+            categories
+                .ends_with("ORDER BY sort_weight ASC, created_at DESC, id DESC LIMIT $4 OFFSET $5"),
+            "category listing must keep sort_weight before newest-created: {categories}"
+        );
+
+        let capabilities = capabilities_page_sql();
+        assert!(
+            capabilities.ends_with("ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"),
+            "capability listing must default to newest-created: {capabilities}"
+        );
+
+        let artifacts = artifacts_page_sql();
+        assert!(
+            artifacts.ends_with("ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"),
+            "package artifact listing must keep newest-created order: {artifacts}"
+        );
+    }
+
     /// The hub listing is the one paged statement that must not select a window
     /// total: `COUNT(*) OVER()` above `LIMIT` makes the package join run for
     /// every catalog row, so the total moved to the tenant read-model state and
@@ -3216,7 +3386,7 @@ mod page_tests {
             );
             assert!(
                 sql.contains(
-                    "ORDER BY s.featured DESC, s.updated_at DESC, s.skill_key ASC LIMIT $5 OFFSET $6"
+                    "ORDER BY s.featured DESC, s.created_at DESC, s.id DESC LIMIT $5 OFFSET $6"
                 ),
                 "hub listing must order by the seek index and page directly: {sql}"
             );
@@ -3372,5 +3542,61 @@ mod page_tests {
         assert!(on.contains("role_restricted = FALSE"));
         assert!(on.contains("p.role_restricted = FALSE"));
         assert!(on.contains("visibility_grant.role_code = ANY($8::text[])"));
+    }
+}
+
+/// Organization-login write isolation for the catalog taxonomy tables.
+#[cfg(test)]
+mod tenant_isolation_fallback_tests {
+    /// Category and capability updates/deletes must bind the resolved tenant
+    /// AND organization exactly. The tenant-global `0` fallback is read-only
+    /// and only covers catalog lookups, never these mutations.
+    #[test]
+    fn category_and_capability_writes_bind_the_resolved_scope_exactly() {
+        let source = include_str!("postgres.rs");
+
+        // Each needle is assembled from pieces so this assertion itself never
+        // reintroduces the widened text it guards against.
+        let widened_category_update = concat!("tenant_id IN (0,", "$2) AND version=$3");
+        let widened_delete = concat!(
+            "tenant_id IN (0,",
+            "$2) AND organization_id IN (0,$3)\n           AND deleted_at IS NULL\n         RETURNING"
+        );
+        let widened_order = concat!("category.tenant_id IN (0, ", "$1)");
+        assert!(
+            !source.contains(widened_category_update),
+            "category/capability update must not fall back to the tenant-global tier"
+        );
+        assert!(
+            !source.contains(widened_delete),
+            "category delete must not fall back to the tenant-global tier"
+        );
+        assert!(
+            !source.contains(widened_order),
+            "category order update must not fall back to the tenant-global tier"
+        );
+
+        assert!(source.contains(
+            "WHERE id=$1 AND tenant_id = $2 AND organization_id = $14 AND version=$3"
+        ));
+        assert!(source.contains(
+            "WHERE id=$1 AND tenant_id = $2 AND organization_id = $8 AND version=$3"
+        ));
+        assert!(source.contains("WHERE category.tenant_id = $1"));
+        assert!(source.contains("AND category.organization_id = $4"));
+    }
+
+    /// The read-only category/capability/shelf fallback is a machine
+    /// declaration in the allowlisted base-data domain.
+    #[test]
+    fn tenant_global_catalog_fallback_declaration_is_allowlisted() {
+        let declaration = include_str!("../../../specs/organization-global-fallback.json");
+        assert!(declaration.contains("\"kind\": \"sdkwork.organization-global-fallback\""));
+        assert_eq!(declaration.matches("\"domain\": \"base-data\"").count(), 3);
+        assert_eq!(declaration.matches("\"readOnly\": true").count(), 3);
+        assert!(!declaration.contains("\"readOnly\": false"));
+        assert!(declaration.contains(
+            "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"
+        ));
     }
 }

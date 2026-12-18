@@ -15,14 +15,14 @@ use sdkwork_routes_skills_common::{
     get_capability, get_category, get_skill_package, list_artifacts, list_capabilities,
     list_categories, list_featured_shelves_admin, list_hub_skills_admin, list_skill_packages,
     move_category, parse_resource_id, prepare_stored_archive, set_skill_categories_status,
-    set_skill_packages_status, update_capability, update_category, update_skill_package,
-    upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem, CreateSkillArtifactCommand,
-    CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand,
-    FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery,
+    set_skill_packages_status, summarize_skill_packages, update_capability, update_category,
+    update_skill_package, upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem,
+    CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
+    CreateSkillPackageCommand, FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery,
     SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArchiveStore,
-    SkillCategoryListQuery, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand,
-    UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadSkillArchiveCommand,
-    UploadedSkillArchive,
+    SkillCategoryListQuery, SkillPackageSummaryQuery, UpdateSkillCapabilityCommand,
+    UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand,
+    UploadSkillArchiveCommand, UploadedSkillArchive,
 };
 use sdkwork_routes_skills_common::{
     get_visibility_policy as get_visibility_policy_op,
@@ -145,6 +145,27 @@ where
     finish_api_json(
         &ctx,
         list_skill_packages(
+            state.service.as_ref(),
+            context.tenant_id,
+            context.organization_id,
+            &query,
+        )
+        .await,
+    )
+}
+
+pub(crate) async fn summarize_packages<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Query(query): Query<SkillPackageSummaryQuery>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        summarize_skill_packages(
             state.service.as_ref(),
             context.tenant_id,
             context.organization_id,
