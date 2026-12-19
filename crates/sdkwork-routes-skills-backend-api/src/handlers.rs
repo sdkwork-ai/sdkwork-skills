@@ -366,6 +366,29 @@ where
     )
 }
 
+#[cfg(test)]
+mod scope_guard_tests {
+    use super::{ensure_owned_definition, ensure_package_scope};
+    use crate::SkillsBackendRequestContext;
+
+    #[test]
+    fn wrong_organization_and_inherited_definitions_are_rejected() {
+        let context = SkillsBackendRequestContext {
+            tenant_id: 100_001,
+            organization_id: 42,
+            operator_id: 7,
+        };
+        assert!(ensure_package_scope(&context, 42).is_ok());
+        assert!(ensure_package_scope(&context, 0).is_err());
+        assert!(ensure_package_scope(&context, 43).is_err());
+
+        assert!(ensure_owned_definition(&context, 100_001, 42, "skill category").is_ok());
+        assert!(ensure_owned_definition(&context, 100_001, 0, "skill category").is_err());
+        assert!(ensure_owned_definition(&context, 100_001, 43, "skill category").is_err());
+        assert!(ensure_owned_definition(&context, 100_002, 42, "skill category").is_err());
+    }
+}
+
 pub(crate) async fn list_package_artifacts<R>(
     ctx: WebRequestContext,
     State(state): State<BackendState<R>>,
