@@ -1,5 +1,5 @@
 -- sdkwork:migration
--- id: 0013_skills_organization_scope_keys_and_policy
+-- id: 0015_skills_organization_scope_keys_and_policy
 -- engine: postgres
 -- module: sdkwork-skills
 -- purpose: Scope featured shelf natural keys and the role-restriction

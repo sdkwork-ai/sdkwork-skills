@@ -1,5 +1,5 @@
 -- sdkwork:migration
--- id: 0013_skills_organization_scope_keys_and_policy
+-- id: 0015_skills_organization_scope_keys_and_policy
 -- engine: postgres
 -- module: sdkwork-skills
 -- purpose: Restore the tenant-wide featured shelf key and visibility policy PK.
