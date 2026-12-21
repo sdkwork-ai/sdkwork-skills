@@ -326,7 +326,7 @@ async fn verify_marketplace_and_subject_installations(
     let (packages, package_total) = service
         .list_skill_packages_page(
             tenant_id,
-            0,
+            17,
             page(1, 1),
             None,
             &CatalogViewFilter::all_data(),
@@ -353,7 +353,7 @@ async fn verify_marketplace_and_subject_installations(
     assert_eq!(skill_total, 2);
 
     let (artifacts, artifact_total) = service
-        .list_artifacts_page(tenant_id, 0, first.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 17, first.id, page(1, 10))
         .await
         .expect("list immutable artifacts");
     assert_eq!(artifact_total, 1);
@@ -412,13 +412,13 @@ async fn verify_marketplace_and_subject_installations(
     assert_eq!(skill.install_count, 4);
 
     let duplicate = service
-        .create_artifact(tenant_id, 0, artifact(tenant_id, first.id, "1.0.0"))
+        .create_artifact(tenant_id, 17, artifact(tenant_id, first.id, "1.0.0"))
         .await
         .expect_err("artifact versions are immutable and unique per package");
     assert!(matches!(duplicate, SkillsServiceError::Conflict(_)));
 
     let wrong_tenant = service
-        .get_skill_package(tenant_id + 1, 0, first.id)
+        .get_skill_package(tenant_id + 1, 17, first.id)
         .await
         .expect_err("tenant isolation must hide another tenant package");
     assert!(matches!(wrong_tenant, SkillsServiceError::NotFound(_)));
@@ -459,7 +459,7 @@ async fn verify_optimistic_updates_and_soft_delete(service: &SkillsService<SqlxS
         .await
         .expect("create package");
     let (artifacts, _) = service
-        .list_artifacts_page(tenant_id, 0, package.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 17, package.id, page(1, 10))
         .await
         .expect("list package artifact");
     service
@@ -474,11 +474,11 @@ async fn verify_optimistic_updates_and_soft_delete(service: &SkillsService<SqlxS
         .expect("install before package deletion");
 
     service
-        .delete_skill_package(tenant_id, 0, package.id)
+        .delete_skill_package(tenant_id, 17, package.id)
         .await
         .expect("soft delete package aggregate");
     let deleted = service
-        .get_skill_package(tenant_id, 0, package.id)
+        .get_skill_package(tenant_id, 17, package.id)
         .await
         .expect_err("soft-deleted package is not retrievable");
     assert!(matches!(deleted, SkillsServiceError::NotFound(_)));
@@ -517,7 +517,7 @@ async fn verify_installable_artifact_visibility(service: &SkillsService<SqlxSkil
     let mut draft = artifact(tenant_id, created.id, "1.1.0");
     draft.status = SkillArtifactStatus::Draft;
     service
-        .create_artifact(tenant_id, 0, draft)
+        .create_artifact(tenant_id, 17, draft)
         .await
         .expect("create unpublished artifact");
 
@@ -591,13 +591,13 @@ async fn verify_database_integrity(service: &SkillsService<SqlxSkillsRepository>
         .await
         .expect("create second package");
     let first_artifact_id = service
-        .list_artifacts_page(tenant_id, 0, first.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 17, first.id, page(1, 10))
         .await
         .expect("list first package artifacts")
         .0[0]
         .id;
     let second_artifact_id = service
-        .list_artifacts_page(tenant_id, 0, second.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 17, second.id, page(1, 10))
         .await
         .expect("list second package artifacts")
         .0[0]
@@ -688,7 +688,7 @@ async fn verify_concurrent_installation(
         .await
         .expect("create package");
     let artifact_id = service
-        .list_artifacts_page(tenant_id, 0, created.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 17, created.id, page(1, 10))
         .await
         .expect("list package artifacts")
         .0[0]
@@ -790,14 +790,14 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
 
     let all_data = CatalogViewFilter::all_data();
     let (_, all_total) = service
-        .list_skill_packages_page(tenant_id, 0, page(1, 10), None, &all_data, None)
+        .list_skill_packages_page(tenant_id, organization_id, page(1, 10), None, &all_data, None)
         .await
         .expect("list every package");
     assert_eq!(all_total, 3);
 
     let coding_only = CatalogViewFilter::from_query(Some("coding"), None);
     let (coding_packages, coding_total) = service
-        .list_skill_packages_page(tenant_id, 0, page(1, 10), None, &coding_only, None)
+        .list_skill_packages_page(tenant_id, organization_id, page(1, 10), None, &coding_only, None)
         .await
         .expect("list coding packages");
     assert_eq!(coding_total, 2);
@@ -808,7 +808,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
     let (_, coding_upper_total) = service
         .list_skill_packages_page(
             tenant_id,
-            0,
+            organization_id,
             page(1, 10),
             None,
             &CatalogViewFilter::from_query(Some("CODING"), None),
@@ -820,7 +820,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
 
     let operations_scope = CatalogViewFilter::from_query(None, Some("org_operations"));
     let (operations_packages, operations_total) = service
-        .list_skill_packages_page(tenant_id, 0, page(1, 10), None, &operations_scope, None)
+        .list_skill_packages_page(tenant_id, organization_id, page(1, 10), None, &operations_scope, None)
         .await
         .expect("list packages inside the operations role scope");
     assert_eq!(operations_total, 2);
@@ -831,7 +831,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
     let (_, finance_total) = service
         .list_skill_packages_page(
             tenant_id,
-            0,
+            organization_id,
             page(1, 10),
             None,
             &CatalogViewFilter::from_query(None, Some("ORG_FINANCE")),
@@ -843,7 +843,7 @@ async fn verify_catalog_view_filters(service: &SkillsService<SqlxSkillsRepositor
 
     let combined = CatalogViewFilter::from_query(Some("coding"), Some("org_operations"));
     let (combined_packages, combined_total) = service
-        .list_skill_packages_page(tenant_id, 0, page(1, 10), None, &combined, None)
+        .list_skill_packages_page(tenant_id, organization_id, page(1, 10), None, &combined, None)
         .await
         .expect("compose the category and role filters");
     assert_eq!(combined_total, 1);
@@ -1308,7 +1308,7 @@ async fn verify_installation_lifecycle(service: &SkillsService<SqlxSkillsReposit
         .await
         .expect("create lifecycle package");
     let artifact_id = service
-        .list_artifacts_page(tenant_id, 0, created.id, page(1, 10))
+        .list_artifacts_page(tenant_id, 17, created.id, page(1, 10))
         .await
         .expect("list lifecycle artifacts")
         .0[0]
@@ -1514,6 +1514,14 @@ async fn verify_featured_curation(service: &SkillsService<SqlxSkillsRepository>)
 
     // A featured member key resolves through the same audience and role
     // predicate as the marketplace package read.
+    service
+        .create_category(category(tenant_id))
+        .await
+        .expect("create the shared coding category");
+    service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create the shared project capability");
     let mut restricted_package = package(tenant_id, "featured-restricted");
     restricted_package.allowed_role_codes = vec!["org_finance".to_string()];
     service
@@ -2719,6 +2727,575 @@ async fn postgres_package_summary_aggregates_filters_and_scope() {
     };
 
     verify_package_summary_aggregates_filters_and_scope(&context.service).await;
+
+    context.cleanup().await;
+}
+
+/// Regression for the two server-resolved login scopes: an ORGANIZATION login
+/// reads and writes only its own positive organization, a TENANT login binds
+/// the tenant-global sentinel `0`, shared taxonomy is read-only reference data
+/// whose single-code resolution prefers the caller's own tier, and curated
+/// shelves / visibility policies are exact-scope resources.
+async fn verify_login_scope_isolation(
+    service: &SkillsService<SqlxSkillsRepository>,
+    pool: &PgPool,
+) {
+    let tenant_id = 59;
+    let org_a = 31;
+    let org_b = 32;
+
+    // Create org B's rows first so a lookup that ignores organization ordering
+    // would resolve B's lower id instead of A's own row.
+    let mut cat_b = category(tenant_id);
+    cat_b.organization_id = org_b;
+    let cat_b = service
+        .create_category(cat_b)
+        .await
+        .expect("create org B category");
+    let mut cat_a = category(tenant_id);
+    cat_a.organization_id = org_a;
+    let cat_a = service
+        .create_category(cat_a)
+        .await
+        .expect("create org A category");
+    let mut cat_a_second = category(tenant_id);
+    cat_a_second.organization_id = org_a;
+    cat_a_second.code = "coding-extra".to_string();
+    cat_a_second.name = "Coding extra".to_string();
+    cat_a_second.sort_weight = 20;
+    let cat_a_second = service
+        .create_category(cat_a_second)
+        .await
+        .expect("create org A second category");
+
+    let mut shared_cat = category(tenant_id);
+    shared_cat.organization_id = 0;
+    shared_cat.code = "shared-taxonomy".to_string();
+    shared_cat.name = "Shared taxonomy".to_string();
+    let shared_cat = service
+        .create_category(shared_cat)
+        .await
+        .expect("create tenant-global category");
+    let mut platform_cat = category(0);
+    platform_cat.organization_id = 0;
+    platform_cat.code = "platform-taxonomy".to_string();
+    platform_cat.name = "Platform taxonomy".to_string();
+    let platform_cat = service
+        .create_category(platform_cat)
+        .await
+        .expect("create platform category");
+
+    let mut cap_b = capability(tenant_id);
+    cap_b.organization_id = org_b;
+    cap_b.capability_key = "shared.cap".to_string();
+    let cap_b = service
+        .create_capability(cap_b)
+        .await
+        .expect("create org B capability");
+    let mut cap_a = capability(tenant_id);
+    cap_a.organization_id = org_a;
+    cap_a.capability_key = "shared.cap".to_string();
+    let cap_a = service
+        .create_capability(cap_a)
+        .await
+        .expect("create org A capability");
+    let mut cap_shared = capability(tenant_id);
+    cap_shared.organization_id = 0;
+    cap_shared.capability_key = "shared.cap".to_string();
+    let cap_shared = service
+        .create_capability(cap_shared)
+        .await
+        .expect("create tenant-global capability");
+    let mut cap_platform = capability(0);
+    cap_platform.organization_id = 0;
+    cap_platform.capability_key = "platform.cap".to_string();
+    let cap_platform = service
+        .create_capability(cap_platform)
+        .await
+        .expect("create platform capability");
+
+    // Org A's package must resolve its own category/capability rows even though
+    // org B and the shared tiers carry the same codes and lower ids.
+    let mut pkg_a = package(tenant_id, "scope-org-a");
+    pkg_a.organization_id = org_a;
+    pkg_a.categories = vec!["coding".to_string()];
+    let mut artifact_a = artifact(tenant_id, 0, "1.0.0");
+    artifact_a.capability_keys = vec!["shared.cap".to_string()];
+    let pkg_a = service
+        .create_skill_package(pkg_a, artifact_a)
+        .await
+        .expect("create org A package");
+
+    let skill_a: i64 = sqlx::query_scalar(
+        "SELECT id FROM skills_definition WHERE tenant_id=$1 AND package_id=$2",
+    )
+    .bind(tenant_id as i64)
+    .bind(pkg_a.id as i64)
+    .fetch_one(pool)
+    .await
+    .expect("read org A skill id");
+    let bound_category_org: i64 = sqlx::query_scalar(
+        "SELECT c.organization_id
+         FROM skills_category_binding b
+         JOIN skills_category c ON c.id = b.category_id
+         WHERE b.skill_id = $1 AND c.code = 'coding'",
+    )
+    .bind(skill_a)
+    .fetch_one(pool)
+    .await
+    .expect("read org A category binding");
+    assert_eq!(bound_category_org, org_a as i64);
+    let bound_capability: i64 = sqlx::query_scalar(
+        "SELECT c.id
+         FROM skills_artifact_capability ac
+         JOIN skills_capability c ON c.id = ac.capability_id
+         WHERE ac.artifact_id = (
+             SELECT id FROM skills_artifact WHERE tenant_id=$1 AND package_id=$2
+         ) AND c.capability_key = 'shared.cap'",
+    )
+    .bind(tenant_id as i64)
+    .bind(pkg_a.id as i64)
+    .fetch_one(pool)
+    .await
+    .expect("read org A capability binding");
+    assert_eq!(bound_capability, cap_a.id as i64);
+
+    let mut pkg_b = package(tenant_id, "scope-org-b");
+    pkg_b.organization_id = org_b;
+    pkg_b.categories = vec!["coding".to_string()];
+    let mut artifact_b = artifact(tenant_id, 0, "1.0.0");
+    artifact_b.capability_keys = vec!["shared.cap".to_string()];
+    let pkg_b = service
+        .create_skill_package(pkg_b, artifact_b)
+        .await
+        .expect("create org B package");
+    let skill_b: i64 = sqlx::query_scalar(
+        "SELECT id FROM skills_definition WHERE tenant_id=$1 AND package_id=$2",
+    )
+    .bind(tenant_id as i64)
+    .bind(pkg_b.id as i64)
+    .fetch_one(pool)
+    .await
+    .expect("read org B skill id");
+    let bound_b_category_org: i64 = sqlx::query_scalar(
+        "SELECT c.organization_id
+         FROM skills_category_binding b
+         JOIN skills_category c ON c.id = b.category_id
+         WHERE b.skill_id = $1 AND c.code = 'coding'",
+    )
+    .bind(skill_b)
+    .fetch_one(pool)
+    .await
+    .expect("read org B category binding");
+    assert_eq!(bound_b_category_org, org_b as i64);
+    let bound_b_capability: i64 = sqlx::query_scalar(
+        "SELECT c.id
+         FROM skills_artifact_capability ac
+         JOIN skills_capability c ON c.id = ac.capability_id
+         WHERE ac.artifact_id = (
+             SELECT id FROM skills_artifact WHERE tenant_id=$1 AND package_id=$2
+         ) AND c.capability_key = 'shared.cap'",
+    )
+    .bind(tenant_id as i64)
+    .bind(pkg_b.id as i64)
+    .fetch_one(pool)
+    .await
+    .expect("read org B capability binding");
+    assert_eq!(bound_b_capability, cap_b.id as i64);
+
+    // TENANT login (organization 0) resolves tenant-global and platform-global
+    // tiers only; org-specific rows of another organization are unreachable.
+    let mut pkg_tenant = package(tenant_id, "scope-tenant");
+    pkg_tenant.organization_id = 0;
+    pkg_tenant.categories = vec!["shared-taxonomy".to_string()];
+    let mut artifact_tenant = artifact(tenant_id, 0, "1.0.0");
+    artifact_tenant.capability_keys = vec!["shared.cap".to_string()];
+    let pkg_tenant = service
+        .create_skill_package(pkg_tenant, artifact_tenant)
+        .await
+        .expect("create tenant-global package");
+    let tenant_skill: i64 = sqlx::query_scalar(
+        "SELECT id FROM skills_definition WHERE tenant_id=$1 AND package_id=$2",
+    )
+    .bind(tenant_id as i64)
+    .bind(pkg_tenant.id as i64)
+    .fetch_one(pool)
+    .await
+    .expect("read tenant-global skill id");
+    let tenant_category: i64 = sqlx::query_scalar(
+        "SELECT category_id FROM skills_category_binding WHERE skill_id=$1",
+    )
+    .bind(tenant_skill)
+    .fetch_one(pool)
+    .await
+    .expect("read tenant-global category binding");
+    assert_eq!(tenant_category, shared_cat.id as i64);
+    let tenant_capability: i64 = sqlx::query_scalar(
+        "SELECT c.id
+         FROM skills_artifact_capability ac
+         JOIN skills_capability c ON c.id = ac.capability_id
+         WHERE ac.artifact_id = (
+             SELECT id FROM skills_artifact WHERE tenant_id=$1 AND package_id=$2
+         ) AND c.capability_key = 'shared.cap'",
+    )
+    .bind(tenant_id as i64)
+    .bind(pkg_tenant.id as i64)
+    .fetch_one(pool)
+    .await
+    .expect("read tenant-global capability binding");
+    assert_eq!(tenant_capability, cap_shared.id as i64);
+
+    let mut pkg_tenant_cross = package(tenant_id, "scope-tenant-cross");
+    pkg_tenant_cross.organization_id = 0;
+    pkg_tenant_cross.categories = vec!["coding".to_string()];
+    let mut artifact_cross = artifact(tenant_id, 0, "1.0.0");
+    artifact_cross.capability_keys = Vec::new();
+    let cross_error = service
+        .create_skill_package(pkg_tenant_cross, artifact_cross)
+        .await
+        .expect_err("TENANT login cannot bind another organization's category");
+    assert!(matches!(cross_error, SkillsServiceError::InvalidArgument(_)));
+
+    // The platform-global tier remains a final read-only fallback for org A.
+    let mut pkg_platform = package(tenant_id, "scope-platform");
+    pkg_platform.organization_id = org_a;
+    pkg_platform.categories = vec!["platform-taxonomy".to_string()];
+    let mut artifact_platform = artifact(tenant_id, 0, "1.0.0");
+    artifact_platform.capability_keys = vec!["platform.cap".to_string()];
+    let pkg_platform = service
+        .create_skill_package(pkg_platform, artifact_platform)
+        .await
+        .expect("org A can resolve the platform-global reference tier");
+    let platform_skill: i64 = sqlx::query_scalar(
+        "SELECT id FROM skills_definition WHERE tenant_id=$1 AND package_id=$2",
+    )
+    .bind(tenant_id as i64)
+    .bind(pkg_platform.id as i64)
+    .fetch_one(pool)
+    .await
+    .expect("read platform-bound skill id");
+    let platform_category: i64 = sqlx::query_scalar(
+        "SELECT category_id FROM skills_category_binding WHERE skill_id=$1",
+    )
+    .bind(platform_skill)
+    .fetch_one(pool)
+    .await
+    .expect("read platform category binding");
+    assert_eq!(platform_category, platform_cat.id as i64);
+    let platform_capability: i64 = sqlx::query_scalar(
+        "SELECT c.id
+         FROM skills_artifact_capability ac
+         JOIN skills_capability c ON c.id = ac.capability_id
+         WHERE ac.artifact_id = (
+             SELECT id FROM skills_artifact WHERE tenant_id=$1 AND package_id=$2
+         ) AND c.capability_key = 'platform.cap'",
+    )
+    .bind(tenant_id as i64)
+    .bind(pkg_platform.id as i64)
+    .fetch_one(pool)
+    .await
+    .expect("read platform capability binding");
+    assert_eq!(platform_capability, cap_platform.id as i64);
+
+    let all_data = CatalogViewFilter::all_data();
+    let (org_a_packages, org_a_total) = service
+        .list_skill_packages_page(tenant_id, org_a, page(1, 50), None, &all_data, None)
+        .await
+        .expect("list org A packages");
+    assert!(org_a_packages.iter().all(|row| row.organization_id == org_a));
+    assert!(org_a_packages.iter().any(|row| row.id == pkg_a.id));
+    assert!(!org_a_packages.iter().any(|row| row.id == pkg_b.id));
+    assert!(!org_a_packages.iter().any(|row| row.id == pkg_tenant.id));
+    assert_eq!(org_a_total as usize, org_a_packages.len());
+    let org_a_summary = service
+        .summarize_skill_packages(tenant_id, org_a, None, &all_data, None)
+        .await
+        .expect("summarize org A packages");
+    assert_eq!(org_a_summary.total, org_a_total);
+
+    let (tenant_packages, _) = service
+        .list_skill_packages_page(tenant_id, 0, page(1, 50), None, &all_data, None)
+        .await
+        .expect("list tenant-global packages");
+    assert!(tenant_packages.iter().all(|row| row.organization_id == 0));
+    assert!(tenant_packages.iter().any(|row| row.id == pkg_tenant.id));
+    assert!(!tenant_packages.iter().any(|row| row.id == pkg_a.id));
+    assert!(matches!(
+        service
+            .get_skill_package(tenant_id, org_b, pkg_a.id)
+            .await,
+        Err(SkillsServiceError::NotFound(_))
+    ));
+    assert!(matches!(
+        service.get_skill_package(tenant_id, 0, pkg_a.id).await,
+        Err(SkillsServiceError::NotFound(_))
+    ));
+    let mut cross_scope_update = pkg_a.clone();
+    cross_scope_update.organization_id = org_b;
+    assert!(service.update_skill_package(cross_scope_update).await.is_err());
+
+    let (org_a_categories, _) = service
+        .list_categories_page(
+            tenant_id,
+            org_a,
+            "skill_market",
+            page(1, 100),
+            None,
+            false,
+            None,
+        )
+        .await
+        .expect("list org A categories");
+    assert!(org_a_categories.iter().any(|row| row.id == cat_a.id));
+    assert!(org_a_categories.iter().any(|row| row.id == shared_cat.id));
+    assert!(org_a_categories.iter().any(|row| row.id == platform_cat.id));
+    assert!(!org_a_categories.iter().any(|row| row.id == cat_b.id));
+    assert!(org_a_categories
+        .iter()
+        .all(|row| row.organization_id == org_a || row.organization_id == 0));
+    let (tenant_categories, _) = service
+        .list_categories_page(
+            tenant_id,
+            0,
+            "skill_market",
+            page(1, 100),
+            None,
+            false,
+            None,
+        )
+        .await
+        .expect("list tenant-global categories");
+    assert!(tenant_categories.iter().any(|row| row.id == shared_cat.id));
+    assert!(tenant_categories.iter().any(|row| row.id == platform_cat.id));
+    assert!(!tenant_categories.iter().any(|row| row.id == cat_a.id));
+    assert!(!tenant_categories.iter().any(|row| row.id == cat_b.id));
+
+    let (org_a_capabilities, _) = service
+        .list_capabilities_page(tenant_id, org_a, page(1, 100), None)
+        .await
+        .expect("list org A capabilities");
+    assert!(org_a_capabilities.iter().any(|row| row.id == cap_a.id));
+    assert!(org_a_capabilities.iter().any(|row| row.id == cap_shared.id));
+    assert!(org_a_capabilities.iter().any(|row| row.id == cap_platform.id));
+    assert!(!org_a_capabilities.iter().any(|row| row.id == cap_b.id));
+    let (tenant_capabilities, _) = service
+        .list_capabilities_page(tenant_id, 0, page(1, 100), None)
+        .await
+        .expect("list tenant-global capabilities");
+    assert!(tenant_capabilities.iter().any(|row| row.id == cap_shared.id));
+    assert!(tenant_capabilities.iter().any(|row| row.id == cap_platform.id));
+    assert!(!tenant_capabilities.iter().any(|row| row.id == cap_a.id));
+    assert!(!tenant_capabilities.iter().any(|row| row.id == cap_b.id));
+
+    // Category ordering only reorders the caller's own sibling tier.
+    service
+        .move_category(
+            tenant_id,
+            org_a,
+            cat_a.id,
+            SkillCategoryMoveDirection::Down,
+        )
+        .await
+        .expect("move org A category among its own siblings");
+    let (moved_categories, _) = service
+        .list_categories_page(
+            tenant_id,
+            org_a,
+            "skill_market",
+            page(1, 100),
+            None,
+            false,
+            None,
+        )
+        .await
+        .expect("reload org A categories after move");
+    let moved_a = moved_categories
+        .iter()
+        .find(|row| row.id == cat_a.id)
+        .expect("moved org A category");
+    let moved_second = moved_categories
+        .iter()
+        .find(|row| row.id == cat_a_second.id)
+        .expect("second org A category");
+    assert!(
+        moved_second.sort_weight < moved_a.sort_weight,
+        "move must reorder org A's own siblings: {moved_second:?} vs {moved_a:?}"
+    );
+    let moved_shared = moved_categories
+        .iter()
+        .find(|row| row.id == shared_cat.id)
+        .expect("shared category remains listed");
+    assert_eq!(moved_shared.sort_weight, shared_cat.sort_weight);
+
+    // The category-reference count used by delete binds the resolved scope:
+    // a stale/forged binding owned by org B must not block deleting org A's
+    // otherwise unreferenced category.
+    let mut empty_category = category(tenant_id);
+    empty_category.organization_id = org_a;
+    empty_category.code = "empty-category".to_string();
+    empty_category.name = "Empty category".to_string();
+    let empty_category = service
+        .create_category(empty_category)
+        .await
+        .expect("create unreferenced org A category");
+    sqlx::query(
+        "INSERT INTO skills_category_binding (id, tenant_id, skill_id, category_id)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(9_000_000_001_i64)
+    .bind(tenant_id as i64)
+    .bind(skill_b)
+    .bind(empty_category.id as i64)
+    .execute(pool)
+    .await
+    .expect("seed a cross-organization stale binding");
+    service
+        .delete_category(tenant_id, org_a, empty_category.id)
+        .await
+        .expect("org B's stale binding must not block org A's category delete");
+
+    // Curated shelves and visibility policies are exact-scope resources, not
+    // tenant-global fallbacks: each login sees and mutates only its own tier.
+    let mut shelf_a = featured_command(
+        "item",
+        vec![featured_member("com.sdkwork.skills.scope-org-a", 10, None)],
+    );
+    shelf_a.shelf_code = "primary".to_string();
+    let shelf_a = service
+        .upsert_featured_shelf(tenant_id, org_a, 23, &shelf_a)
+        .await
+        .expect("create org A shelf");
+    let mut shelf_b = featured_command(
+        "item",
+        vec![featured_member("com.sdkwork.skills.scope-org-b", 10, None)],
+    );
+    shelf_b.shelf_code = "primary".to_string();
+    let shelf_b = service
+        .upsert_featured_shelf(tenant_id, org_b, 24, &shelf_b)
+        .await
+        .expect("create org B shelf");
+    let mut shelf_tenant = featured_command(
+        "item",
+        vec![featured_member("com.sdkwork.skills.scope-tenant", 10, None)],
+    );
+    shelf_tenant.shelf_code = "primary".to_string();
+    let shelf_tenant = service
+        .upsert_featured_shelf(tenant_id, 0, 25, &shelf_tenant)
+        .await
+        .expect("create tenant-global shelf");
+    let shelves_a = service
+        .list_featured_shelves_admin(tenant_id, org_a, "skill")
+        .await
+        .expect("list org A shelves");
+    assert_eq!(shelves_a.len(), 1);
+    assert_eq!(shelves_a[0].shelf.id, shelf_a.shelf.id);
+    assert_eq!(shelves_a[0].organization_id, org_a);
+    let shelves_b = service
+        .list_featured_shelves_admin(tenant_id, org_b, "skill")
+        .await
+        .expect("list org B shelves");
+    assert_eq!(shelves_b.len(), 1);
+    assert_eq!(shelves_b[0].shelf.id, shelf_b.shelf.id);
+    let shelves_tenant = service
+        .list_featured_shelves_admin(tenant_id, 0, "skill")
+        .await
+        .expect("list tenant-global shelves");
+    assert_eq!(shelves_tenant.len(), 1);
+    assert_eq!(shelves_tenant[0].shelf.id, shelf_tenant.shelf.id);
+    let consumer_shelves = service
+        .list_featured_shelves(tenant_id, org_a, "skill")
+        .await
+        .expect("list org A consumer shelves");
+    assert_eq!(consumer_shelves.len(), 1);
+    assert_eq!(consumer_shelves[0].id, shelf_a.shelf.id);
+
+    let policy_a = service
+        .update_visibility_policy(tenant_id, org_a, true, 0, 23)
+        .await
+        .expect("enable org A visibility policy");
+    assert!(policy_a.role_restriction_enabled);
+    let policy_b = service
+        .get_visibility_policy(tenant_id, org_b)
+        .await
+        .expect("read org B visibility policy");
+    assert!(!policy_b.role_restriction_enabled);
+    let policy_tenant = service
+        .get_visibility_policy(tenant_id, 0)
+        .await
+        .expect("read tenant-global visibility policy");
+    assert!(!policy_tenant.role_restriction_enabled);
+
+    // Bulk status flips stay inside the resolved organization scope.
+    let moved = service
+        .set_skill_packages_status(tenant_id, org_b, SkillLifecycleStatus::Disabled)
+        .await
+        .expect("disable org B packages");
+    assert_eq!(moved, 1);
+    let org_a_package = service
+        .get_skill_package(tenant_id, org_a, pkg_a.id)
+        .await
+        .expect("org A package still readable");
+    assert_eq!(org_a_package.status, SkillLifecycleStatus::Active);
+    let org_b_package = service
+        .get_skill_package(tenant_id, org_b, pkg_b.id)
+        .await
+        .expect("org B package still readable");
+    assert_eq!(org_b_package.status, SkillLifecycleStatus::Disabled);
+
+    // The app-side install guard binds the same visibility matrix: org B
+    // cannot install org A's organization-only package, org A can.
+    let mut hidden_package = package(tenant_id, "scope-org-a-hidden");
+    hidden_package.organization_id = org_a;
+    hidden_package.visibility = SkillVisibility::Organization;
+    hidden_package.categories = vec!["coding".to_string()];
+    let mut hidden_artifact = artifact(tenant_id, 0, "1.0.0");
+    hidden_artifact.capability_keys = Vec::new();
+    let hidden_package = service
+        .create_skill_package(hidden_package, hidden_artifact)
+        .await
+        .expect("create org A organization-only package");
+    let hidden_artifact_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM skills_artifact WHERE tenant_id=$1 AND package_id=$2",
+    )
+    .bind(tenant_id as i64)
+    .bind(hidden_package.id as i64)
+    .fetch_one(pool)
+    .await
+    .expect("read organization-only package artifact id");
+    let mut foreign_install = installation(
+        tenant_id,
+        hidden_package.id,
+        hidden_artifact_id as u64,
+        SkillInstallationSubjectKind::Organization,
+        org_b,
+    );
+    foreign_install.organization_id = org_b;
+    foreign_install.installed_by_user_id = 24;
+    assert!(
+        service.install_skill(foreign_install).await.is_err(),
+        "org B must not install org A's organization-only package"
+    );
+    let mut own_install = installation(
+        tenant_id,
+        hidden_package.id,
+        hidden_artifact_id as u64,
+        SkillInstallationSubjectKind::Organization,
+        org_a,
+    );
+    own_install.organization_id = org_a;
+    service
+        .install_skill(own_install)
+        .await
+        .expect("org A installs its own organization-only package");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_login_scope_isolation_contracts() {
+    let Some(context) = PostgresTestContext::from_env().await else {
+        return;
+    };
+
+    verify_login_scope_isolation(&context.service, &context.pool).await;
 
     context.cleanup().await;
 }

@@ -118,6 +118,26 @@ impl ApiProblem {
         }
     }
 
+    /// Tenant mismatch: the verified tenant does not own the target row
+    /// (`API_SPEC.md` §10.4 standard error mapping, `40303`).
+    pub fn tenant_access_denied(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            status: StatusCode::FORBIDDEN,
+            result_code: Some(SdkWorkResultCode::TenantAccessDenied),
+        }
+    }
+
+    /// Organization mismatch or an operation bound to a non-zero organization
+    /// requested from a TENANT login (`API_SPEC.md` §10.4, `40304`).
+    pub fn organization_access_denied(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            status: StatusCode::FORBIDDEN,
+            result_code: Some(SdkWorkResultCode::OrganizationAccessDenied),
+        }
+    }
+
     pub fn conflict(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
@@ -303,5 +323,39 @@ mod tests {
         assert_eq!(404, payload["status"].as_u64().unwrap());
         assert_eq!(40401, payload["code"].as_i64().unwrap());
         assert_eq!("skills-trace-id", payload["traceId"].as_str().unwrap());
+    }
+
+    #[tokio::test]
+    async fn organization_scope_errors_render_the_platform_40304_problem() {
+        let context = test_context("GET");
+        let response = ApiProblem::organization_access_denied(
+            "skill category is inherited or outside the active organization scope",
+        )
+        .into_response_for(&context);
+
+        assert_eq!(StatusCode::FORBIDDEN, response.status());
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("problem body");
+        let payload: serde_json::Value =
+            serde_json::from_slice(&body).expect("problem response JSON");
+        assert_eq!(Some(40304), payload["code"].as_i64());
+        assert_eq!(Some(403), payload["status"].as_u64());
+    }
+
+    #[tokio::test]
+    async fn tenant_scope_errors_render_the_platform_40303_problem() {
+        let context = test_context("GET");
+        let response = ApiProblem::tenant_access_denied("row belongs to another tenant")
+            .into_response_for(&context);
+
+        assert_eq!(StatusCode::FORBIDDEN, response.status());
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("problem body");
+        let payload: serde_json::Value =
+            serde_json::from_slice(&body).expect("problem response JSON");
+        assert_eq!(Some(40303), payload["code"].as_i64());
+        assert_eq!(Some(403), payload["status"].as_u64());
     }
 }

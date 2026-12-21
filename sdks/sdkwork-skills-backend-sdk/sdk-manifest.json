@@ -64,7 +64,7 @@
     },
     {
       "method": "POST",
-      "operationId": "skillCategories.bulkStatus.update",
+      "operationId": "skillCategories.bulkStatus",
       "path": "/backend/v3/api/skill_categories/bulk_status"
     },
     {
@@ -109,7 +109,7 @@
     },
     {
       "method": "POST",
-      "operationId": "skillPackages.bulkStatus.update",
+      "operationId": "skillPackages.bulkStatus",
       "path": "/backend/v3/api/skill_packages/bulk_status"
     },
     {

@@ -62,20 +62,6 @@ export class SkillsVisibilityPolicyApi {
   }
 }
 
-export class SkillsSkillCategoriesBulkStatusApi {
-  private client: HttpClient;
-
-  constructor(client: HttpClient) {
-    this.client = client;
-  }
-
-
-/** skillCategories.bulkStatus.update */
-  async update(body: SetSkillCategoriesStatusCommand, requestOptions?: ApiRequestOptions): Promise<SkillBulkSetStatusResult> {
-    return this.client.request<SkillBulkSetStatusResult>(backendApiPath(`/skill_categories/bulk_status`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'data' });
-  }
-}
-
 export interface SkillsSkillCategoriesListParams {
   page?: number;
   pageSize?: number;
@@ -87,11 +73,9 @@ export interface SkillsSkillCategoriesListParams {
 
 export class SkillsSkillCategoriesApi {
   private client: HttpClient;
-  public readonly bulkStatus: SkillsSkillCategoriesBulkStatusApi;
 
   constructor(client: HttpClient) {
     this.client = client;
-    this.bulkStatus = new SkillsSkillCategoriesBulkStatusApi(client);
   }
 
 
@@ -111,6 +95,11 @@ export class SkillsSkillCategoriesApi {
 /** skillCategories.create */
   async create(body: CreateSkillCategoryCommand, requestOptions?: ApiRequestOptions): Promise<SkillCategoryRecord> {
     return this.client.request<SkillCategoryRecord>(backendApiPath(`/skill_categories`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+
+/** skillCategories.bulkStatus */
+  async bulkStatus(body: SetSkillCategoriesStatusCommand, requestOptions?: ApiRequestOptions): Promise<SkillBulkSetStatusResult> {
+    return this.client.request<SkillBulkSetStatusResult>(backendApiPath(`/skill_categories/bulk_status`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'data' });
   }
 
 /** skillCategories.retrieve */
@@ -208,20 +197,6 @@ export class SkillsSkillPackagesArtifactsApi {
   }
 }
 
-export class SkillsSkillPackagesBulkStatusApi {
-  private client: HttpClient;
-
-  constructor(client: HttpClient) {
-    this.client = client;
-  }
-
-
-/** skillPackages.bulkStatus.update */
-  async update(body: SetSkillPackagesStatusCommand, requestOptions?: ApiRequestOptions): Promise<SkillBulkSetStatusResult> {
-    return this.client.request<SkillBulkSetStatusResult>(backendApiPath(`/skill_packages/bulk_status`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'data' });
-  }
-}
-
 export interface SkillsSkillPackagesSummaryRetrieveParams {
   q?: string;
   categoryCode?: string;
@@ -262,13 +237,11 @@ export interface SkillsSkillPackagesListParams {
 export class SkillsSkillPackagesApi {
   private client: HttpClient;
   public readonly summary: SkillsSkillPackagesSummaryApi;
-  public readonly bulkStatus: SkillsSkillPackagesBulkStatusApi;
   public readonly artifacts: SkillsSkillPackagesArtifactsApi;
 
   constructor(client: HttpClient) {
     this.client = client;
     this.summary = new SkillsSkillPackagesSummaryApi(client);
-    this.bulkStatus = new SkillsSkillPackagesBulkStatusApi(client);
     this.artifacts = new SkillsSkillPackagesArtifactsApi(client);
   }
 
@@ -290,6 +263,11 @@ export class SkillsSkillPackagesApi {
 /** skillPackages.create */
   async create(body: CreateSkillPackageCommand, requestOptions?: ApiRequestOptions): Promise<SkillPackageRecord> {
     return this.client.request<SkillPackageRecord>(backendApiPath(`/skill_packages`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+
+/** skillPackages.bulkStatus */
+  async bulkStatus(body: SetSkillPackagesStatusCommand, requestOptions?: ApiRequestOptions): Promise<SkillBulkSetStatusResult> {
+    return this.client.request<SkillBulkSetStatusResult>(backendApiPath(`/skill_packages/bulk_status`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'data' });
   }
 
 /** skillPackages.uploadArchive */

@@ -894,6 +894,14 @@ mod tests {
             &[],
         );
         let service = SkillsService::new(repository);
+        seed_shelves(&service, 0).await;
+        service
+    }
+
+    async fn seed_shelves(
+        service: &SkillsService<InMemorySkillsRepository>,
+        organization_id: u64,
+    ) {
         for command in [
             shelf("mixed", 10, "public", &[], &["open", "restricted"]),
             shelf("finance-granted", 20, "public", &["org_finance"], &["open"]),
@@ -903,11 +911,10 @@ mod tests {
             shelf("org-member", 60, "public", &[], &["org-member"]),
         ] {
             service
-                .upsert_featured_shelf(TENANT, 0, OPERATOR, &command)
+                .upsert_featured_shelf(TENANT, organization_id, OPERATOR, &command)
                 .await
                 .expect("seed curated shelf");
         }
-        service
     }
 
     async fn enable_policy(service: &SkillsService<InMemorySkillsRepository>) {
@@ -915,7 +922,7 @@ mod tests {
             role_restriction_enabled: true,
             expected_version: 1,
         };
-        let record = update_visibility_policy(service, TENANT, &command, OPERATOR)
+        let record = update_visibility_policy(service, TENANT, 0, &command, OPERATOR)
             .await
             .expect("enable skills role restriction");
         assert!(record.item.role_restriction_enabled);
@@ -976,6 +983,7 @@ mod tests {
         let disabled = update_visibility_policy(
             &service,
             TENANT,
+            0,
             &UpdateVisibilityPolicyCommand {
                 role_restriction_enabled: false,
                 expected_version: 1,
@@ -1018,14 +1026,18 @@ mod tests {
     #[tokio::test]
     async fn shelf_and_member_audience_lanes_are_checked_independently() {
         let service = seeded_service().await;
+        seed_shelves(&service, 42).await;
         enable_policy(&service).await;
         let query = SdkWorkListQuery::default();
 
         // Member package is restricted to organization 42; the shelf is public.
         let tenant_scope = list(&service, 0, 0, &[], &query).await;
         assert!(!codes(&tenant_scope).contains(&"org-member"));
+        assert!(!codes(&tenant_scope).contains(&"private-gated"));
         let org_scope = list(&service, 42, 0, &["org_finance"], &query).await;
         assert!(codes(&org_scope).contains(&"org-member"));
+        assert!(codes(&org_scope).contains(&"org-gated"));
+        assert!(!codes(&org_scope).contains(&"private-gated"));
         let org_members = org_scope
             .items
             .iter()
@@ -1034,14 +1046,14 @@ mod tests {
         assert_eq!(keys(org_members), ["org-member"]);
 
         // `organization` and `private` shelf lanes follow the stored audience
-        // columns (`organization_id` / `created_by`).
-        let cleared = list(&service, 42, 0, &["org_finance"], &query).await;
-        assert!(!codes(&cleared).contains(&"org-gated"));
+        // columns (`organization_id` / `created_by`) inside the exact scope.
         let in_org = list(&service, 0, 0, &[], &query).await;
         assert!(codes(&in_org).contains(&"org-gated"));
         let owner = list(&service, 0, OPERATOR, &[], &query).await;
         assert!(codes(&owner).contains(&"private-gated"));
         assert!(!codes(&in_org).contains(&"private-gated"));
+        let org_owner = list(&service, 42, OPERATOR, &[], &query).await;
+        assert!(codes(&org_owner).contains(&"private-gated"));
     }
 
     #[tokio::test]
@@ -1085,7 +1097,7 @@ mod tests {
         let service = seeded_service().await;
         enable_policy(&service).await;
         let admin =
-            list_featured_shelves_admin(&service, TENANT, "skill", &SdkWorkListQuery::default())
+            list_featured_shelves_admin(&service, TENANT, 0, "skill", &SdkWorkListQuery::default())
                 .await
                 .expect("admin featured shelves");
         assert_eq!(admin.items.len(), 6);

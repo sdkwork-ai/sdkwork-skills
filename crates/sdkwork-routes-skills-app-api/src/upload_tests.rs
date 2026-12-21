@@ -72,6 +72,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn list_skill_packages_page(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
         _filter: &CatalogViewFilter,
@@ -94,6 +95,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn list_owned_skill_packages_page(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _owner_user_id: u64,
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
@@ -104,6 +106,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn get_skill_package(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _package_id: u64,
     ) -> SkillsResult<SkillPackageRecord> {
         unused()
@@ -178,13 +181,19 @@ impl SkillsRepository for StubSkillsRepository {
         unused()
     }
 
-    async fn delete_skill_package(&self, _tenant_id: u64, _package_id: u64) -> SkillsResult<()> {
+    async fn delete_skill_package(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+        _package_id: u64,
+    ) -> SkillsResult<()> {
         unused()
     }
 
     async fn has_published_artifact(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _package_id: u64,
     ) -> SkillsResult<bool> {
         unused()
@@ -193,6 +202,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn set_skill_packages_status(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _source_status: sdkwork_skills_contract::SkillLifecycleStatus,
         _target_status: sdkwork_skills_contract::SkillLifecycleStatus,
     ) -> SkillsResult<u64> {
@@ -223,7 +233,11 @@ impl SkillsRepository for StubSkillsRepository {
         unused()
     }
 
-    async fn get_visibility_policy(&self, _tenant_id: u64) -> SkillsResult<VisibilityPolicyRecord> {
+    async fn get_visibility_policy(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+    ) -> SkillsResult<VisibilityPolicyRecord> {
         Ok(VisibilityPolicyRecord {
             role_restriction_enabled: false,
             version: 1,
@@ -235,6 +249,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn update_visibility_policy(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _role_restriction_enabled: bool,
         _expected_version: u64,
         _updated_by: u64,
@@ -245,6 +260,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn get_category(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord> {
         unused()
@@ -253,6 +269,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn list_featured_shelves(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _scope: &str,
     ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
         unused()
@@ -261,6 +278,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn list_featured_shelves_admin(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _scope: &str,
     ) -> SkillsResult<Vec<sdkwork_intelligence_skills_service::FeaturedShelfAdminRecord>> {
         unused()
@@ -269,6 +287,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn upsert_featured_shelf(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _operator_id: u64,
         _command: &sdkwork_intelligence_skills_service::UpsertFeaturedShelfCommand,
     ) -> SkillsResult<sdkwork_intelligence_skills_service::FeaturedShelfAdminRecord> {
@@ -278,6 +297,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn delete_featured_shelf(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _scope: &str,
         _shelf_code: &str,
     ) -> SkillsResult<()> {
@@ -287,6 +307,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn list_categories_page(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_type: &str,
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
@@ -299,6 +320,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn set_skill_categories_status(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_type: Option<&str>,
         _source_status: i16,
         _target_status: i16,
@@ -316,6 +338,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn delete_category(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_id: u64,
     ) -> SkillsResult<SkillCategoryRecord> {
         unused()
@@ -324,6 +347,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn apply_category_order(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _orders: &[(u64, i32)],
     ) -> SkillsResult<()> {
         unused()
@@ -332,6 +356,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn count_skills_in_category(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _category_id: u64,
     ) -> SkillsResult<i64> {
         unused()
@@ -340,6 +365,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn list_capabilities_page(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _params: OffsetListPageParams,
         _keyword: Option<&str>,
     ) -> SkillsResult<(Vec<SkillCapabilityRecord>, i64)> {
@@ -349,6 +375,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn get_capability(
         &self,
         _tenant_id: u64,
+        _organization_id: u64,
         _capability_id: u64,
     ) -> SkillsResult<SkillCapabilityRecord> {
         unused()
@@ -364,6 +391,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn list_artifacts_page(
         &self,
         tenant_id: u64,
+        _organization_id: u64,
         package_id: u64,
         _params: OffsetListPageParams,
     ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)> {
@@ -379,6 +407,7 @@ impl SkillsRepository for StubSkillsRepository {
     async fn get_artifact(
         &self,
         tenant_id: u64,
+        _organization_id: u64,
         package_id: u64,
         artifact_id: u64,
     ) -> SkillsResult<SkillArtifactRecord> {
@@ -404,6 +433,8 @@ impl SkillsRepository for StubSkillsRepository {
 
     async fn create_artifact(
         &self,
+        _tenant_id: u64,
+        _organization_id: u64,
         _artifact: SkillArtifactRecord,
     ) -> SkillsResult<SkillArtifactRecord> {
         unused()

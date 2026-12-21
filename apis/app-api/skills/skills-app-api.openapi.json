@@ -1642,6 +1642,7 @@
         ],
         "summary": "skillCategories.list",
         "operationId": "skillCategories.list",
+        "description": "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).",
         "parameters": [
           {
             "name": "page",

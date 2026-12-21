@@ -42,7 +42,7 @@ async fn item_shelf_requires_exactly_one_member() {
     let service = service();
 
     let empty = service
-        .upsert_featured_shelf(7, 1, &command("item", Vec::new()))
+        .upsert_featured_shelf(7, 0, 1, &command("item", Vec::new()))
         .await;
     assert!(matches!(
         empty,
@@ -53,6 +53,7 @@ async fn item_shelf_requires_exactly_one_member() {
     let two = service
         .upsert_featured_shelf(
             7,
+            0,
             1,
             &command("item", vec![member("alpha", 10), member("beta", 20)]),
         )
@@ -64,7 +65,7 @@ async fn item_shelf_requires_exactly_one_member() {
     ));
 
     let one = service
-        .upsert_featured_shelf(7, 1, &command("item", vec![member("alpha", 10)]))
+        .upsert_featured_shelf(7, 0, 1, &command("item", vec![member("alpha", 10)]))
         .await
         .expect("an item shelf with one member is accepted");
     assert_eq!(one.shelf.items.len(), 1);
@@ -85,6 +86,7 @@ async fn collection_keeps_member_order_and_override_copy() {
     service
         .upsert_featured_shelf(
             7,
+            0,
             1,
             &command("collection", vec![third, first.clone(), second.clone()]),
         )
@@ -92,7 +94,7 @@ async fn collection_keeps_member_order_and_override_copy() {
         .expect("a collection is accepted");
 
     let shelves = service
-        .list_featured_shelves(7, "skill")
+        .list_featured_shelves(7, 0, "skill")
         .await
         .expect("read the shelves");
     assert_eq!(shelves.len(), 1);
@@ -123,6 +125,7 @@ async fn repeated_put_replaces_the_member_set_idempotently() {
     let first = service
         .upsert_featured_shelf(
             7,
+            0,
             1,
             &command("collection", vec![member("alpha", 10), member("beta", 20)]),
         )
@@ -131,6 +134,7 @@ async fn repeated_put_replaces_the_member_set_idempotently() {
     let replacement = service
         .upsert_featured_shelf(
             7,
+            0,
             1,
             &command("collection", vec![member("beta", 10), member("gamma", 20)]),
         )
@@ -150,7 +154,7 @@ async fn repeated_put_replaces_the_member_set_idempotently() {
     );
 
     let shelves = service
-        .list_featured_shelves_admin(7, "skill")
+        .list_featured_shelves_admin(7, 0, "skill")
         .await
         .expect("read the shelves");
     assert_eq!(shelves.len(), 1, "a repeated put never duplicates a shelf");
@@ -171,6 +175,7 @@ async fn delete_removes_the_shelf_and_its_members() {
     service
         .upsert_featured_shelf(
             7,
+            0,
             1,
             &command("collection", vec![member("alpha", 10), member("beta", 20)]),
         )
@@ -178,18 +183,18 @@ async fn delete_removes_the_shelf_and_its_members() {
         .expect("seed one shelf");
 
     service
-        .delete_featured_shelf(7, "skill", "editor-picks")
+        .delete_featured_shelf(7, 0, "skill", "editor-picks")
         .await
         .expect("delete the shelf");
     assert!(service
-        .list_featured_shelves(7, "skill")
+        .list_featured_shelves(7, 0, "skill")
         .await
         .expect("read after delete")
         .is_empty());
 
     // A delete is idempotent: the shelf is already gone.
     service
-        .delete_featured_shelf(7, "skill", "editor-picks")
+        .delete_featured_shelf(7, 0, "skill", "editor-picks")
         .await
         .expect("deleting a missing shelf is not an error");
 }
@@ -198,7 +203,7 @@ async fn delete_removes_the_shelf_and_its_members() {
 async fn admin_record_exposes_normalized_visibility_and_roles() {
     let service = service();
     let record = service
-        .upsert_featured_shelf(7, 1, &command("item", vec![member("alpha", 10)]))
+        .upsert_featured_shelf(7, 0, 1, &command("item", vec![member("alpha", 10)]))
         .await
         .expect("store one shelf");
     assert_eq!(record.visibility, "organization");
@@ -215,20 +220,20 @@ async fn invalid_scope_title_and_duplicate_members_are_rejected() {
     let mut wrong_scope = command("item", vec![member("alpha", 10)]);
     wrong_scope.scope = "widget".to_string();
     assert!(matches!(
-        service.upsert_featured_shelf(7, 1, &wrong_scope).await,
+        service.upsert_featured_shelf(7, 0, 1, &wrong_scope).await,
         Err(SkillsServiceError::InvalidArgument(_))
     ));
 
     let mut untitled = command("item", vec![member("alpha", 10)]);
     untitled.title = "   ".to_string();
     assert!(matches!(
-        service.upsert_featured_shelf(7, 1, &untitled).await,
+        service.upsert_featured_shelf(7, 0, 1, &untitled).await,
         Err(SkillsServiceError::InvalidArgument(_))
     ));
 
     let duplicate = command("collection", vec![member("alpha", 10), member("alpha", 20)]);
     assert!(matches!(
-        service.upsert_featured_shelf(7, 1, &duplicate).await,
+        service.upsert_featured_shelf(7, 0, 1, &duplicate).await,
         Err(SkillsServiceError::InvalidArgument(message))
             if message == "duplicate featured member: alpha"
     ));
@@ -238,11 +243,11 @@ async fn invalid_scope_title_and_duplicate_members_are_rejected() {
 async fn list_rejects_an_unknown_scope() {
     let service = service();
     assert!(matches!(
-        service.list_featured_shelves(7, "widget").await,
+        service.list_featured_shelves(7, 0, "widget").await,
         Err(SkillsServiceError::InvalidArgument(_))
     ));
     assert!(matches!(
-        service.list_featured_shelves_admin(7, "widget").await,
+        service.list_featured_shelves_admin(7, 0, "widget").await,
         Err(SkillsServiceError::InvalidArgument(_))
     ));
 }

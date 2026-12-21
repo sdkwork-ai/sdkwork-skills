@@ -22,9 +22,10 @@ impl DomainContextInjector for SkillsDomainContextInjector {
                 // Canonical numeric organization scope (see backend arm):
                 // string-plane enterprise ids project deterministically
                 // instead of collapsing to the tenant sentinel.
-                let organization_id =
-                    sdkwork_utils_rust::organization_scope_id(principal.organization_id())
-                        .unwrap_or(0);
+                let organization_id = sdkwork_utils_rust::organization_scope_id(Some(
+                    &principal.organization_scope(),
+                ))
+                .unwrap_or(0);
                 request.extensions_mut().insert(SkillsAppRequestContext {
                     tenant_id,
                     actor_id,

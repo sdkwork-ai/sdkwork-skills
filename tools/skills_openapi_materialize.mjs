@@ -999,7 +999,7 @@ function route(
   parameters = [],
   bodySchemaName = null,
   permission = null,
-  { successStatus = 200, rateLimitTier = null, binaryContentType = null } = {},
+  { successStatus = 200, rateLimitTier = null, binaryContentType = null, description = null } = {},
 ) {
   const successResponse = successStatus === 204
     ? { description: "No Content" }
@@ -1019,6 +1019,7 @@ function route(
       tags: [TAG],
       summary: operationId,
       operationId,
+      ...(description ? { description } : {}),
       parameters,
       ...(bodySchemaName ? {
         requestBody: {
@@ -1050,6 +1051,11 @@ function route(
   };
 }
 
+const RESOLVED_SCOPE_DESCRIPTION =
+  "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.";
+const CATALOG_REFERENCE_READ_DESCRIPTION =
+  "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).";
+
 const appRoutes = [
   route("get", "/app/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read"),
   route("get", "/app/v3/api/skills/{skillKey}", "marketplace.retrieve", resourceResponse("Skill"), [pathParam("skillKey")], null, "skills.marketplace.read"),
@@ -1063,7 +1069,7 @@ const appRoutes = [
   route("get", "/app/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.list", listResponse("SkillArtifacts"), [pathParam("packageId", uint64StringProperty()), ...listQueryParameters()], null, "skills.marketplace.read"),
   route("post", "/app/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.create", resourceResponse("SkillArtifact"), [pathParam("packageId", uint64StringProperty())], "CreateSkillArtifactCommand", "skills.artifacts.create", { successStatus: 201 }),
   route("get", "/app/v3/api/skill_packages/{packageId}/artifacts/{artifactId}/download", "skillArtifactContent.retrieve", null, [pathParam("packageId", uint64StringProperty()), pathParam("artifactId", uint64StringProperty())], null, "skills.marketplace.read", { binaryContentType: "application/zip" }),
-  route("get", "/app/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), categoryListParameters(), null, "skills.marketplace.read"),
+  route("get", "/app/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), categoryListParameters(), null, "skills.marketplace.read", { description: CATALOG_REFERENCE_READ_DESCRIPTION }),
   route("post", "/app/v3/api/skill_packages/{packageId}/installations", "skillPackages.installations.create", resourceResponse("SkillInstallation"), [pathParam("packageId", uint64StringProperty())], "CreateSkillInstallationCommand", "skills.packages.install", { successStatus: 201 }),
   route("get", "/app/v3/api/skill_installations", "skillInstallations.list", listResponse("SkillInstallations"), installationListParameters(), null, "skills.installations.read"),
   route("patch", "/app/v3/api/skill_installations/{installationId}", "skillInstallations.update", resourceResponse("SkillInstallation"), [pathParam("installationId", uint64StringProperty())], "UpdateSkillInstallationCommand", "skills.packages.install"),
@@ -1071,29 +1077,29 @@ const appRoutes = [
 
 const backendRoutes = [
   route("get", "/backend/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read"),
-  route("get", "/backend/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), [...catalogListParameters(), lifecycleStatusParameter()], null, "skills.packages.manage"),
-  route("get", "/backend/v3/api/skill_packages/summary", "skillPackages.summary.retrieve", { $ref: "#/components/schemas/SkillPackageSummaryResponse" }, [...catalogFilterParameters(), lifecycleStatusParameter()], null, "skills.packages.manage"),
-  route("post", "/backend/v3/api/skill_packages/bulk_status", "skillPackages.bulkStatus.update", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillPackagesStatusCommand", "skills.packages.manage"),
-  route("post", "/backend/v3/api/skill_packages", "skillPackages.create", resourceResponse("SkillPackage"), [], "CreateSkillPackageCommand", "skills.packages.manage", { successStatus: 201 }),
+  route("get", "/backend/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), [...catalogListParameters(), lifecycleStatusParameter()], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("get", "/backend/v3/api/skill_packages/summary", "skillPackages.summary.retrieve", { $ref: "#/components/schemas/SkillPackageSummaryResponse" }, [...catalogFilterParameters(), lifecycleStatusParameter()], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("post", "/backend/v3/api/skill_packages/bulk_status", "skillPackages.bulkStatus", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillPackagesStatusCommand", "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("post", "/backend/v3/api/skill_packages", "skillPackages.create", resourceResponse("SkillPackage"), [], "CreateSkillPackageCommand", "skills.packages.manage", { successStatus: 201, description: RESOLVED_SCOPE_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_packages/upload_archive", "skillPackages.uploadArchive", { $ref: "#/components/schemas/SkillPackageUploadArchiveResponse" }, [], "UploadSkillArchiveCommand", "skills.artifacts.manage"),
-  route("get", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.retrieve", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage"),
-  route("patch", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.update", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], "UpdateSkillPackageCommand", "skills.packages.manage"),
-  route("delete", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.delete", null, [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage", { successStatus: 204, rateLimitTier: "auth_critical" }),
-  route("get", "/backend/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.list", listResponse("SkillArtifacts"), [pathParam("packageId", uint64StringProperty()), ...listQueryParameters()], null, "skills.artifacts.manage"),
-  route("post", "/backend/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.create", resourceResponse("SkillArtifact"), [pathParam("packageId", uint64StringProperty())], "CreateSkillArtifactCommand", "skills.artifacts.manage", { successStatus: 201 }),
-  route("get", "/backend/v3/api/skill_capabilities", "skillCapabilities.list", listResponse("SkillCapabilities"), listQueryParameters(), null, "skills.capabilities.manage"),
-  route("post", "/backend/v3/api/skill_capabilities", "skillCapabilities.create", resourceResponse("SkillCapability"), [], "CreateSkillCapabilityCommand", "skills.capabilities.manage", { successStatus: 201 }),
-  route("get", "/backend/v3/api/skill_capabilities/{capabilityId}", "skillCapabilities.retrieve", resourceResponse("SkillCapability"), [pathParam("capabilityId", uint64StringProperty())], null, "skills.capabilities.manage"),
-  route("patch", "/backend/v3/api/skill_capabilities/{capabilityId}", "skillCapabilities.update", resourceResponse("SkillCapability"), [pathParam("capabilityId", uint64StringProperty())], "UpdateSkillCapabilityCommand", "skills.capabilities.manage"),
-  route("get", "/backend/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), [...categoryListParameters(), categoryStatusParameter()], null, "skills.categories.manage"),
-  route("post", "/backend/v3/api/skill_categories/bulk_status", "skillCategories.bulkStatus.update", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillCategoriesStatusCommand", "skills.categories.manage"),
-  route("post", "/backend/v3/api/skill_categories", "skillCategories.create", resourceResponse("SkillCategory"), [], "CreateSkillCategoryCommand", "skills.categories.manage", { successStatus: 201 }),
-  route("get", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.retrieve", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage"),
-  route("patch", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.update", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], "UpdateSkillCategoryCommand", "skills.categories.manage"),
-  route("delete", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.delete", null, [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage", { successStatus: 204, rateLimitTier: "auth_critical" }),
-  route("post", "/backend/v3/api/skill_categories/{categoryId}/move", "skillCategories.move", { $ref: "#/components/schemas/SdkWorkCommandResponse" }, [pathParam("categoryId", uint64StringProperty())], "MoveSkillCategoryCommand", "skills.categories.manage"),
-  route("get", "/backend/v3/api/skills/visibility_policy", "visibilityPolicy.retrieve", resourceResponse("SkillVisibilityPolicy"), [], null, "skills.packages.manage"),
-  route("put", "/backend/v3/api/skills/visibility_policy", "visibilityPolicy.update", resourceResponse("SkillVisibilityPolicy"), [], "UpdateVisibilityPolicyCommand", "skills.packages.manage"),
+  route("get", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.retrieve", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("patch", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.update", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], "UpdateSkillPackageCommand", "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("delete", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.delete", null, [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage", { successStatus: 204, rateLimitTier: "auth_critical", description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("get", "/backend/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.list", listResponse("SkillArtifacts"), [pathParam("packageId", uint64StringProperty()), ...listQueryParameters()], null, "skills.artifacts.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("post", "/backend/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.create", resourceResponse("SkillArtifact"), [pathParam("packageId", uint64StringProperty())], "CreateSkillArtifactCommand", "skills.artifacts.manage", { successStatus: 201, description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("get", "/backend/v3/api/skill_capabilities", "skillCapabilities.list", listResponse("SkillCapabilities"), listQueryParameters(), null, "skills.capabilities.manage", { description: CATALOG_REFERENCE_READ_DESCRIPTION }),
+  route("post", "/backend/v3/api/skill_capabilities", "skillCapabilities.create", resourceResponse("SkillCapability"), [], "CreateSkillCapabilityCommand", "skills.capabilities.manage", { successStatus: 201, description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("get", "/backend/v3/api/skill_capabilities/{capabilityId}", "skillCapabilities.retrieve", resourceResponse("SkillCapability"), [pathParam("capabilityId", uint64StringProperty())], null, "skills.capabilities.manage", { description: CATALOG_REFERENCE_READ_DESCRIPTION }),
+  route("patch", "/backend/v3/api/skill_capabilities/{capabilityId}", "skillCapabilities.update", resourceResponse("SkillCapability"), [pathParam("capabilityId", uint64StringProperty())], "UpdateSkillCapabilityCommand", "skills.capabilities.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("get", "/backend/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), [...categoryListParameters(), categoryStatusParameter()], null, "skills.categories.manage", { description: CATALOG_REFERENCE_READ_DESCRIPTION }),
+  route("post", "/backend/v3/api/skill_categories/bulk_status", "skillCategories.bulkStatus", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillCategoriesStatusCommand", "skills.categories.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("post", "/backend/v3/api/skill_categories", "skillCategories.create", resourceResponse("SkillCategory"), [], "CreateSkillCategoryCommand", "skills.categories.manage", { successStatus: 201, description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("get", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.retrieve", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage", { description: CATALOG_REFERENCE_READ_DESCRIPTION }),
+  route("patch", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.update", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], "UpdateSkillCategoryCommand", "skills.categories.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("delete", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.delete", null, [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage", { successStatus: 204, rateLimitTier: "auth_critical", description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("post", "/backend/v3/api/skill_categories/{categoryId}/move", "skillCategories.move", { $ref: "#/components/schemas/SdkWorkCommandResponse" }, [pathParam("categoryId", uint64StringProperty())], "MoveSkillCategoryCommand", "skills.categories.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("get", "/backend/v3/api/skills/visibility_policy", "visibilityPolicy.retrieve", resourceResponse("SkillVisibilityPolicy"), [], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("put", "/backend/v3/api/skills/visibility_policy", "visibilityPolicy.update", resourceResponse("SkillVisibilityPolicy"), [], "UpdateVisibilityPolicyCommand", "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route(
     "get",
     "/backend/v3/api/skills/featured_shelves",
@@ -1111,6 +1117,7 @@ const backendRoutes = [
     ],
     null,
     "skills.packages.manage",
+    { description: RESOLVED_SCOPE_DESCRIPTION },
   ),
   route(
     "put",
@@ -1123,7 +1130,7 @@ const backendRoutes = [
     ],
     "UpsertFeaturedShelfCommand",
     "skills.packages.manage",
-    { rateLimitTier: "auth_critical" },
+    { rateLimitTier: "auth_critical", description: RESOLVED_SCOPE_DESCRIPTION },
   ),
   route(
     "delete",
@@ -1136,7 +1143,7 @@ const backendRoutes = [
     ],
     null,
     "skills.packages.manage",
-    { successStatus: 204, rateLimitTier: "auth_critical" },
+    { successStatus: 204, rateLimitTier: "auth_critical", description: RESOLVED_SCOPE_DESCRIPTION },
   ),
 ];
 

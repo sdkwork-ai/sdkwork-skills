@@ -10,26 +10,8 @@
       "domain": "base-data",
       "readOnly": true,
       "operations": [
-        "infrastructure.sql.skills.list_featured_shelves",
-        "infrastructure.sql.skills.list_featured_shelves_admin",
-        "infrastructure.sql.skills.list_featured_shelves_inner"
-      ],
-      "resources": [
-        "skills_featured_shelf",
-        "skills_featured_shelf_item"
-      ],
-      "sources": [
-        "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"
-      ],
-      "fallbackRule": "Read-only skill featured shelf curation fallback. Shelf and shelf-item reads return the caller's organization_id shelves together with the tenant-global organization_id = 0 shelves of the verified tenant in curation order; tenant_id remains bound to the verified tenant for tenant-owned rows. Shelf upserts, deletes and member replacement bind the resolved organization exactly. This covers the curated featured shelf taxonomy/presentation rows only; skill definitions, packages, installation and audit records are resolved separately under the exact scope."
-    },
-    {
-      "domain": "base-data",
-      "readOnly": true,
-      "operations": [
         "infrastructure.sql.skills.get_category",
         "infrastructure.sql.skills.list_categories_page",
-        "infrastructure.sql.skills.count_skills_in_category",
         "infrastructure.sql.skills.replace_category_bindings"
       ],
       "resources": [
@@ -39,7 +21,7 @@
       "sources": [
         "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"
       ],
-      "fallbackRule": "Read-only skill category taxonomy fallback. Category lookup, paging and the category-reference count read the caller's organization_id category rows together with the tenant-global organization_id = 0 category rows of the verified tenant and the platform-global tenant_id = 0 category tier; tenant_id remains bound to the verified tenant for tenant-owned rows. Skill code-to-category resolution during binding refresh may resolve a tenant-owned or platform-global market category. This covers the read-only skills_category taxonomy only: category create/update/delete/order writes, skill definitions and packages, installations and audit records bind the resolved scope exactly and never use this fallback."
+      "fallbackRule": "Read-only skill category taxonomy fallback. Category lookup and paging return the caller's organization_id category rows together with the tenant-global organization_id = 0 category rows of the verified tenant and the platform-global tenant_id = 0 category tier; every record carries tenantId and organizationId so the tiers stay distinguishable and only the caller's own organization row is mutable. Single-code resolution during package binding refresh is deterministic: the caller's organization row wins, the tenant-global 0 row is consulted only when no organization row matches, and the platform-global tier is the final fallback; a TENANT login resolves only the tenant-global and platform-global tiers and never another organization's category. This covers the read-only skills_category taxonomy only: category create/update/delete/order writes, category-reference counts, skill definitions and packages, installations and audit records bind the resolved scope exactly and never use this fallback."
     },
     {
       "domain": "base-data",
@@ -55,7 +37,7 @@
       "sources": [
         "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"
       ],
-      "fallbackRule": "Read-only skill capability catalog fallback. Capability paging and lookup read the caller's organization_id capability rows together with the tenant-global organization_id = 0 capability rows of the verified tenant and the platform-global tenant_id = 0 capability tier; tenant_id remains bound to the verified tenant for tenant-owned rows. Capability key resolution while attaching a capability to an artifact reads the same declared catalog tier. This covers the read-only skills_capability catalog only: capability create/update writes, skill artifacts, packages, installations and audit records bind the resolved scope exactly and never use this fallback."
+      "fallbackRule": "Read-only skill capability catalog fallback. Capability paging and lookup return the caller's organization_id capability rows together with the tenant-global organization_id = 0 capability rows of the verified tenant and the platform-global tenant_id = 0 capability tier; every record carries tenantId and organizationId so the tiers stay distinguishable and only the caller's own organization row is mutable. Single-key resolution while attaching a capability to an artifact is deterministic: the caller's organization row wins, the tenant-global 0 row is consulted only when no organization row matches, and the platform-global tier is the final fallback; a TENANT login resolves only the tenant-global and platform-global tiers and never another organization's capability. This covers the read-only skills_capability catalog only: capability create/update writes, skill artifacts, packages, installations and audit records bind the resolved scope exactly and never use this fallback."
     }
   ]
 }

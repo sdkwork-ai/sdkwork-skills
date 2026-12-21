@@ -185,7 +185,15 @@ fn ensure_owned_package(
     context: &SkillsAppRequestContext,
     package: &SkillPackageRecord,
 ) -> Result<(), ApiProblem> {
-    if package.tenant_id == context.tenant_id && package.owner_user_id == context.actor_id {
+    if package.tenant_id != context.tenant_id {
+        Err(ApiProblem::tenant_access_denied(
+            "skill package belongs to another tenant",
+        ))
+    } else if package.organization_id != context.organization_id {
+        Err(ApiProblem::organization_access_denied(
+            "skill package is outside the active organization scope",
+        ))
+    } else if package.owner_user_id == context.actor_id {
         Ok(())
     } else {
         Err(ApiProblem::forbidden(
@@ -415,7 +423,7 @@ async fn authorize_target(
         return if context.organization_id > 0 && subject_id == context.organization_id {
             Ok((subject_kind, subject_id))
         } else {
-            Err(ApiProblem::forbidden(
+            Err(ApiProblem::organization_access_denied(
                 "an organization installation target must be the authenticated organization",
             ))
         };
@@ -766,6 +774,7 @@ mod package_visibility_tests {
         async fn list_skill_packages_page(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _params: OffsetListPageParams,
             _keyword: Option<&str>,
             _filter: &CatalogViewFilter,
@@ -788,6 +797,7 @@ mod package_visibility_tests {
         async fn list_owned_skill_packages_page(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _owner_user_id: u64,
             _params: OffsetListPageParams,
             _keyword: Option<&str>,
@@ -798,6 +808,7 @@ mod package_visibility_tests {
         async fn get_skill_package(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _package_id: u64,
         ) -> SkillsResult<SkillPackageRecord> {
             unused()
@@ -859,6 +870,7 @@ mod package_visibility_tests {
         async fn delete_skill_package(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _package_id: u64,
         ) -> SkillsResult<()> {
             unused()
@@ -867,6 +879,7 @@ mod package_visibility_tests {
         async fn has_published_artifact(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _package_id: u64,
         ) -> SkillsResult<bool> {
             unused()
@@ -875,6 +888,7 @@ mod package_visibility_tests {
         async fn set_skill_packages_status(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _source_status: sdkwork_skills_contract::SkillLifecycleStatus,
             _target_status: sdkwork_skills_contract::SkillLifecycleStatus,
         ) -> SkillsResult<u64> {
@@ -908,6 +922,7 @@ mod package_visibility_tests {
         async fn get_visibility_policy(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
         ) -> SkillsResult<VisibilityPolicyRecord> {
             Ok(VisibilityPolicyRecord {
                 role_restriction_enabled: false,
@@ -920,6 +935,7 @@ mod package_visibility_tests {
         async fn update_visibility_policy(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _role_restriction_enabled: bool,
             _expected_version: u64,
             _updated_by: u64,
@@ -930,6 +946,7 @@ mod package_visibility_tests {
         async fn get_category(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _category_id: u64,
         ) -> SkillsResult<SkillCategoryRecord> {
             unused()
@@ -938,6 +955,7 @@ mod package_visibility_tests {
         async fn list_featured_shelves(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _scope: &str,
         ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
             unused()
@@ -946,6 +964,7 @@ mod package_visibility_tests {
         async fn list_featured_shelves_admin(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _scope: &str,
         ) -> SkillsResult<Vec<sdkwork_intelligence_skills_service::FeaturedShelfAdminRecord>>
         {
@@ -955,6 +974,7 @@ mod package_visibility_tests {
         async fn upsert_featured_shelf(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _operator_id: u64,
             _command: &sdkwork_intelligence_skills_service::UpsertFeaturedShelfCommand,
         ) -> SkillsResult<sdkwork_intelligence_skills_service::FeaturedShelfAdminRecord> {
@@ -964,6 +984,7 @@ mod package_visibility_tests {
         async fn delete_featured_shelf(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _scope: &str,
             _shelf_code: &str,
         ) -> SkillsResult<()> {
@@ -973,6 +994,7 @@ mod package_visibility_tests {
         async fn list_categories_page(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _category_type: &str,
             _params: OffsetListPageParams,
             _keyword: Option<&str>,
@@ -985,6 +1007,7 @@ mod package_visibility_tests {
         async fn set_skill_categories_status(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _category_type: Option<&str>,
             _source_status: i16,
             _target_status: i16,
@@ -1002,6 +1025,7 @@ mod package_visibility_tests {
         async fn delete_category(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _category_id: u64,
         ) -> SkillsResult<SkillCategoryRecord> {
             unused()
@@ -1010,6 +1034,7 @@ mod package_visibility_tests {
         async fn apply_category_order(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _orders: &[(u64, i32)],
         ) -> SkillsResult<()> {
             unused()
@@ -1018,6 +1043,7 @@ mod package_visibility_tests {
         async fn count_skills_in_category(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _category_id: u64,
         ) -> SkillsResult<i64> {
             unused()
@@ -1026,6 +1052,7 @@ mod package_visibility_tests {
         async fn list_capabilities_page(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _params: OffsetListPageParams,
             _keyword: Option<&str>,
         ) -> SkillsResult<(Vec<SkillCapabilityRecord>, i64)> {
@@ -1035,6 +1062,7 @@ mod package_visibility_tests {
         async fn get_capability(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _capability_id: u64,
         ) -> SkillsResult<SkillCapabilityRecord> {
             unused()
@@ -1050,6 +1078,7 @@ mod package_visibility_tests {
         async fn list_artifacts_page(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _package_id: u64,
             _params: OffsetListPageParams,
         ) -> SkillsResult<(Vec<SkillArtifactRecord>, i64)> {
@@ -1059,6 +1088,7 @@ mod package_visibility_tests {
         async fn get_artifact(
             &self,
             _tenant_id: u64,
+            _organization_id: u64,
             _package_id: u64,
             _artifact_id: u64,
         ) -> SkillsResult<SkillArtifactRecord> {
@@ -1079,6 +1109,8 @@ mod package_visibility_tests {
 
         async fn create_artifact(
             &self,
+            _tenant_id: u64,
+            _organization_id: u64,
             _artifact: SkillArtifactRecord,
         ) -> SkillsResult<SkillArtifactRecord> {
             unused()

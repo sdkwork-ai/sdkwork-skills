@@ -195,6 +195,7 @@
         ],
         "summary": "skillPackages.list",
         "operationId": "skillPackages.list",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "page",
@@ -377,6 +378,7 @@
         ],
         "summary": "skillPackages.create",
         "operationId": "skillPackages.create",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -493,6 +495,7 @@
         ],
         "summary": "skillPackages.summary.retrieve",
         "operationId": "skillPackages.summary.retrieve",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "q",
@@ -642,8 +645,9 @@
         "tags": [
           "skills"
         ],
-        "summary": "skillPackages.bulkStatus.update",
-        "operationId": "skillPackages.bulkStatus.update",
+        "summary": "skillPackages.bulkStatus",
+        "operationId": "skillPackages.bulkStatus",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -876,6 +880,7 @@
         ],
         "summary": "skillPackages.retrieve",
         "operationId": "skillPackages.retrieve",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "packageId",
@@ -994,6 +999,7 @@
         ],
         "summary": "skillPackages.update",
         "operationId": "skillPackages.update",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "packageId",
@@ -1122,6 +1128,7 @@
         ],
         "summary": "skillPackages.delete",
         "operationId": "skillPackages.delete",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "packageId",
@@ -1236,6 +1243,7 @@
         ],
         "summary": "skillPackages.artifacts.list",
         "operationId": "skillPackages.artifacts.list",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "packageId",
@@ -1396,6 +1404,7 @@
         ],
         "summary": "skillPackages.artifacts.create",
         "operationId": "skillPackages.artifacts.create",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "packageId",
@@ -1526,6 +1535,7 @@
         ],
         "summary": "skillCapabilities.list",
         "operationId": "skillCapabilities.list",
+        "description": "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).",
         "parameters": [
           {
             "name": "page",
@@ -1673,6 +1683,7 @@
         ],
         "summary": "skillCapabilities.create",
         "operationId": "skillCapabilities.create",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -1789,6 +1800,7 @@
         ],
         "summary": "skillCapabilities.retrieve",
         "operationId": "skillCapabilities.retrieve",
+        "description": "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).",
         "parameters": [
           {
             "name": "capabilityId",
@@ -1907,6 +1919,7 @@
         ],
         "summary": "skillCapabilities.update",
         "operationId": "skillCapabilities.update",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "capabilityId",
@@ -2037,6 +2050,7 @@
         ],
         "summary": "skillCategories.list",
         "operationId": "skillCategories.list",
+        "description": "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).",
         "parameters": [
           {
             "name": "page",
@@ -2210,6 +2224,7 @@
         ],
         "summary": "skillCategories.create",
         "operationId": "skillCategories.create",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -2324,8 +2339,9 @@
         "tags": [
           "skills"
         ],
-        "summary": "skillCategories.bulkStatus.update",
-        "operationId": "skillCategories.bulkStatus.update",
+        "summary": "skillCategories.bulkStatus",
+        "operationId": "skillCategories.bulkStatus",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -2442,6 +2458,7 @@
         ],
         "summary": "skillCategories.retrieve",
         "operationId": "skillCategories.retrieve",
+        "description": "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).",
         "parameters": [
           {
             "name": "categoryId",
@@ -2560,6 +2577,7 @@
         ],
         "summary": "skillCategories.update",
         "operationId": "skillCategories.update",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "categoryId",
@@ -2688,6 +2706,7 @@
         ],
         "summary": "skillCategories.delete",
         "operationId": "skillCategories.delete",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "categoryId",
@@ -2802,6 +2821,7 @@
         ],
         "summary": "skillCategories.move",
         "operationId": "skillCategories.move",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "categoryId",
@@ -2932,6 +2952,7 @@
         ],
         "summary": "visibilityPolicy.retrieve",
         "operationId": "visibilityPolicy.retrieve",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [],
         "responses": {
           "200": {
@@ -3036,6 +3057,7 @@
         ],
         "summary": "visibilityPolicy.update",
         "operationId": "visibilityPolicy.update",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -3152,6 +3174,7 @@
         ],
         "summary": "featuredShelves.list",
         "operationId": "featuredShelves.list",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "scope",
@@ -3314,6 +3337,7 @@
         ],
         "summary": "featuredShelves.update",
         "operationId": "featuredShelves.update",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "scope",
@@ -3451,6 +3475,7 @@
         ],
         "summary": "featuredShelves.delete",
         "operationId": "featuredShelves.delete",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "scope",

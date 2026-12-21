@@ -49,7 +49,7 @@ fn ensure_package_scope(
     if organization_id == context.organization_id {
         Ok(())
     } else {
-        Err(ApiProblem::forbidden(
+        Err(ApiProblem::organization_access_denied(
             "skill package is outside the active organization scope",
         ))
     }
@@ -61,12 +61,16 @@ fn ensure_owned_definition(
     organization_id: u64,
     resource: &str,
 ) -> Result<(), ApiProblem> {
-    if tenant_id == context.tenant_id && organization_id == context.organization_id {
-        Ok(())
-    } else {
-        Err(ApiProblem::forbidden(format!(
+    if tenant_id != context.tenant_id {
+        Err(ApiProblem::tenant_access_denied(format!(
+            "{resource} belongs to another tenant"
+        )))
+    } else if organization_id != context.organization_id {
+        Err(ApiProblem::organization_access_denied(format!(
             "{resource} is inherited or outside the active organization scope"
         )))
+    } else {
+        Ok(())
     }
 }
 

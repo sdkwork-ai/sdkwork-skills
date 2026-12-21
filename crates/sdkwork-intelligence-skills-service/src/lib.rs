@@ -812,7 +812,7 @@ impl<R: SkillsRepository> SkillsService<R> {
             .get_category(tenant_id, organization_id, category_id)
             .await?;
         let categories = self
-            .categories_for_type(tenant_id, organization_id, record.category_type.as_str())
+            .owned_categories_for_type(tenant_id, organization_id, record.category_type.as_str())
             .await?;
         let descendants = validation::descendant_category_ids(&categories, category_id);
         let referenced = self
@@ -843,7 +843,7 @@ impl<R: SkillsRepository> SkillsService<R> {
             .get_category(tenant_id, organization_id, category_id)
             .await?;
         let categories = self
-            .categories_for_type(tenant_id, organization_id, record.category_type.as_str())
+            .owned_categories_for_type(tenant_id, organization_id, record.category_type.as_str())
             .await?;
         let mut siblings = categories
             .iter()
@@ -918,6 +918,27 @@ impl<R: SkillsRepository> SkillsService<R> {
             )
             .await?;
         Ok(categories)
+    }
+
+    /// Editable categories of one taxonomy type: the caller's own tenant and
+    /// organization tier only. Shared tenant-global/platform-global rows are
+    /// read-only for an organization admin, so sibling ordering and the
+    /// descendant check must never include them.
+    async fn owned_categories_for_type(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        category_type: &str,
+    ) -> SkillsResult<Vec<SkillCategoryRecord>> {
+        let categories = self
+            .categories_for_type(tenant_id, organization_id, category_type)
+            .await?;
+        Ok(categories
+            .into_iter()
+            .filter(|category| {
+                category.tenant_id == tenant_id && category.organization_id == organization_id
+            })
+            .collect())
     }
 
     pub async fn list_capabilities_page(
