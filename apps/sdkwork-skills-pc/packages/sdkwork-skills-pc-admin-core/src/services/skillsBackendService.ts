@@ -100,7 +100,7 @@ export async function setSkillPackagesStatus(
   clients: SkillsBackendClients,
   input: SetSkillPackagesStatusCommand,
 ): Promise<SkillBulkSetStatusResult> {
-  return clients.backend.skills.skillPackages.bulkStatus.update(input);
+  return clients.backend.skills.skillPackages.bulkStatus(input);
 }
 
 /**
@@ -110,7 +110,7 @@ export async function setSkillCategoriesStatus(
   clients: SkillsBackendClients,
   input: SetSkillCategoriesStatusCommand,
 ): Promise<SkillBulkSetStatusResult> {
-  return clients.backend.skills.skillCategories.bulkStatus.update(input);
+  return clients.backend.skills.skillCategories.bulkStatus(input);
 }
 
 /** Reads the tenant's role-restriction switch for the skill catalog. */

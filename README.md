@@ -28,15 +28,15 @@ pnpm dev
 
 The marketplace mirror is data, not schema: after `db:init` (or whenever the
 upstream market changes) make the catalog complete and re-check it with the
-SkillHub sync tool. `catalog:bootstrap` is idempotent — it initializes an empty
+SkillHub sync tool. `skills:catalog:bootstrap` is idempotent — it initializes an empty
 database, loads the staged catalog into a migrated one, and is a no-op when the
 mirror is already aligned:
 
 ```bash
 pnpm db:init
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:bootstrap   # ensure the full mirror
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:status      # exit 2 when the market moved
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:update      # refresh from the live market
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:bootstrap   # ensure the full mirror
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:status      # exit 2 when the market moved
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:update      # refresh from the live market
 ```
 
 See [scripts/skillhub/README.md](scripts/skillhub/README.md) for the crawl,

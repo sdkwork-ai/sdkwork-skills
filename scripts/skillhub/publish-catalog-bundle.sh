@@ -9,7 +9,7 @@ BUNDLE="${1:-${ROOT}/dist/skills-catalog}"
 HOST="${SDKWORK_SKILLS_BUNDLE_HOST:-ubuntu@api.birdcoder.com}"
 REMOTE_DIR="${SDKWORK_SKILLS_BUNDLE_DIR:-/opt/deploy/sdkwork-api-cloud-gateway/bundle}"
 
-[ -f "${BUNDLE}/catalog.manifest.json" ] || { echo "no bundle at ${BUNDLE}; run pnpm catalog:bundle first" >&2; exit 1; }
+[ -f "${BUNDLE}/catalog.manifest.json" ] || { echo "no bundle at ${BUNDLE}; run pnpm skills:catalog:bundle first" >&2; exit 1; }
 
 echo "[skills-catalog] packing ${BUNDLE}"
 tar -C "${BUNDLE}" -czf "${ROOT}/dist/skills-catalog.tar.gz" .

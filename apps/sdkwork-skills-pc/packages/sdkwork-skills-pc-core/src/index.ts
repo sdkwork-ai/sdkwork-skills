@@ -18,6 +18,8 @@ export type {
 
 export type { SdkWorkPageData, PageInfo } from '@sdkwork/utils';
 
+export type { DriveNode, DriveSpace } from '@sdkwork/drive-app-sdk';
+
 export type {
   CreateSkillPackageCommand as CreatePackageInput,
   CreateSkillCategoryCommand as CreateCategoryInput,

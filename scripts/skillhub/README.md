@@ -27,7 +27,7 @@ the second one:
 # 1 + 2 + 3 in one command: schema baseline, repository seeds, the SkillHub
 # mirror, then the dataset audit. Reuses staged pages, so only the missing
 # pages are fetched.
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:init
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:init
 ```
 
 That is the regression path for "a fresh database holds the aligned market
@@ -40,13 +40,13 @@ boot) only needs the mirror layer:
 
 ```sh
 # Rebuild the mirror after a reset, keeping the existing schema and seeds
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:sync -- --skip-fetch
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:sync -- --skip-fetch
 
 # Audit every mirrored dataset and the integrity rules
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:check
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:check
 ```
 
-`catalog:sync` runs fetch → migrate → load → check and is idempotent; `--reset`
+`skills:catalog:sync` runs fetch → migrate → load → check and is idempotent; `--reset`
 replaces the mirror rows (needed when keys or ids change), and `--init` runs the
 full initialization above. Seeds never truncate (the seed security gate forbids
 it) and the mirror owns its own id range, so the two layers coexist in either
@@ -69,7 +69,7 @@ compiled loader (`sdkwork-skills-catalog-sync`) into `bin/`, and the container
 entrypoint loads it right after `--migrate-databases`.
 
 ```sh
-pnpm catalog:bundle            # in sdkwork-skills: baseline + seeds + shard + digest
+pnpm skills:catalog:bundle            # in sdkwork-skills: baseline + seeds + shard + digest
 pnpm build:container           # in sdkwork-api-cloud-gateway: catalog lands in the image
 ```
 
@@ -88,8 +88,8 @@ matter how often it runs. To refresh the market deliberately:
 ```sh
 node scripts/skillhub/check-upstream.mjs --record   # did upstream move? (exit 2)
 SDKWORK_SKILLS_CATALOG_SYNC=true bin/docker-image.sh build   # sync, stage, ship
-pnpm catalog:update -- --pages 50                 # quick partial refresh
-pnpm catalog:update                              # full refresh
+pnpm skills:catalog:update -- --pages 50                 # quick partial refresh
+pnpm skills:catalog:update                              # full refresh
 ```
 
 Controls: `SDKWORK_SKILLS_CATALOG_LOAD_ON_BOOT=false` skips the boot load,
@@ -122,10 +122,10 @@ The data was therefore **never shipped**, not filtered by the API: the
 
 ```sh
 # 1. Build the portable bundle (baseline + seeds + one gzipped catalog shard)
-pnpm catalog:bundle
+pnpm skills:catalog:bundle
 
 # 2. Ship it to the gateway host
-pnpm catalog:publish          # tarball -> /opt/deploy/.../bundle/skills-catalog
+pnpm skills:catalog:publish          # tarball -> /opt/deploy/.../bundle/skills-catalog
 
 # 3. Load it into the deployed schema and verify (on the host)
 SDKWORK_DATABASE_URL=postgres://… SDKWORK_DATABASE_SCHEMA=sdkwork_ai_prod \
@@ -141,7 +141,7 @@ Drop the seeded demo packages once the mirror is loaded, so the market is the
 only marketplace the API serves:
 
 ```sh
-SDKWORK_DATABASE_URL=postgres://… SDKWORK_DATABASE_SCHEMA=sdkwork_ai_prod pnpm catalog:clear-seeds
+SDKWORK_DATABASE_URL=postgres://… SDKWORK_DATABASE_SCHEMA=sdkwork_ai_prod pnpm skills:catalog:clear-seeds
 ```
 
 #### Verify the deployed view
@@ -157,17 +157,17 @@ own:
 ```sh
 # Installation / upgrade step: schema upgrade, mirror upsert, audit, and the
 # admin-visibility report. Idempotent; safe to run on every deploy.
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:deploy
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:deploy
 ```
 
-`catalog:deploy` (an `update` that reuses the staged pages) applies pending
+`skills:catalog:deploy` (an `update` that reuses the staged pages) applies pending
 migrations, upserts packages/categories/bindings, writes one `skills_artifact`
 row per installable release, refreshes the market snapshot columns, then fails
 the deploy when any dataset or integrity rule does not match. Because the audit
-is part of the job, a deploy cannot silently ship an empty catalog: `check`
+is part of the job, a deploy cannot silently ship an empty skills:catalog: `check`
 compares the database against `counts.json` and exits non-zero on any shortfall.
-Gate the deploy on `pnpm catalog:status` to fail when the staged pages are older
-than the live list beyond the drift window; run `pnpm catalog:update` (full) to
+Gate the deploy on `pnpm skills:catalog:status` to fail when the staged pages are older
+than the live list beyond the drift window; run `pnpm skills:catalog:update` (full) to
 refresh them before deploying.
 
 The mirror owns `skillhub.` package keys and the deterministic id range
@@ -178,7 +178,7 @@ admin app authenticates as (defaults `100001` / `0`, the seeded scope).
 
 ### Dataset coverage
 
-`catalog:check` prints the dataset matrix it audits:
+`skills:catalog:check` prints the dataset matrix it audits:
 
 | Dataset | Upstream | Storage | Check |
 | --- | --- | --- | --- |
@@ -204,24 +204,24 @@ and verifies every installed file against the upstream manifest.
 
 ```sh
 # Is the mirror aligned? One upstream request, exit 2 when it drifted.
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:status
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:status
 
 # Pull the current upstream catalog into a new crawl pass, migrate, load, audit.
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:update
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:update
 
 # Fast top-of-list refresh (partial; skips the coverage gate, run a full update later)
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:update -- --pages 50
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:update -- --pages 50
 
 # Initialization (schema baseline + seeds + mirror) and its audit
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:init
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:init
 
 # Re-run the audit against the staged counts
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:check
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:check
 
 # Layer by layer
-pnpm catalog:fetch -- --out var/skillhub-catalog --pass p1 --rps 3
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:load
-SDKWORK_DATABASE_URL=postgresql://… pnpm catalog:verify
+pnpm skills:catalog:fetch -- --out var/skillhub-catalog --pass p1 --rps 3
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:load
+SDKWORK_DATABASE_URL=postgresql://… pnpm skills:catalog:verify
 ```
 
 `SDKWORK_DATABASE_SCHEMA` (default `public`) selects the schema; `SDKWORK_SKILLS_TENANT_ID`
@@ -246,7 +246,7 @@ node scripts/skillhub/sync.mjs bootstrap   # make any database complete (idempot
 - **`status`** reads `counts.json`, the database (`counts` command) and one
   upstream request (`pageSize=1`), then prints the three counts and a verdict.
   It exits `0` when aligned, `2` when the mirror drifted, and `1` on an error, so
-  a deploy script or a scheduler can gate on it: `pnpm catalog:status`.
+  a deploy script or a scheduler can gate on it: `pnpm skills:catalog:status`.
 - **`update`** crawls into a **new pass** (`p3`, `p4`, … — passes are never
   overwritten), applies pending migrations, upserts the mirror, and runs the
   dataset audit. A full update also prunes packages the upstream no longer

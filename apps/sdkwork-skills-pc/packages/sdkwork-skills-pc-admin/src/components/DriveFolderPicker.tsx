@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 
-import type { DriveNode, DriveSpace } from '@sdkwork/drive-app-sdk';
 import { formatDriveArtifactRef } from '@sdkwork/skills-pc-commons/driveUri';
-import type { SkillsClients } from '@sdkwork/skills-pc-core';
+import type { DriveNode, DriveSpace, SkillsClients } from '@sdkwork/skills-pc-core';
 
 import { useSkillsAdminCopy } from '../copy/skillsAdminCopy';
 import { useFocusTrap } from './useFocusTrap';

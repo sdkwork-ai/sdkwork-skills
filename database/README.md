@@ -153,8 +153,8 @@ This module is in initialization state for greenfield deployments:
 
 The SkillHub marketplace catalog is not seed data: after migrations and seeds,
 load it with the catalog sync tool described in `scripts/skillhub/README.md`.
-`pnpm catalog:init` builds it into a fresh database, `pnpm catalog:update`
-refreshes an existing one in a new crawl pass, and `pnpm catalog:status` reports
+`pnpm skills:catalog:init` builds it into a fresh database, `pnpm skills:catalog:update`
+refreshes an existing one in a new crawl pass, and `pnpm skills:catalog:status` reports
 whether the mirror still matches the live market (exit `2` when it drifted).
 
 ## Initialization state
