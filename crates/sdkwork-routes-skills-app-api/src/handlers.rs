@@ -1423,4 +1423,39 @@ mod package_visibility_tests {
         assert_eq!(StatusCode::FORBIDDEN, response.status());
         assert_eq!(0, stub.installation_updates.load(Ordering::SeqCst));
     }
+
+    #[test]
+    fn owned_package_guard_distinguishes_tenant_organization_and_owner_scope() {
+        let package = visible_package();
+        let context = app_context();
+        assert!(ensure_owned_package(&context, &package).is_ok());
+
+        let mut foreign_tenant = visible_package();
+        foreign_tenant.tenant_id = TENANT_ID + 1;
+        let problem = ensure_owned_package(&context, &foreign_tenant)
+            .expect_err("another tenant's package must be denied");
+        assert!(format!("{problem:?}").contains("TenantAccessDenied"));
+
+        let tenant_context = crate::SkillsAppRequestContext {
+            organization_id: 0,
+            ..app_context()
+        };
+        let problem = ensure_owned_package(&tenant_context, &package)
+            .expect_err("a TENANT login must not mutate an organization package");
+        assert!(format!("{problem:?}").contains("OrganizationAccessDenied"));
+
+        let mut tenant_global = visible_package();
+        tenant_global.organization_id = 0;
+        let mut tenant_owner = tenant_context;
+        tenant_owner.actor_id = ACTOR_ID;
+        assert!(ensure_owned_package(&tenant_owner, &tenant_global).is_ok());
+
+        let other_owner = crate::SkillsAppRequestContext {
+            actor_id: ACTOR_ID + 1,
+            ..app_context()
+        };
+        let problem = ensure_owned_package(&other_owner, &package)
+            .expect_err("another user must not mutate the owner's package");
+        assert!(format!("{problem:?}").contains("ownership scope"));
+    }
 }

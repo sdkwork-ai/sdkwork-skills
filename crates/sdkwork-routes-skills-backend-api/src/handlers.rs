@@ -387,9 +387,28 @@ mod scope_guard_tests {
         assert!(ensure_package_scope(&context, 43).is_err());
 
         assert!(ensure_owned_definition(&context, 100_001, 42, "skill category").is_ok());
-        assert!(ensure_owned_definition(&context, 100_001, 0, "skill category").is_err());
-        assert!(ensure_owned_definition(&context, 100_001, 43, "skill category").is_err());
-        assert!(ensure_owned_definition(&context, 100_002, 42, "skill category").is_err());
+        let inherited = ensure_owned_definition(&context, 100_001, 0, "skill category")
+            .expect_err("an organization login must not mutate an inherited category");
+        assert!(format!("{inherited:?}").contains("OrganizationAccessDenied"));
+        let foreign = ensure_owned_definition(&context, 100_001, 43, "skill category")
+            .expect_err("another organization's definition must be denied");
+        assert!(format!("{foreign:?}").contains("OrganizationAccessDenied"));
+        let tenant = ensure_owned_definition(&context, 100_002, 42, "skill category")
+            .expect_err("another tenant's definition must be denied");
+        assert!(format!("{tenant:?}").contains("TenantAccessDenied"));
+
+        let tenant_context = SkillsBackendRequestContext {
+            tenant_id: 100_001,
+            organization_id: 0,
+            operator_id: 7,
+        };
+        assert!(ensure_owned_definition(&tenant_context, 100_001, 0, "skill category").is_ok());
+        let organization_package = ensure_package_scope(&tenant_context, 42)
+            .expect_err("a TENANT login must not mutate an organization package");
+        assert!(format!("{organization_package:?}").contains("OrganizationAccessDenied"));
+        let cross_scope = ensure_owned_definition(&tenant_context, 100_001, 42, "skill category")
+            .expect_err("a TENANT login must not mutate an organization definition");
+        assert!(format!("{cross_scope:?}").contains("OrganizationAccessDenied"));
     }
 }
 
