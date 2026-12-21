@@ -1,7 +1,7 @@
 import { appApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillCategoriesPageData, SkillInstallationRecord, SkillInstallationsPageData, SkillPackageRecord, SkillPackagesPageData, SkillRecord, SkillsPageData, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand } from '../types';
+import type { CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillCategoriesPageData, SkillInstallationRecord, SkillInstallationsPageData, SkillPackageRecord, SkillPackagesPageData, SkillPackageUploadData, SkillRecord, SkillsPageData, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand, UploadSkillPackageCommand } from '../types';
 
 
 export interface SkillsSkillInstallationsListParams {
@@ -66,6 +66,20 @@ export class SkillsSkillCategoriesApi {
       { name: 'category_type', value: params?.categoryType, style: 'form', explode: true, allowReserved: false },
     ]);
     return this.client.request<SkillCategoriesPageData>(appendQueryString(appApiPath(`/skill_categories`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+  }
+}
+
+export class SkillsSkillArtifactContentApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** skillArtifactContent.retrieve */
+  async retrieve(packageId: string, artifactId: string, requestOptions?: ApiRequestOptions): Promise<Blob> {
+    return this.client.request<Blob>(appApiPath(`/skill_packages/${serializePathParameter(packageId, { name: 'packageId', style: 'simple', explode: false })}/artifacts/${serializePathParameter(artifactId, { name: 'artifactId', style: 'simple', explode: false })}/download`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'data', binaryResponse: true });
   }
 }
 
@@ -183,6 +197,11 @@ export class SkillsSkillPackagesApi {
     return this.client.request<SkillPackageRecord>(appApiPath(`/skill_packages`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
   }
 
+/** skillPackages.upload */
+  async upload(body: UploadSkillPackageCommand, requestOptions?: ApiRequestOptions): Promise<SkillPackageUploadData> {
+    return this.client.request<SkillPackageUploadData>(appApiPath(`/skill_packages/upload`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'data' });
+  }
+
 /** skillPackages.retrieve */
   async retrieve(packageId: string, requestOptions?: ApiRequestOptions): Promise<SkillPackageRecord> {
     return this.client.request<SkillPackageRecord>(appApiPath(`/skill_packages/${serializePathParameter(packageId, { name: 'packageId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
@@ -238,12 +257,14 @@ export class SkillsMarketplaceApi {
 export class SkillsApi {
   public readonly marketplace: SkillsMarketplaceApi;
   public readonly skillPackages: SkillsSkillPackagesApi;
+  public readonly skillArtifactContent: SkillsSkillArtifactContentApi;
   public readonly skillCategories: SkillsSkillCategoriesApi;
   public readonly skillInstallations: SkillsSkillInstallationsApi;
 
   constructor(client: HttpClient) {
     this.marketplace = new SkillsMarketplaceApi(client);
     this.skillPackages = new SkillsSkillPackagesApi(client);
+    this.skillArtifactContent = new SkillsSkillArtifactContentApi(client);
     this.skillCategories = new SkillsSkillCategoriesApi(client);
     this.skillInstallations = new SkillsSkillInstallationsApi(client);
   }

@@ -20,7 +20,7 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 14,
+  "ownerOnlyOperationCount": 16,
   "operations": [
     {
       "method": "GET",
@@ -31,6 +31,11 @@
       "method": "GET",
       "operationId": "marketplace.retrieve",
       "path": "/app/v3/api/skills/{skillKey}"
+    },
+    {
+      "method": "GET",
+      "operationId": "skillArtifactContent.retrieve",
+      "path": "/app/v3/api/skill_packages/{packageId}/artifacts/{artifactId}/download"
     },
     {
       "method": "GET",
@@ -91,6 +96,11 @@
       "method": "PATCH",
       "operationId": "skillPackages.update",
       "path": "/app/v3/api/skill_packages/{packageId}"
+    },
+    {
+      "method": "POST",
+      "operationId": "skillPackages.upload",
+      "path": "/app/v3/api/skill_packages/upload"
     }
   ],
   "managedBy": "tools/skills_sdk_generator_runner.mjs",
