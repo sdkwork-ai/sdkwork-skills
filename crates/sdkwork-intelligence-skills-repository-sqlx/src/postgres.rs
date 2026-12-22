@@ -1870,7 +1870,7 @@ pub async fn get_category(
                 permission_code, visible, status, version,
                 created_at, updated_at
          FROM skills_category
-         WHERE id=$1 AND tenant_id IN (0,$2) AND organization_id IN (0,$3)
+         WHERE id=$1 AND tenant_id=$2 AND organization_id=$3
            AND deleted_at IS NULL LIMIT 1",
     )
     .bind(uint64_to_int64(category_id, "category_id")?)
@@ -1894,8 +1894,8 @@ fn categories_page_sql() -> String {
                 created_at, updated_at,
                 COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
          FROM skills_category
-         WHERE category_type = $1 AND tenant_id IN (0, $2)
-           AND organization_id IN (0, $8) AND deleted_at IS NULL
+         WHERE category_type = $1 AND tenant_id = $2
+           AND organization_id = $8 AND deleted_at IS NULL
            AND ($3 = '%' OR name ILIKE $3 OR code ILIKE $3)
            AND (NOT $6::boolean OR (visible = 1 AND status = 1))
            AND ($7::smallint IS NULL OR status = $7)
@@ -2760,15 +2760,9 @@ async fn replace_category_bindings(
         let category_id = sqlx::query_scalar::<_, i64>(
             "SELECT id FROM skills_category
              WHERE code=$1 AND category_type='skill_market'
+               AND tenant_id=$2 AND organization_id=$3
                AND status=1 AND deleted_at IS NULL
-               AND ((tenant_id=$2 AND organization_id=$3)
-                    OR (tenant_id=$2 AND organization_id=0)
-                    OR (tenant_id=0 AND organization_id=0))
-             ORDER BY CASE
-                 WHEN tenant_id=$2 AND organization_id=$3 THEN 0
-                 WHEN tenant_id=$2 AND organization_id=0 THEN 1
-                 ELSE 2
-             END, id ASC
+             ORDER BY id ASC
              LIMIT 1",
         )
         .bind(code)
@@ -3611,12 +3605,12 @@ mod page_tests {
     }
 }
 
-/// Organization-login write isolation for the catalog taxonomy tables.
+/// Organization-login isolation for the catalog taxonomy tables.
 #[cfg(test)]
 mod tenant_isolation_fallback_tests {
-    /// Category and capability updates/deletes must bind the resolved tenant
-    /// AND organization exactly. The tenant-global `0` fallback is read-only
-    /// and only covers catalog lookups, never these mutations.
+    /// Category reads, writes and binding resolution bind the resolved tenant
+    /// AND organization exactly; only the read-only capability catalog keeps a
+    /// declared fallback.
     #[test]
     fn category_and_capability_writes_bind_the_resolved_scope_exactly() {
         let source = include_str!("postgres.rs");
@@ -3650,20 +3644,61 @@ mod tenant_isolation_fallback_tests {
         ));
         assert!(source.contains("WHERE category.tenant_id = $1"));
         assert!(source.contains("AND category.organization_id = $4"));
+
+        let category_page = super::categories_page_sql();
+        assert!(category_page.contains("tenant_id = $2"));
+        assert!(category_page.contains("organization_id = $8"));
+        assert!(
+            !category_page.contains("organization_id IN (0"),
+            "category paging must not merge tenant-global or platform rows"
+        );
+        let category_lookup_source = source
+            .split("pub async fn get_category")
+            .nth(1)
+            .expect("category lookup exists");
+        let category_lookup_source = category_lookup_source
+            .split("/// Paged skill category listing.")
+            .next()
+            .expect("category lookup has an end marker");
+        assert!(
+            !category_lookup_source.contains("tenant_id IN (0,")
+                && !category_lookup_source.contains("organization_id IN (0,"),
+            "category lookup must bind the resolved tenant and organization exactly"
+        );
+        let category_binding_source = source
+            .split("async fn replace_category_bindings")
+            .nth(1)
+            .expect("category binding resolver exists");
+        let category_binding_source = category_binding_source
+            .split("async fn ensure_package")
+            .next()
+            .expect("category binding resolver has an end marker");
+        assert!(
+            !category_binding_source.contains("organization_id=0"),
+            "category-code resolution must not fall back to the tenant-global tier"
+        );
+        assert!(source.contains(
+            "AND tenant_id=$2 AND organization_id=$3\n               AND status=1 AND deleted_at IS NULL"
+        ));
     }
 
-    /// The read-only category/capability fallback is a machine
-    /// declaration in the allowlisted base-data domain.
+    /// The remaining read-only capability fallback is a machine declaration in
+    /// the allowlisted base-data domain; categories are exact-scope resources
+    /// and must not be declared as fallback data.
     #[test]
     fn tenant_global_catalog_fallback_declaration_is_allowlisted() {
         let declaration = include_str!("../../../specs/organization-global-fallback.json");
         assert!(declaration.contains("\"kind\": \"sdkwork.organization-global-fallback\""));
-        assert_eq!(declaration.matches("\"domain\": \"base-data\"").count(), 2);
-        assert_eq!(declaration.matches("\"readOnly\": true").count(), 2);
+        assert_eq!(declaration.matches("\"domain\": \"base-data\"").count(), 1);
+        assert_eq!(declaration.matches("\"readOnly\": true").count(), 1);
         assert!(!declaration.contains("\"readOnly\": false"));
         assert!(
             !declaration.contains("skills_featured_shelf"),
             "curated featured shelves are organization-owned resources, not a base-data fallback"
+        );
+        assert!(
+            !declaration.contains("skills_category"),
+            "skill categories are exact-scope resources, not a base-data fallback"
         );
         assert!(declaration.contains(
             "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"

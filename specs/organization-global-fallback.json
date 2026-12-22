@@ -10,23 +10,6 @@
       "domain": "base-data",
       "readOnly": true,
       "operations": [
-        "infrastructure.sql.skills.get_category",
-        "infrastructure.sql.skills.list_categories_page",
-        "infrastructure.sql.skills.replace_category_bindings"
-      ],
-      "resources": [
-        "skills_category",
-        "skills_category_binding"
-      ],
-      "sources": [
-        "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"
-      ],
-      "fallbackRule": "Read-only skill category taxonomy fallback. Category lookup and paging return the caller's organization_id category rows together with the tenant-global organization_id = 0 category rows of the verified tenant and the platform-global tenant_id = 0 category tier; every record carries tenantId and organizationId so the tiers stay distinguishable and only the caller's own organization row is mutable. Single-code resolution during package binding refresh is deterministic: the caller's organization row wins, the tenant-global 0 row is consulted only when no organization row matches, and the platform-global tier is the final fallback; a TENANT login resolves only the tenant-global and platform-global tiers and never another organization's category. This covers the read-only skills_category taxonomy only: category create/update/delete/order writes, category-reference counts, skill definitions and packages, installations and audit records bind the resolved scope exactly and never use this fallback."
-    },
-    {
-      "domain": "base-data",
-      "readOnly": true,
-      "operations": [
         "infrastructure.sql.skills.list_capabilities_page",
         "infrastructure.sql.skills.get_capability",
         "infrastructure.sql.skills.insert_artifact"

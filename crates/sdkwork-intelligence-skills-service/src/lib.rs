@@ -893,7 +893,10 @@ impl<R: SkillsRepository> SkillsService<R> {
             .await
     }
 
-    /// Loads every category of one taxonomy type, including hidden rows.
+    /// Loads every category of one taxonomy type in the resolved login scope,
+    /// including hidden rows. An ORGANIZATION login reads its own organization's
+    /// categories; a TENANT login reads the tenant-global (`organization_id = 0`)
+    /// categories. Category reads never merge another tier.
     async fn categories_for_type(
         &self,
         tenant_id: u64,
@@ -920,10 +923,9 @@ impl<R: SkillsRepository> SkillsService<R> {
         Ok(categories)
     }
 
-    /// Editable categories of one taxonomy type: the caller's own tenant and
-    /// organization tier only. Shared tenant-global/platform-global rows are
-    /// read-only for an organization admin, so sibling ordering and the
-    /// descendant check must never include them.
+    /// Categories of one taxonomy type owned by the resolved login scope.
+    /// Sibling ordering and the descendant check operate on the same exact
+    /// tenant + organization tier that the category reads return.
     async fn owned_categories_for_type(
         &self,
         tenant_id: u64,

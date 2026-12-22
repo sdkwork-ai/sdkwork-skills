@@ -2733,9 +2733,10 @@ async fn postgres_package_summary_aggregates_filters_and_scope() {
 
 /// Regression for the two server-resolved login scopes: an ORGANIZATION login
 /// reads and writes only its own positive organization, a TENANT login binds
-/// the tenant-global sentinel `0`, shared taxonomy is read-only reference data
-/// whose single-code resolution prefers the caller's own tier, and curated
-/// shelves / visibility policies are exact-scope resources.
+/// the tenant-global sentinel `0`, categories are exact-scope resources with
+/// no tenant-global/platform fallback, the read-only capability catalog keeps
+/// its declared fallback, and curated shelves / visibility policies are
+/// exact-scope resources.
 async fn verify_login_scope_isolation(
     service: &SkillsService<SqlxSkillsRepository>,
     pool: &PgPool,
@@ -2956,16 +2957,18 @@ async fn verify_login_scope_isolation(
         .expect_err("TENANT login cannot bind another organization's category");
     assert!(matches!(cross_error, SkillsServiceError::InvalidArgument(_)));
 
-    // The platform-global tier remains a final read-only fallback for org A.
-    let mut pkg_platform = package(tenant_id, "scope-platform");
+    // Categories are exact-scope: org A binds only its own category row even
+    // when a tenant-global or platform-global category shares a code, and the
+    // capability catalog keeps its declared read-only platform fallback.
+    let mut pkg_platform = package(tenant_id, "scope-capability-fallback");
     pkg_platform.organization_id = org_a;
-    pkg_platform.categories = vec!["platform-taxonomy".to_string()];
+    pkg_platform.categories = vec!["coding".to_string()];
     let mut artifact_platform = artifact(tenant_id, 0, "1.0.0");
     artifact_platform.capability_keys = vec!["platform.cap".to_string()];
     let pkg_platform = service
         .create_skill_package(pkg_platform, artifact_platform)
         .await
-        .expect("org A can resolve the platform-global reference tier");
+        .expect("org A can resolve its own category and the platform capability tier");
     let platform_skill: i64 = sqlx::query_scalar(
         "SELECT id FROM skills_definition WHERE tenant_id=$1 AND package_id=$2",
     )
@@ -2981,7 +2984,7 @@ async fn verify_login_scope_isolation(
     .fetch_one(pool)
     .await
     .expect("read platform category binding");
-    assert_eq!(platform_category, platform_cat.id as i64);
+    assert_eq!(platform_category, cat_a.id as i64);
     let platform_capability: i64 = sqlx::query_scalar(
         "SELECT c.id
          FROM skills_artifact_capability ac
@@ -2996,6 +2999,28 @@ async fn verify_login_scope_isolation(
     .await
     .expect("read platform capability binding");
     assert_eq!(platform_capability, cap_platform.id as i64);
+
+    for code in ["shared-taxonomy", "platform-taxonomy"] {
+        let mut cross_category = package(tenant_id, &format!("scope-org-a-{code}"));
+        cross_category.organization_id = org_a;
+        cross_category.categories = vec![code.to_string()];
+        let cross_error = service
+            .create_skill_package(cross_category, artifact(tenant_id, 0, "1.0.0"))
+            .await
+            .expect_err("org A cannot bind a category outside its own organization scope");
+        assert!(matches!(cross_error, SkillsServiceError::InvalidArgument(_)));
+    }
+    let mut cross_tenant_platform = package(tenant_id, "scope-tenant-platform");
+    cross_tenant_platform.organization_id = 0;
+    cross_tenant_platform.categories = vec!["platform-taxonomy".to_string()];
+    let cross_tenant_error = service
+        .create_skill_package(cross_tenant_platform, artifact(tenant_id, 0, "1.0.0"))
+        .await
+        .expect_err("TENANT login cannot bind the platform-global category tier");
+    assert!(matches!(
+        cross_tenant_error,
+        SkillsServiceError::InvalidArgument(_)
+    ));
 
     let all_data = CatalogViewFilter::all_data();
     let (org_a_packages, org_a_total) = service
@@ -3047,12 +3072,14 @@ async fn verify_login_scope_isolation(
         .await
         .expect("list org A categories");
     assert!(org_a_categories.iter().any(|row| row.id == cat_a.id));
-    assert!(org_a_categories.iter().any(|row| row.id == shared_cat.id));
-    assert!(org_a_categories.iter().any(|row| row.id == platform_cat.id));
+    assert!(org_a_categories.iter().any(|row| row.id == cat_a_second.id));
+    assert!(!org_a_categories.iter().any(|row| row.id == shared_cat.id));
+    assert!(!org_a_categories.iter().any(|row| row.id == platform_cat.id));
     assert!(!org_a_categories.iter().any(|row| row.id == cat_b.id));
+    assert_eq!(org_a_categories.len(), 2);
     assert!(org_a_categories
         .iter()
-        .all(|row| row.organization_id == org_a || row.organization_id == 0));
+        .all(|row| row.organization_id == org_a && row.tenant_id == tenant_id));
     let (tenant_categories, _) = service
         .list_categories_page(
             tenant_id,
@@ -3066,9 +3093,29 @@ async fn verify_login_scope_isolation(
         .await
         .expect("list tenant-global categories");
     assert!(tenant_categories.iter().any(|row| row.id == shared_cat.id));
-    assert!(tenant_categories.iter().any(|row| row.id == platform_cat.id));
+    assert!(!tenant_categories.iter().any(|row| row.id == platform_cat.id));
     assert!(!tenant_categories.iter().any(|row| row.id == cat_a.id));
     assert!(!tenant_categories.iter().any(|row| row.id == cat_b.id));
+    assert_eq!(tenant_categories.len(), 1);
+    assert!(tenant_categories
+        .iter()
+        .all(|row| row.organization_id == 0 && row.tenant_id == tenant_id));
+    for category_id in [shared_cat.id, platform_cat.id] {
+        assert!(matches!(
+            service.get_category(tenant_id, org_a, category_id).await,
+            Err(SkillsServiceError::NotFound(_))
+        ));
+    }
+    assert!(matches!(
+        service.get_category(tenant_id, org_a, cat_b.id).await,
+        Err(SkillsServiceError::NotFound(_))
+    ));
+    assert!(matches!(
+        service
+            .get_category(tenant_id, 0, platform_cat.id)
+            .await,
+        Err(SkillsServiceError::NotFound(_))
+    ));
 
     let (org_a_capabilities, _) = service
         .list_capabilities_page(tenant_id, org_a, page(1, 100), None)
@@ -3121,11 +3168,14 @@ async fn verify_login_scope_isolation(
         moved_second.sort_weight < moved_a.sort_weight,
         "move must reorder org A's own siblings: {moved_second:?} vs {moved_a:?}"
     );
-    let moved_shared = moved_categories
-        .iter()
-        .find(|row| row.id == shared_cat.id)
-        .expect("shared category remains listed");
-    assert_eq!(moved_shared.sort_weight, shared_cat.sort_weight);
+    assert!(
+        !moved_categories.iter().any(|row| row.id == shared_cat.id),
+        "a shared tenant-global category must not appear in an organization login's list"
+    );
+    assert!(
+        !moved_categories.iter().any(|row| row.id == platform_cat.id),
+        "a platform-global category must not appear in an organization login's list"
+    );
 
     // The category-reference count used by delete binds the resolved scope:
     // a stale/forged binding owned by org B must not block deleting org A's
