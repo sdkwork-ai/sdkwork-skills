@@ -293,7 +293,8 @@ const PACKAGE_SELECT: &str = r#"
            p.sort_weight, p.version,
            p.created_at, p.updated_at, p.deleted_at
     FROM skills_package p
-    JOIN skills_definition s ON s.package_id = p.id AND s.deleted_at IS NULL
+    JOIN skills_definition s ON s.package_id = p.id
+      AND s.organization_id = p.organization_id AND s.deleted_at IS NULL
 "#;
 
 const SKILL_SELECT: &str = r#"
@@ -340,7 +341,8 @@ const INSTALLATION_SELECT: &str = r#"
            i.install_status, i.enabled, i.config_json, i.version, i.installed_at, i.updated_at
     FROM skills_installation i
     JOIN skills_definition s
-      ON s.tenant_id=i.tenant_id AND s.package_id=i.package_id AND s.deleted_at IS NULL
+      ON s.tenant_id=i.tenant_id AND s.organization_id=i.organization_id
+     AND s.package_id=i.package_id AND s.deleted_at IS NULL
 "#;
 
 /// Category half of the catalog view, mirroring
@@ -467,7 +469,8 @@ fn skill_packages_summary_sql() -> String {
                 COUNT(*) FILTER (WHERE p.status = 2) AS disabled,
                 COUNT(*) FILTER (WHERE p.featured = 1) AS featured
          FROM skills_package p
-         JOIN skills_definition s ON s.package_id = p.id AND s.deleted_at IS NULL
+         JOIN skills_definition s ON s.package_id = p.id
+           AND s.organization_id = p.organization_id AND s.deleted_at IS NULL
          WHERE p.tenant_id = $1 AND p.organization_id = $6
            AND p.deleted_at IS NULL AND p.status <> 4
            AND {keyword_predicate}
@@ -553,13 +556,22 @@ async fn list_featured_shelves_inner(
           AND shelf.organization_id = $4
           AND shelf.lifecycle_status = 1 AND item.lifecycle_status = 1
           AND (
-              (NOT $3 OR $2 <> 'skill')
+              $2 <> 'skill'
               OR EXISTS (
                   SELECT 1 FROM skills_package p
                   WHERE p.tenant_id = shelf.tenant_id
+                    AND p.organization_id = shelf.organization_id
                     AND p.package_key = item.item_key
-                    AND p.status = 1
-                    AND p.deleted_at IS NULL
+                    AND ($3 = FALSE OR (p.status = 1 AND p.deleted_at IS NULL))
+              )
+              OR (
+                  $3 = FALSE
+                  AND NOT EXISTS (
+                      SELECT 1 FROM skills_package foreign_pkg
+                      WHERE foreign_pkg.tenant_id = shelf.tenant_id
+                        AND foreign_pkg.organization_id <> shelf.organization_id
+                        AND foreign_pkg.package_key = item.item_key
+                  )
               )
           )
         ORDER BY item.sort_order ASC, item.item_key ASC
@@ -720,6 +732,39 @@ pub async fn upsert_featured_shelf(
         .iter()
         .map(|member| member.item_key.trim().to_string())
         .collect();
+    if command.scope.as_str() == "skill" && !keys.is_empty() {
+        let own = sqlx::query_scalar::<_, String>(
+            "SELECT package_key FROM skills_package
+             WHERE tenant_id = $1 AND organization_id = $2
+               AND package_key = ANY($3::text[]) AND deleted_at IS NULL",
+        )
+        .bind(tenant_id)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
+        .bind(keys.as_slice())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        let foreign = sqlx::query_scalar::<_, String>(
+            "SELECT DISTINCT package_key FROM skills_package
+             WHERE tenant_id = $1 AND organization_id <> $2
+               AND package_key = ANY($3::text[])",
+        )
+        .bind(tenant_id)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
+        .bind(keys.as_slice())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        let leaked = keys
+            .iter()
+            .find(|key| foreign.contains(key) && !own.contains(key))
+            .cloned();
+        if let Some(leaked) = leaked {
+            return Err(SkillsServiceError::InvalidArgument(format!(
+                "featured member belongs to another organization's skill catalog: {leaked}"
+            )));
+        }
+    }
     sqlx::query(
         r#"
         DELETE FROM skills_featured_shelf_item
@@ -1251,9 +1296,9 @@ fn marketplace_skill_packages_page_sql(role_restriction_enabled: bool) -> String
         "SELECT package_rows.*, COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
          FROM ({PACKAGE_SELECT}
                WHERE p.tenant_id = $1 AND p.deleted_at IS NULL AND p.status = 1
-                 AND (p.visibility IN (1, 3)
-                      OR (p.visibility = 2 AND p.organization_id = $2)
-                  OR (p.visibility = 0 AND p.owner_user_id = $3))
+                 AND p.organization_id = $2
+                 AND (p.visibility IN (1, 2, 3)
+                      OR (p.visibility = 0 AND p.owner_user_id = $3))
                  AND {keyword_predicate}
                  AND {category_predicate}
                  {role_predicate}
@@ -1327,8 +1372,8 @@ pub async fn get_marketplace_skill_package(
     let sql = format!(
         "{PACKAGE_SELECT}
          WHERE p.tenant_id = $1 AND p.id = $2 AND p.status = 1 AND p.deleted_at IS NULL
-           AND (p.visibility IN (1, 3)
-                OR (p.visibility = 2 AND p.organization_id = $3)
+           AND p.organization_id = $3
+           AND (p.visibility IN (1, 2, 3)
                 OR (p.visibility = 0 AND p.owner_user_id = $4))
            {role_predicate}
          LIMIT 1"
@@ -1375,8 +1420,8 @@ pub async fn catalog_skill_package_visible(
              SELECT 1 FROM skills_package p
              WHERE p.tenant_id = $1 AND p.package_key = $2
                AND p.status = 1 AND p.deleted_at IS NULL
-               AND (p.visibility IN (1, 3)
-                    OR (p.visibility = 2 AND p.organization_id = $3)
+               AND p.organization_id = $3
+               AND (p.visibility IN (1, 2, 3)
                     OR (p.visibility = 0 AND p.owner_user_id = $4))
                {role_predicate}
          )"
@@ -1415,11 +1460,12 @@ fn skills_catalog_predicate(
         })
         .unwrap_or_default();
     format!(
-        "s.tenant_id = $1 AND s.deleted_at IS NULL AND s.enabled = 1
+        "s.tenant_id = $1 AND s.organization_id = $2
+         AND s.deleted_at IS NULL AND s.enabled = 1
          AND s.market_status = 'published' AND s.review_status = 'approved'
          AND p.status = 1
-         AND (p.visibility IN (1, 3)
-              OR (p.visibility = 2 AND p.organization_id = $2)
+         AND p.organization_id = $2
+         AND (p.visibility IN (1, 2, 3)
               OR (p.visibility = 0 AND p.owner_user_id = $3))
          AND {keyword_predicate}
          AND {category_predicate}
@@ -1566,14 +1612,14 @@ pub async fn list_skills_page(
     if let Some(cache) = cache.filter(|cache| !cache.is_dirty()) {
         if let Some(snapshot) = cache.load() {
             if let Some(page) =
-                page_from_snapshot(&snapshot, tenant_id, params, keyword, filter, visibility)
+                page_from_snapshot(&snapshot, tenant_id, organization_id, params, keyword, filter, visibility)
             {
                 return Ok(page);
             }
         }
     }
     let card_usable = if catalog_state_count_applies(keyword, filter, visibility) {
-        catalog_card_usable(pool, tenant_id).await?
+        catalog_card_usable(pool, tenant_id, Some(organization_id)).await?
     } else {
         false
     };
@@ -1640,22 +1686,52 @@ pub async fn list_skills_page(
 /// predicate that the precomputed rank cannot apply without leaving holes in
 /// the page, so such tenants keep the live statement instead. A negative
 /// maintained count likewise means a content write made the view stale.
-pub(crate) async fn catalog_card_usable(pool: &PgPool, tenant_id: u64) -> SkillsResult<bool> {
-    sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM skill_catalog_card WHERE tenant_id = $1)
-            AND NOT EXISTS (
-                SELECT 1 FROM skill_catalog_card
-                WHERE tenant_id = $1 AND visibility NOT IN (1, 3)
+pub(crate) async fn catalog_card_usable(
+    pool: &PgPool,
+    tenant_id: u64,
+    organization_id: Option<u64>,
+) -> SkillsResult<bool> {
+    let tenant = uint64_to_int64(tenant_id, "tenant_id")?;
+    let result = match organization_id {
+        Some(organization_id) => {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (
+                     SELECT 1 FROM skill_catalog_card
+                     WHERE tenant_id = $1 AND organization_id = $2
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM skill_catalog_card
+                     WHERE tenant_id = $1
+                       AND (organization_id <> $2 OR visibility NOT IN (1, 3))
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM skills_catalog_read_state
+                     WHERE tenant_id = $1 AND item_count = -1
+                 )",
             )
-            AND NOT EXISTS (
-                SELECT 1 FROM skills_catalog_read_state
-                WHERE tenant_id = $1 AND item_count = -1
-            )",
-    )
-    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
-    .fetch_one(pool)
-    .await
-    .map_err(map_sqlx)
+            .bind(tenant)
+            .bind(uint64_to_int64(organization_id, "organization_id")?)
+            .fetch_one(pool)
+            .await
+        }
+        None => {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM skill_catalog_card WHERE tenant_id = $1)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM skill_catalog_card
+                     WHERE tenant_id = $1 AND visibility NOT IN (1, 3)
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM skills_catalog_read_state
+                     WHERE tenant_id = $1 AND item_count = -1
+                 )",
+            )
+            .bind(tenant)
+            .fetch_one(pool)
+            .await
+        }
+    };
+    result.map_err(map_sqlx)
 }
 
 async fn catalog_card_page(
@@ -1802,11 +1878,12 @@ pub async fn get_skill(
         .unwrap_or_default();
     let sql = format!(
         "{SKILL_SELECT}
-         WHERE s.tenant_id = $1 AND s.skill_key = $2 AND s.deleted_at IS NULL
+         WHERE s.tenant_id = $1 AND s.organization_id = $3 AND s.skill_key = $2
+           AND s.deleted_at IS NULL
            AND s.enabled = 1 AND s.market_status = 'published' AND s.review_status = 'approved'
            AND p.status = 1
-           AND (p.visibility IN (1, 3)
-                OR (p.visibility = 2 AND p.organization_id = $3)
+           AND p.organization_id = $3
+           AND (p.visibility IN (1, 2, 3)
                 OR (p.visibility = 0 AND p.owner_user_id = $4))
            {role_predicate}
          LIMIT 1"
@@ -2325,12 +2402,13 @@ fn installable_artifacts_page_sql() -> String {
                JOIN skills_package p
                  ON p.id=a.package_id AND p.tenant_id=a.tenant_id AND p.deleted_at IS NULL
                JOIN skills_definition s
-                 ON s.package_id=p.id AND s.tenant_id=p.tenant_id AND s.deleted_at IS NULL
+                 ON s.package_id=p.id AND s.tenant_id=p.tenant_id
+                  AND s.organization_id=p.organization_id AND s.deleted_at IS NULL
                WHERE a.tenant_id=$1 AND a.package_id=$2 AND a.status='published'
                  AND p.status=1
                  AND s.enabled=1 AND s.market_status='published' AND s.review_status='approved'
-                 AND (p.visibility IN (1, 3)
-                      OR (p.visibility=2 AND p.organization_id=$3)
+                 AND p.organization_id=$3
+                 AND (p.visibility IN (1, 2, 3)
                       OR (p.visibility=0 AND p.owner_user_id=$4))
          ) artifact_rows
          ORDER BY published_at DESC, created_at DESC, id DESC LIMIT $5 OFFSET $6"
@@ -2979,10 +3057,10 @@ pub async fn install_skill(
          WHERE p.id=$1 AND p.tenant_id=$2 AND p.status=1
            AND a.id=$3 AND a.status='published'
            AND s.enabled=1 AND s.market_status='published' AND s.review_status='approved'
-           AND (p.visibility IN (1, 3)
-                OR (p.visibility=2 AND p.organization_id=$4)
+           AND p.organization_id=$4
+           AND (p.visibility IN (1, 2, 3)
                 OR (p.visibility=0 AND p.owner_user_id=$5))
-           AND s.deleted_at IS NULL LIMIT 1 FOR SHARE OF p, a",
+           AND s.organization_id=$4 AND s.deleted_at IS NULL LIMIT 1 FOR SHARE OF p, a",
     )
     .bind(uint64_to_int64(record.package_id, "package_id")?)
     .bind(uint64_to_int64(record.tenant_id, "tenant_id")?)
@@ -3338,7 +3416,7 @@ mod page_tests {
             "{sql}"
         );
         assert!(
-            sql.contains("FROM skills_package p\n         JOIN skills_definition s ON s.package_id = p.id AND s.deleted_at IS NULL"),
+            sql.contains("FROM skills_package p\n         JOIN skills_definition s ON s.package_id = p.id\n           AND s.organization_id = p.organization_id AND s.deleted_at IS NULL"),
             "{sql}"
         );
         assert!(sql.contains("p.tenant_id = $1"), "{sql}");
@@ -3359,7 +3437,8 @@ mod page_tests {
 
         let list = skill_packages_page_sql();
         for shared_predicate in [
-            "JOIN skills_definition s ON s.package_id = p.id AND s.deleted_at IS NULL",
+            "JOIN skills_definition s ON s.package_id = p.id",
+            "AND s.organization_id = p.organization_id AND s.deleted_at IS NULL",
             "p.deleted_at IS NULL AND p.status <> 4",
             "filter_category",
             "preview_grant.role_code = ANY",
@@ -3680,6 +3759,90 @@ mod tenant_isolation_fallback_tests {
         assert!(source.contains(
             "AND tenant_id=$2 AND organization_id=$3\n               AND status=1 AND deleted_at IS NULL"
         ));
+    }
+
+    /// Marketplace and curated-shelf reads bind the resolved login scope
+    /// exactly. An organization login sees its own organization's skills,
+    /// packages and shelves; it never inherits the tenant-global (`0`) or
+    /// another organization's catalog rows (API_SPEC §10.4, §10.4.1.1).
+    #[test]
+    fn marketplace_and_featured_reads_bind_the_resolved_scope_exactly() {
+        let source = include_str!("postgres.rs").replace("\r\n", "\n");
+        let widened_visibility = concat!("p.visibility IN (1, ", "3)");
+        assert!(
+            !source.contains(widened_visibility),
+            "catalog reads must not widen visibility across organizations"
+        );
+        let widened_marketplace = concat!(
+            "p.visibility = 2 AND p.organization_id = ",
+            "$2"
+        );
+        assert!(
+            !source.contains(widened_marketplace),
+            "organization visibility must not replace the exact organization predicate"
+        );
+
+        for sql in [
+            super::skills_page_sql(false),
+            super::skills_page_sql(true),
+            super::skills_total_sql(false),
+            super::skills_total_sql(true),
+            super::marketplace_skill_packages_page_sql(false),
+            super::marketplace_skill_packages_page_sql(true),
+        ] {
+            assert!(sql.contains("p.organization_id = $2"), "{sql}");
+            assert!(
+                sql.contains("p.visibility IN (1, 2, 3)"),
+                "the visibility matrix applies only inside the exact organization lane: {sql}"
+            );
+        }
+
+        let get_marketplace_source = source
+            .split("pub async fn get_marketplace_skill_package")
+            .nth(1)
+            .expect("marketplace detail exists");
+        let get_marketplace_source = get_marketplace_source
+            .split("/// Whether one `package_key` is a catalogue-visible package")
+            .next()
+            .expect("marketplace detail has an end marker");
+        assert!(get_marketplace_source.contains("AND p.organization_id = $3"));
+        assert!(get_marketplace_source.contains("p.visibility IN (1, 2, 3)"));
+
+        let catalog_visible_source = source
+            .split("pub async fn catalog_skill_package_visible")
+            .nth(1)
+            .expect("catalog visibility check exists");
+        let catalog_visible_source = catalog_visible_source
+            .split("/// Matching rows of the marketplace skill catalog.")
+            .next()
+            .expect("catalog visibility check has an end marker");
+        assert!(catalog_visible_source.contains("AND p.organization_id = $3"));
+
+        let featured_source = source
+            .split("async fn list_featured_shelves_inner")
+            .nth(1)
+            .expect("featured shelf reader exists");
+        let featured_source = featured_source
+            .split("pub async fn upsert_featured_shelf")
+            .next()
+            .expect("featured shelf reader has an end marker");
+        assert!(featured_source.contains("AND p.organization_id = shelf.organization_id"));
+        assert!(!featured_source.contains("organization_id IN (0"));
+
+        let upsert_source = source
+            .split("pub async fn upsert_featured_shelf")
+            .nth(1)
+            .expect("featured shelf writer exists");
+        let upsert_source = upsert_source
+            .split("/// Replace the full member set of one shelf")
+            .next()
+            .unwrap_or(upsert_source);
+        assert!(
+            upsert_source.contains(
+                "WHERE tenant_id = $1 AND organization_id = $2\n               AND package_key = ANY($3::text[]) AND deleted_at IS NULL"
+            ),
+            "featured shelf writes must validate every member inside the resolved organization"
+        );
     }
 
     /// The remaining read-only capability fallback is a machine declaration in

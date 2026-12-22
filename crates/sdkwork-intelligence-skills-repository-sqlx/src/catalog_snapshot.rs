@@ -53,6 +53,11 @@ const SEED_CATALOG_READ_STATE_SQL: &str = "INSERT INTO skills_catalog_read_state
 pub struct SkillCatalogSnapshot {
     /// The tenant these cards belong to; another tenant keeps the SQL path.
     pub tenant_id: u64,
+    /// The single organization every card in this snapshot belongs to, when
+    /// the tenant view holds exactly one organization lane. A multi-organization
+    /// tenant has `None`, so no caller can read another organization's cards
+    /// through the tenant-wide snapshot.
+    pub organization_id: Option<u64>,
     /// The `skills_catalog_read_state.revision` the rows were read at.
     pub generation: u64,
     /// The tenant catalog size at `generation`.
@@ -150,7 +155,22 @@ pub async fn read_skill_catalog(
         None => (0, None),
     };
 
-    let card_usable = catalog_card_usable(pool, tenant_id)
+    let organization_id = sqlx::query_scalar::<_, Option<i64>>(
+        "SELECT CASE WHEN COUNT(DISTINCT organization_id) = 1
+                     THEN MIN(organization_id) ELSE NULL END
+         FROM skill_catalog_card WHERE tenant_id = $1",
+    )
+    .bind(i64::try_from(tenant_id).map_err(|_| "tenant_id exceeds i64".to_string())?)
+    .fetch_one(pool)
+    .await
+    .map_err(|error| format!("read skill catalog organization scope failed: {error}"))?
+    .map(|value| {
+        u64::try_from(value)
+            .map_err(|_| "skill catalog organization_id is negative".to_string())
+    })
+    .transpose()?;
+
+    let card_usable = catalog_card_usable(pool, tenant_id, None)
         .await
         .map_err(|error| error.to_string())?;
 
@@ -185,6 +205,7 @@ pub async fn read_skill_catalog(
     };
     Ok(SkillCatalogSnapshot {
         tenant_id,
+        organization_id,
         generation,
         total_items,
         card_usable,
@@ -249,12 +270,14 @@ impl CatalogLoader for SkillCatalogLoader {
 pub(crate) fn page_from_snapshot(
     snapshot: &SkillCatalogSnapshot,
     tenant_id: u64,
+    organization_id: u64,
     params: OffsetListPageParams,
     keyword: Option<&str>,
     filter: &CatalogViewFilter,
     visibility: &VisibilityFilter,
 ) -> Option<(Vec<SkillRecord>, i64)> {
     if snapshot.tenant_id != tenant_id
+        || snapshot.organization_id != Some(organization_id)
         || !snapshot.card_usable
         || !catalog_state_count_applies(keyword, filter, visibility)
     {
@@ -342,6 +365,7 @@ mod tests {
     fn snapshot(rows: Vec<SkillRecord>) -> SkillCatalogSnapshot {
         SkillCatalogSnapshot {
             tenant_id: 100_001,
+            organization_id: Some(0),
             generation: 3,
             total_items: i64::try_from(rows.len()).expect("row count fits i64"),
             card_usable: true,
@@ -381,6 +405,7 @@ mod tests {
         let (items, total) = page_from_snapshot(
             &snapshot,
             100_001,
+            0,
             page(2, 2),
             None,
             &CatalogViewFilter::all_data(),
@@ -403,14 +428,15 @@ mod tests {
         let all = CatalogViewFilter::all_data();
         let open = open_visibility();
 
-        assert!(page_from_snapshot(&snapshot, 100_001, page(1, 20), None, &all, &open).is_some());
+        assert!(page_from_snapshot(&snapshot, 100_001, 0, page(1, 20), None, &all, &open).is_some());
         assert!(
-            page_from_snapshot(&snapshot, 100_001, page(1, 20), Some("alpha"), &all, &open)
+            page_from_snapshot(&snapshot, 100_001, 0, page(1, 20), Some("alpha"), &all, &open)
                 .is_none()
         );
         assert!(page_from_snapshot(
             &snapshot,
             100_001,
+            0,
             page(1, 20),
             None,
             &CatalogViewFilter::from_query(Some("coding"), None),
@@ -420,21 +446,47 @@ mod tests {
         assert!(page_from_snapshot(
             &snapshot,
             100_001,
+            0,
             page(1, 20),
             None,
             &all,
             &restricted_visibility()
         )
         .is_none());
-        assert!(page_from_snapshot(&snapshot, 200_002, page(1, 20), None, &all, &open).is_none());
+        assert!(page_from_snapshot(&snapshot, 200_002, 0, page(1, 20), None, &all, &open).is_none());
 
         let unusable = SkillCatalogSnapshot {
             card_usable: false,
             ..snapshot
         };
         assert!(
-            page_from_snapshot(&unusable, 100_001, page(1, 20), None, &all, &open).is_none(),
+            page_from_snapshot(&unusable, 100_001, 0, page(1, 20), None, &all, &open).is_none(),
             "a tenant with scoped cards keeps the live statement"
+        );
+    }
+
+    #[test]
+    fn one_organization_never_reads_another_organizations_snapshot() {
+        let snapshot = snapshot(vec![record("alpha")]);
+        let all = CatalogViewFilter::all_data();
+        let open = open_visibility();
+
+        assert!(
+            page_from_snapshot(&snapshot, 100_001, 0, page(1, 20), None, &all, &open).is_some(),
+            "the organization that owns the snapshotted cards uses the snapshot"
+        );
+        assert!(
+            page_from_snapshot(&snapshot, 100_001, 42, page(1, 20), None, &all, &open).is_none(),
+            "a foreign organization falls back to the exact-scope SQL statement"
+        );
+        let multi_organization = SkillCatalogSnapshot {
+            organization_id: None,
+            ..snapshot
+        };
+        assert!(
+            page_from_snapshot(&multi_organization, 100_001, 0, page(1, 20), None, &all, &open)
+                .is_none(),
+            "a tenant snapshot holding several organizations never serves an organization lane"
         );
     }
 
@@ -529,6 +581,7 @@ mod tests {
     fn a_page_outside_the_pinned_head_falls_back_to_the_range_read() {
         let snapshot = SkillCatalogSnapshot {
             tenant_id: 1,
+            organization_id: Some(0),
             generation: 1,
             total_items: 10_000,
             card_usable: true,
@@ -539,20 +592,21 @@ mod tests {
         let unfiltered = open_visibility();
         let filter = CatalogViewFilter::default();
         // Inside the head: served from memory, and the total is the tenant size.
-        let served = page_from_snapshot(&snapshot, 1, page(1, 48), None, &filter, &unfiltered)
+        let served = page_from_snapshot(&snapshot, 1, 0, page(1, 48), None, &filter, &unfiltered)
             .expect("a head page is served from the snapshot");
         assert_eq!(48, served.0.len());
         assert_eq!(10_000, served.1);
         // The window ends at row 100 while the catalog continues to 10,000, so a
         // page straddling that edge must not be answered short from the head.
-        assert!(page_from_snapshot(&snapshot, 1, page(3, 48), None, &filter, &unfiltered).is_none());
+        assert!(page_from_snapshot(&snapshot, 1, 0, page(3, 48), None, &filter, &unfiltered).is_none());
         // Past the head: the range read answers at any depth.
-        assert!(page_from_snapshot(&snapshot, 1, page(100, 48), None, &filter, &unfiltered).is_none());
+        assert!(page_from_snapshot(&snapshot, 1, 0, page(100, 48), None, &filter, &unfiltered).is_none());
 
         // When the head *is* the whole catalog, the last page is legitimately
         // short and the snapshot still answers it.
         let small = SkillCatalogSnapshot {
             tenant_id: 1,
+            organization_id: Some(0),
             generation: 1,
             total_items: 100,
             card_usable: true,
@@ -560,7 +614,7 @@ mod tests {
                 .map(|index| record(&format!("small-{index}")))
                 .collect(),
         };
-        let tail = page_from_snapshot(&small, 1, page(3, 48), None, &filter, &unfiltered)
+        let tail = page_from_snapshot(&small, 1, 0, page(3, 48), None, &filter, &unfiltered)
             .expect("the last page of a fully pinned catalog is served");
         assert_eq!(4, tail.0.len());
         assert_eq!(100, tail.1);

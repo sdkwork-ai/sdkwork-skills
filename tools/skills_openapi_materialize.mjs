@@ -1057,7 +1057,7 @@ const CATALOG_REFERENCE_READ_DESCRIPTION =
   "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).";
 
 const appRoutes = [
-  route("get", "/app/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read"),
+  route("get", "/app/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/app/v3/api/skills/{skillKey}", "marketplace.retrieve", resourceResponse("Skill"), [pathParam("skillKey")], null, "skills.marketplace.read"),
   route("get", "/app/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), catalogListParameters(), null, "skills.marketplace.read"),
   route("post", "/app/v3/api/skill_packages", "skillPackages.create", resourceResponse("SkillPackage"), [], "CreateSkillPackageCommand", "skills.packages.create", { successStatus: 201 }),
@@ -1076,7 +1076,7 @@ const appRoutes = [
 ];
 
 const backendRoutes = [
-  route("get", "/backend/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read"),
+  route("get", "/backend/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), [...catalogListParameters(), lifecycleStatusParameter()], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_packages/summary", "skillPackages.summary.retrieve", { $ref: "#/components/schemas/SkillPackageSummaryResponse" }, [...catalogFilterParameters(), lifecycleStatusParameter()], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_packages/bulk_status", "skillPackages.bulkStatus", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillPackagesStatusCommand", "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),

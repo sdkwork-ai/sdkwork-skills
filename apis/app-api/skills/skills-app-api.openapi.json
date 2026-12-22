@@ -26,6 +26,7 @@
         ],
         "summary": "marketplace.list",
         "operationId": "marketplace.list",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
         "parameters": [
           {
             "name": "page",
