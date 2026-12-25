@@ -233,6 +233,35 @@ impl SkillsRepository for StubSkillsRepository {
         unused()
     }
 
+    async fn list_public_skills_page(
+        &self,
+        _tenant_id: u64,
+        _user_id: u64,
+        _params: OffsetListPageParams,
+        _keyword: Option<&str>,
+        _filter: &CatalogViewFilter,
+        _visibility: &VisibilityFilter,
+    ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
+        unused()
+    }
+
+    async fn get_public_skill_package(
+        &self,
+        _tenant_id: u64,
+        _package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord> {
+        unused()
+    }
+
+    async fn import_public_skill_package(
+        &self,
+        _package: SkillPackageRecord,
+        _source_tenant_id: u64,
+        _source_package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord> {
+        unused()
+    }
+
     async fn get_visibility_policy(
         &self,
         _tenant_id: u64,
