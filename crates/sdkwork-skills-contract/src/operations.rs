@@ -51,3 +51,11 @@ pub const OP_LIST_FEATURED_SHELVES: &str = "featuredShelves.list";
 pub const OP_UPSERT_FEATURED_SHELF: &str = "featuredShelves.update";
 /// Remove one curated shelf and its members.
 pub const OP_DELETE_FEATURED_SHELF: &str = "featuredShelves.delete";
+/// Read-only public-market skill category listing (tenant-global tiers).
+pub const OP_LIST_PUBLIC_CATEGORIES: &str = "skillCategories.public.list";
+/// Clones one public-market skill category into the caller's organization.
+pub const OP_IMPORT_PUBLIC_CATEGORY: &str = "skillCategories.public.import";
+/// Read-only public-market featured shelf listing (tenant-global tier).
+pub const OP_LIST_PUBLIC_FEATURED_SHELVES: &str = "featuredShelves.public.list";
+/// Clones one public-market featured shelf into the caller's organization.
+pub const OP_IMPORT_PUBLIC_FEATURED_SHELF: &str = "featuredShelves.public.import";

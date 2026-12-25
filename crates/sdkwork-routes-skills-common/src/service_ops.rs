@@ -575,6 +575,61 @@ pub async fn list_featured_shelves_admin<R: SkillsRepository>(
     Ok(offset_list_page_data(items, total, params))
 }
 
+/// Public-market featured shelves for the admin import picker (tenant-global
+/// tier of the verified tenant), same keyword/pagination shape as the
+/// organization shelf listing.
+pub async fn list_public_featured_shelves<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    scope: &str,
+    query: &SdkWorkListQuery,
+) -> ApiResult<SdkWorkPageData<FeaturedShelfAdminRecord>> {
+    query.validate()?;
+    let params = query.offset_params()?;
+    let mut shelves = service
+        .list_public_featured_shelves(tenant_id, scope)
+        .await?;
+    if let Some(keyword) = query.search_keyword() {
+        let keyword = keyword.to_lowercase();
+        shelves.retain(|record| {
+            record.shelf.title.to_lowercase().contains(&keyword)
+                || record.shelf.shelf_code.to_lowercase().contains(&keyword)
+                || record
+                    .shelf
+                    .description
+                    .as_deref()
+                    .is_some_and(|description| description.to_lowercase().contains(&keyword))
+        });
+    }
+    let total = i64::try_from(shelves.len()).unwrap_or(i64::MAX);
+    let offset = usize::try_from(params.offset).unwrap_or(usize::MAX);
+    let page_size = usize::try_from(params.page_size).unwrap_or(usize::MAX);
+    let items = shelves.into_iter().skip(offset).take(page_size).collect();
+    Ok(offset_list_page_data(items, total, params))
+}
+
+/// Clone one public-market featured shelf into the caller's organization.
+pub async fn import_public_featured_shelf<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    operator_id: u64,
+    scope: &str,
+    shelf_code: &str,
+) -> ApiResult<SdkWorkResourceData<FeaturedShelfAdminRecord>> {
+    Ok(item_data(
+        service
+            .import_public_featured_shelf(
+                tenant_id,
+                organization_id,
+                operator_id,
+                scope,
+                shelf_code,
+            )
+            .await?,
+    ))
+}
+
 /// Place or replace one shelf and its whole member set.
 pub async fn upsert_featured_shelf<R: SkillsRepository>(
     service: &SkillsService<R>,
@@ -627,6 +682,45 @@ pub async fn list_categories<R: SkillsRepository>(
         )
         .await?;
     Ok(offset_list_page_data(items, total, params))
+}
+
+/// Public-market skill categories for the admin import picker.
+pub async fn list_public_categories<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    category_type: &str,
+    visible_only: bool,
+    status: Option<i16>,
+    query: &SdkWorkListQuery,
+) -> ApiResult<SdkWorkPageData<SkillCategoryRecord>> {
+    query.validate()?;
+    let params = query.offset_params()?;
+    let (items, total) = service
+        .list_public_categories_page(
+            tenant_id,
+            category_type,
+            params,
+            query.search_keyword(),
+            visible_only,
+            status,
+        )
+        .await?;
+    Ok(offset_list_page_data(items, total, params))
+}
+
+/// Clone one public-market skill category (with its ancestor chain) into the
+/// caller's organization.
+pub async fn import_public_category<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    category_id: u64,
+) -> ApiResult<SdkWorkResourceData<SkillCategoryRecord>> {
+    Ok(item_data(
+        service
+            .import_public_category(tenant_id, organization_id, category_id)
+            .await?,
+    ))
 }
 
 pub async fn get_category<R: SkillsRepository>(

@@ -4,6 +4,40 @@ import type { ApiRequestOptions, HttpClient } from '../http/client';
 import type { CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, FeaturedShelfAdminRecord, FeaturedShelvesPageData, MoveSkillCategoryCommand, SdkWorkCommandData, SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillBulkSetStatusResult, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillPackageSummary, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadedSkillArchive, UploadSkillArchiveCommand, UpsertFeaturedShelfCommand, VisibilityPolicyRecord } from '../types';
 
 
+export interface SkillsFeaturedShelvesPublicListParams {
+  scope?: 'skill';
+  page?: number;
+  pageSize?: number;
+  cursor?: string;
+  q?: string;
+}
+
+export class SkillsFeaturedShelvesPublicApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** featuredShelves.public.list */
+  async list(params?: SkillsFeaturedShelvesPublicListParams, requestOptions?: ApiRequestOptions): Promise<FeaturedShelvesPageData> {
+    const query = buildQueryString([
+      { name: 'scope', value: params?.scope, style: 'form', explode: true, allowReserved: false },
+      { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
+      { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
+      { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<FeaturedShelvesPageData>(appendQueryString(backendApiPath(`/skills/featured_shelves/public`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+  }
+
+/** featuredShelves.public.import */
+  async import(shelfCode: string, requestOptions?: ApiRequestOptions): Promise<FeaturedShelfAdminRecord> {
+    return this.client.request<FeaturedShelfAdminRecord>(backendApiPath(`/skills/featured_shelves/public/${serializePathParameter(shelfCode, { name: 'shelfCode', style: 'simple', explode: false })}/import`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export interface SkillsFeaturedShelvesListParams {
   scope?: 'skill';
   page?: number;
@@ -14,9 +48,11 @@ export interface SkillsFeaturedShelvesListParams {
 
 export class SkillsFeaturedShelvesApi {
   private client: HttpClient;
+  public readonly public: SkillsFeaturedShelvesPublicApi;
 
   constructor(client: HttpClient) {
     this.client = client;
+    this.public = new SkillsFeaturedShelvesPublicApi(client);
   }
 
 
@@ -62,6 +98,42 @@ export class SkillsVisibilityPolicyApi {
   }
 }
 
+export interface SkillsSkillCategoriesPublicListParams {
+  page?: number;
+  pageSize?: number;
+  cursor?: string;
+  q?: string;
+  categoryType?: 'skill_market' | 'skills_collection';
+  status?: 0 | 1;
+}
+
+export class SkillsSkillCategoriesPublicApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** skillCategories.public.list */
+  async list(params?: SkillsSkillCategoriesPublicListParams, requestOptions?: ApiRequestOptions): Promise<SkillCategoriesPageData> {
+    const query = buildQueryString([
+      { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
+      { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
+      { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+      { name: 'category_type', value: params?.categoryType, style: 'form', explode: true, allowReserved: false },
+      { name: 'status', value: params?.status, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<SkillCategoriesPageData>(appendQueryString(backendApiPath(`/skill_categories/public`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+  }
+
+/** skillCategories.public.import */
+  async import(categoryId: string, requestOptions?: ApiRequestOptions): Promise<SkillCategoryRecord> {
+    return this.client.request<SkillCategoryRecord>(backendApiPath(`/skill_categories/public/${serializePathParameter(categoryId, { name: 'categoryId', style: 'simple', explode: false })}/import`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export interface SkillsSkillCategoriesListParams {
   page?: number;
   pageSize?: number;
@@ -73,9 +145,11 @@ export interface SkillsSkillCategoriesListParams {
 
 export class SkillsSkillCategoriesApi {
   private client: HttpClient;
+  public readonly public: SkillsSkillCategoriesPublicApi;
 
   constructor(client: HttpClient) {
     this.client = client;
+    this.public = new SkillsSkillCategoriesPublicApi(client);
   }
 
 

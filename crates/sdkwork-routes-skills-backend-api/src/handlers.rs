@@ -12,8 +12,11 @@ use sdkwork_routes_skills_common::{
     create_artifact, create_capability, create_category, create_skill_package, delete_category,
     delete_featured_shelf as delete_featured_shelf_op, delete_skill_package,
     ensure_uploaded_archive_stored, finish_api_json, finish_created_api_json, finish_no_content,
-    get_capability, get_category, get_skill_package, import_public_skill_package, list_artifacts,
-    list_capabilities, list_categories, list_featured_shelves_admin, list_hub_skills_admin,
+    get_capability, get_category, get_skill_package,
+    import_public_category as import_public_category_op,
+    import_public_featured_shelf as import_public_featured_shelf_op, import_public_skill_package,
+    list_artifacts, list_capabilities, list_categories, list_featured_shelves_admin,
+    list_hub_skills_admin, list_public_categories, list_public_featured_shelves,
     list_public_skills, list_skill_packages, move_category, parse_resource_id,
     prepare_stored_archive, set_skill_categories_status, set_skill_packages_status,
     summarize_skill_packages, update_capability, update_category, update_skill_package,
@@ -599,6 +602,61 @@ where
     )
 }
 
+pub(crate) async fn list_public_market_categories<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Query(query): Query<SkillCategoryListQuery>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    let category_type = query
+        .category_type
+        .unwrap_or(SkillCategoryType::SkillMarket);
+    finish_api_json(
+        &ctx,
+        async {
+            let status = query.pagination.category_status_filter()?;
+            list_public_categories(
+                state.service.as_ref(),
+                context.tenant_id,
+                category_type.as_str(),
+                false,
+                status,
+                &query.pagination,
+            )
+            .await
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn import_public_category<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path(category_id): Path<String>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let category_id = parse_resource_id(&category_id, "categoryId")?;
+            import_public_category_op(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                category_id,
+            )
+            .await
+        }
+        .await,
+    )
+}
+
 pub(crate) async fn retrieve_category<R>(
     ctx: WebRequestContext,
     State(state): State<BackendState<R>>,
@@ -910,6 +968,57 @@ where
                 context.organization_id,
                 scope,
                 &query.pagination,
+            )
+            .await
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn list_public_market_featured_shelves<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Query(query): Query<FeaturedShelfListQuery>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let scope = featured_skill_scope(query.scope.as_deref())?;
+            list_public_featured_shelves(
+                state.service.as_ref(),
+                context.tenant_id,
+                scope,
+                &query.pagination,
+            )
+            .await
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn import_public_featured_shelf<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path(shelf_code): Path<String>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            import_public_featured_shelf_op(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                context.operator_id,
+                "skill",
+                &shelf_code,
             )
             .await
         }

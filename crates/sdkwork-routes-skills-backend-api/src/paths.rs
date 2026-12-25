@@ -11,6 +11,12 @@ pub const PACKAGE_ARTIFACTS: &str = "/backend/v3/api/skill_packages/{packageId}/
 pub const SKILL_CAPABILITIES: &str = "/backend/v3/api/skill_capabilities";
 pub const SKILL_CAPABILITY: &str = "/backend/v3/api/skill_capabilities/{capabilityId}";
 pub const SKILL_CATEGORIES: &str = "/backend/v3/api/skill_categories";
+pub const PUBLIC_SKILL_CATEGORIES: &str = "/backend/v3/api/skill_categories/public";
+pub const PUBLIC_SKILL_CATEGORY_IMPORT: &str =
+    "/backend/v3/api/skill_categories/public/{categoryId}/import";
+pub const PUBLIC_FEATURED_SHELVES: &str = "/backend/v3/api/skills/featured_shelves/public";
+pub const PUBLIC_FEATURED_SHELF_IMPORT: &str =
+    "/backend/v3/api/skills/featured_shelves/public/{shelfCode}/import";
 pub const SKILL_CATEGORY: &str = "/backend/v3/api/skill_categories/{categoryId}";
 pub const SKILL_CATEGORY_MOVE: &str = "/backend/v3/api/skill_categories/{categoryId}/move";
 pub const VISIBILITY_POLICY: &str = "/backend/v3/api/skills/visibility_policy";

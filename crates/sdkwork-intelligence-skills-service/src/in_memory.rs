@@ -513,6 +513,102 @@ impl SkillsRepository for InMemorySkillsRepository {
         unsupported("get_category")
     }
 
+    async fn list_public_categories_page(
+        &self,
+        _tenant_id: u64,
+        _category_type: &str,
+        _params: OffsetListPageParams,
+        _keyword: Option<&str>,
+        _visible_only: bool,
+        _status: Option<i16>,
+    ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
+        unsupported("list_public_categories_page")
+    }
+
+    async fn get_public_category(
+        &self,
+        _tenant_id: u64,
+        _category_id: u64,
+    ) -> SkillsResult<SkillCategoryRecord> {
+        unsupported("get_public_category")
+    }
+
+    async fn list_public_featured_shelves(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        Ok(state
+            .featured_shelves
+            .get(&(tenant_id, 0, scope.to_string()))
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn get_public_featured_shelf(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+        shelf_code: &str,
+    ) -> SkillsResult<FeaturedShelfAdminRecord> {
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        state
+            .featured_shelves
+            .get(&(tenant_id, 0, scope.to_string()))
+            .and_then(|shelves| {
+                shelves
+                    .iter()
+                    .find(|shelf| shelf.shelf.shelf_code == shelf_code)
+                    .cloned()
+            })
+            .ok_or_else(|| {
+                SkillsServiceError::NotFound(format!("public featured shelf {shelf_code}"))
+            })
+    }
+
+    async fn get_organization_skill_package_by_key(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_key: &str,
+    ) -> SkillsResult<Option<SkillPackageRecord>> {
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        Ok(state
+            .packages
+            .iter()
+            .find(|package| {
+                package.tenant_id == tenant_id
+                    && package.organization_id == organization_id
+                    && package.package_key == package_key
+                    && package.deleted_at.is_none()
+            })
+            .cloned())
+    }
+
+    async fn get_public_skill_package_by_key(
+        &self,
+        tenant_id: u64,
+        package_key: &str,
+    ) -> SkillsResult<SkillPackageRecord> {
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        state
+            .packages
+            .iter()
+            .filter(|package| {
+                package.package_key == package_key
+                    && package.deleted_at.is_none()
+                    && package.status == sdkwork_skills_contract::SkillLifecycleStatus::Active
+                    && ((package.tenant_id == tenant_id && package.organization_id == 0)
+                        || (package.tenant_id == 0 && package.organization_id == 0))
+            })
+            .min_by_key(|package| if package.tenant_id == tenant_id { 0 } else { 1 })
+            .cloned()
+            .ok_or_else(|| {
+                SkillsServiceError::NotFound(format!("public skill package {package_key}"))
+            })
+    }
+
     async fn list_featured_shelves(
         &self,
         tenant_id: u64,

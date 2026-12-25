@@ -290,6 +290,62 @@ pub trait SkillsRepository: Send + Sync {
         status: Option<i16>,
     ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)>;
 
+    /// Paged public-market skill categories: only the shared tenant-global
+    /// (`organization_id = 0`) tier of the verified tenant plus the
+    /// platform-global (`tenant_id = 0, organization_id = 0`) tier, readable
+    /// under either login scope. Every returned record carries its
+    /// `tenant_id`/`organization_id`, keeping the tiers distinguishable.
+    async fn list_public_categories_page(
+        &self,
+        tenant_id: u64,
+        category_type: &str,
+        params: OffsetListPageParams,
+        keyword: Option<&str>,
+        visible_only: bool,
+        status: Option<i16>,
+    ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)>;
+
+    /// One public-market category by id from the shared tiers above.
+    async fn get_public_category(
+        &self,
+        tenant_id: u64,
+        category_id: u64,
+    ) -> SkillsResult<SkillCategoryRecord>;
+
+    /// Public-market featured shelves of one scope from the tenant-global
+    /// tier (`organization_id = 0`) of the verified tenant.
+    async fn list_public_featured_shelves(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>>;
+
+    /// One public-market featured shelf by its stable shelf code.
+    async fn get_public_featured_shelf(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+        shelf_code: &str,
+    ) -> SkillsResult<FeaturedShelfAdminRecord>;
+
+    /// The caller organization's own package for one package key, when it
+    /// owns one (any non-deleted row). Used while importing a public featured
+    /// shelf so members resolve against the organization's inventory.
+    async fn get_organization_skill_package_by_key(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_key: &str,
+    ) -> SkillsResult<Option<SkillPackageRecord>>;
+
+    /// One public-market package by its `package_key` (shared tiers, active
+    /// only), used to clone shelf members into the target organization.
+    async fn get_public_skill_package_by_key(
+        &self,
+        tenant_id: u64,
+        package_key: &str,
+    ) -> SkillsResult<SkillPackageRecord>;
+
     /// Tenant-wide bulk category status flip in one statement, scoped to the
     /// caller's own tenant rows and one category type. Returns rows moved.
     async fn set_skill_categories_status(
@@ -846,6 +902,273 @@ impl<R: SkillsRepository> SkillsService<R> {
                 visible_only,
                 status,
             )
+            .await
+    }
+
+    /// Public-market skill category page for the admin import picker. Like the
+    /// skill catalog public read this is a management view (hidden/inactive
+    /// rows stay visible for the picker) over the shared tiers only.
+    pub async fn list_public_categories_page(
+        &self,
+        tenant_id: u64,
+        category_type: &str,
+        params: OffsetListPageParams,
+        keyword: Option<&str>,
+        visible_only: bool,
+        status: Option<i16>,
+    ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
+        self.repository
+            .list_public_categories_page(
+                tenant_id,
+                category_type,
+                params,
+                keyword,
+                visible_only,
+                status,
+            )
+            .await
+    }
+
+    /// Imports one public-market category into the caller's organization,
+    /// preserving its ancestor chain: every public ancestor not already owned
+    /// by the organization is cloned top-down first, then the selected
+    /// category itself; `parent_id` is remapped to the newly created parent.
+    /// A category code that already exists in the target organization
+    /// conflicts (`Conflict`) instead of overwriting the organization row.
+    pub async fn import_public_category(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        category_id: u64,
+    ) -> SkillsResult<SkillCategoryRecord> {
+        if organization_id == 0 {
+            return Err(SkillsServiceError::OrganizationScopeRequired(
+                "importing a public skill category requires an ORGANIZATION login".to_string(),
+            ));
+        }
+        let mut chain: Vec<SkillCategoryRecord> = Vec::new();
+        let mut current = self
+            .repository
+            .get_public_category(tenant_id, category_id)
+            .await?;
+        let mut visited: Vec<u64> = vec![current.id];
+        loop {
+            let parent_id = match current.parent_id {
+                Some(parent_id) => parent_id,
+                None => break,
+            };
+            if visited.contains(&parent_id) || chain.len() >= 16 {
+                return Err(SkillsServiceError::InvalidArgument(
+                    "public category ancestor chain is cyclic or too deep".to_string(),
+                ));
+            }
+            let parent = self
+                .repository
+                .get_public_category(tenant_id, parent_id)
+                .await?;
+            visited.push(parent_id);
+            current = parent;
+            chain.push(current.clone());
+        }
+        chain.reverse();
+        chain.push(
+            self.repository
+                .get_public_category(tenant_id, category_id)
+                .await?,
+        );
+        let mut mapped_parent: Option<u64> = None;
+        let mut created: Option<SkillCategoryRecord> = None;
+        for source in chain {
+            let mut clone = SkillCategoryRecord {
+                id: 0,
+                uuid: String::new(),
+                tenant_id,
+                organization_id,
+                category_type: source.category_type.clone(),
+                code: source.code,
+                name: source.name,
+                description: source.description,
+                parent_id: mapped_parent,
+                sort_weight: source.sort_weight,
+                icon_ref: source.icon_ref,
+                tags: validation::normalize_category_tags(&source.tags),
+                attributes: validation::normalize_category_attributes(source.attributes),
+                permission_code: source.permission_code,
+                visible: source.visible,
+                status: source.status,
+                version: 0,
+                created_at: String::new(),
+                updated_at: String::new(),
+            };
+            validation::validate_category_record(&clone)?;
+            clone.tags = validation::normalize_category_tags(&clone.tags);
+            clone.attributes = validation::normalize_category_attributes(clone.attributes);
+            let stored = self.repository.upsert_category(clone).await?;
+            mapped_parent = Some(stored.id);
+            created = Some(stored);
+        }
+        created.ok_or_else(|| {
+            SkillsServiceError::NotFound(format!("public skill category {category_id}"))
+        })
+    }
+
+    /// Public-market featured shelves of one scope (tenant-global tier).
+    pub async fn list_public_featured_shelves(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
+        if !FEATURED_SCOPES.contains(&scope) {
+            return Err(SkillsServiceError::InvalidArgument(format!(
+                "unsupported featured scope: {scope}"
+            )));
+        }
+        self.repository
+            .list_public_featured_shelves(tenant_id, scope)
+            .await
+    }
+
+    /// Imports one public-market featured shelf into the caller's
+    /// organization under the same shelf code. Members are remapped to the
+    /// organization's own package keys: an existing organization package is
+    /// reused, a missing member whose public-market package is active is
+    /// cloned into the organization first, and an unresolvable member is
+    /// dropped. The resulting shelf must keep its kind's member rule (an
+    /// `item` shelf holds exactly one member; a collection holds at least
+    /// one); a shelf code already owned by the organization conflicts.
+    pub async fn import_public_featured_shelf(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        operator_id: u64,
+        scope: &str,
+        shelf_code: &str,
+    ) -> SkillsResult<FeaturedShelfAdminRecord> {
+        if organization_id == 0 {
+            return Err(SkillsServiceError::OrganizationScopeRequired(
+                "importing a public featured shelf requires an ORGANIZATION login".to_string(),
+            ));
+        }
+        if !FEATURED_SCOPES.contains(&scope) {
+            return Err(SkillsServiceError::InvalidArgument(format!(
+                "unsupported featured scope: {scope}"
+            )));
+        }
+        let shelf_code = shelf_code.trim();
+        if shelf_code.is_empty() {
+            return Err(SkillsServiceError::InvalidArgument(
+                "shelfCode is required".to_string(),
+            ));
+        }
+        let source = self
+            .repository
+            .get_public_featured_shelf(tenant_id, scope, shelf_code)
+            .await?;
+        let existing = self
+            .repository
+            .list_featured_shelves_admin(tenant_id, organization_id, scope)
+            .await?;
+        if existing
+            .iter()
+            .any(|shelf| shelf.shelf.shelf_code == shelf_code)
+        {
+            return Err(SkillsServiceError::Conflict(format!(
+                "featured shelf already exists in this organization: {shelf_code}"
+            )));
+        }
+        let mut members = Vec::new();
+        for member in &source.shelf.items {
+            let own = self
+                .repository
+                .get_organization_skill_package_by_key(tenant_id, organization_id, &member.item_key)
+                .await?;
+            if own.is_none() {
+                match self
+                    .repository
+                    .get_public_skill_package_by_key(tenant_id, &member.item_key)
+                    .await
+                {
+                    Ok(public_package) if public_package.status == SkillLifecycleStatus::Active => {
+                        let clone = SkillPackageRecord {
+                            id: 0,
+                            uuid: String::new(),
+                            tenant_id,
+                            organization_id,
+                            owner_user_id: operator_id,
+                            skill_key: public_package.skill_key.clone(),
+                            package_key: public_package.package_key.clone(),
+                            code: public_package.code.clone(),
+                            display_name: public_package.display_name.clone(),
+                            summary: public_package.summary.clone(),
+                            description: public_package.description.clone(),
+                            categories: public_package.categories.clone(),
+                            tags: public_package.tags.clone(),
+                            allowed_role_codes: public_package.allowed_role_codes.clone(),
+                            cover_ref: public_package.cover_ref.clone(),
+                            screenshot_refs: public_package.screenshot_refs.clone(),
+                            status: SkillLifecycleStatus::Active,
+                            visibility: SkillVisibility::Organization,
+                            featured: false,
+                            sort_weight: 0,
+                            version: 0,
+                            created_at: String::new(),
+                            updated_at: String::new(),
+                            deleted_at: None,
+                        };
+                        validation::validate_skill_package_record(&clone)?;
+                        match self
+                            .repository
+                            .import_public_skill_package(
+                                clone,
+                                public_package.tenant_id,
+                                public_package.id,
+                            )
+                            .await
+                        {
+                            Ok(_) => {}
+                            Err(SkillsServiceError::Conflict(_)) => {
+                                // A concurrent import already created the
+                                // organization copy; the member key resolves.
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    Ok(_) | Err(SkillsServiceError::NotFound(_)) => {
+                        // Not an active public package: the member cannot
+                        // resolve in the target organization and is dropped.
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            members.push(featured::FeaturedShelfMemberCommand {
+                item_key: member.item_key.clone(),
+                sort_order: member.sort_order,
+                install_with_collection: member.install_with_collection,
+                display_name: member.display_name.clone(),
+                display_description: member.display_description.clone(),
+            });
+        }
+        if members.is_empty() || (source.shelf.kind == "item" && members.len() != 1) {
+            return Err(SkillsServiceError::InvalidArgument(
+                "public featured shelf has no importable members".to_string(),
+            ));
+        }
+        let command = featured::UpsertFeaturedShelfCommand {
+            scope: scope.to_string(),
+            shelf_code: shelf_code.to_string(),
+            kind: source.shelf.kind.clone(),
+            title: source.shelf.title.clone(),
+            description: source.shelf.description.clone(),
+            title_locales: source.shelf.title_locales.clone(),
+            description_locales: source.shelf.description_locales.clone(),
+            artwork_url: source.shelf.artwork_url.clone(),
+            sort_order: source.shelf.sort_order,
+            visibility: Some(source.visibility.clone()),
+            allowed_role_codes: source.allowed_role_codes.clone(),
+            members,
+        };
+        self.upsert_featured_shelf(tenant_id, organization_id, operator_id, &command)
             .await
     }
 

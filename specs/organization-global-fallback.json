@@ -28,18 +28,25 @@
       "operations": [
         "infrastructure.sql.skills.list_public_skills_page",
         "infrastructure.sql.skills.get_public_skill_package",
-        "infrastructure.sql.skills.import_public_skill_package_source_read"
+        "infrastructure.sql.skills.get_public_skill_package_by_key",
+        "infrastructure.sql.skills.import_public_skill_package_source_read",
+        "infrastructure.sql.skills.list_public_categories_page",
+        "infrastructure.sql.skills.get_public_category",
+        "infrastructure.sql.skills.list_public_featured_shelves",
+        "infrastructure.sql.skills.get_public_featured_shelf"
       ],
       "resources": [
         "skills_definition",
         "skills_package",
         "skills_artifact",
-        "skills_artifact_capability"
+        "skills_artifact_capability",
+        "skills_category",
+        "skills_featured_shelf"
       ],
       "sources": [
         "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"
       ],
-      "fallbackRule": "Read-only public-market catalog fallback for marketplace.public.list and the source read of marketplace.public.import. The public market is the tenant-global bucket of the verified tenant (tenant_id bound to the verified tenant, organization_id = 0) plus the platform-global tier (tenant_id = 0, organization_id = 0) as the final tier; the caller's own organization rows are never part of this read, and every record carries tenantId and organizationId so the tiers stay distinguishable. An ORGANIZATION login browses the same public tiers because organization_id = 0 is the shared bucket of its verified tenant; the fallback never widens into another organization or another tenant. The import write binds the caller's resolved organization exactly: the clone is a new organization-owned package with verbatim artifact copies, and no statement updates or deletes a tenant-global or platform-global row."
+      "fallbackRule": "Read-only public-market catalog fallback for marketplace.public.list, skillCategories.public.list, featuredShelves.public.list and the source reads of their marketplace.public.import / skillCategories.public.import / featuredShelves.public.import operations. The public market is the tenant-global bucket of the verified tenant (tenant_id bound to the verified tenant, organization_id = 0) plus the platform-global tier (tenant_id = 0, organization_id = 0) as the final tier for skills and categories; public featured shelves read only the verified tenant's tenant-global tier. The caller's own organization rows are never part of these reads, and skill/category records carry tenantId and organizationId so the tiers stay distinguishable. An ORGANIZATION login browses the same public tiers because organization_id = 0 is the shared bucket of its verified tenant; the fallback never widens into another organization or another tenant. The import writes bind the caller's resolved organization exactly: the clones are new organization-owned packages, categories and shelves with copied artifacts/members, and no statement updates or deletes a tenant-global or platform-global row."
     }
   ]
 }

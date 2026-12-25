@@ -1,10 +1,11 @@
 use sdkwork_skills_contract::{
     OP_CREATE_ARTIFACT, OP_CREATE_CAPABILITY, OP_CREATE_CATEGORY, OP_CREATE_SKILL_PACKAGE,
     OP_DELETE_CATEGORY, OP_DELETE_FEATURED_SHELF, OP_DELETE_SKILL_PACKAGE, OP_GET_CAPABILITY,
-    OP_GET_CATEGORY, OP_GET_SKILL_PACKAGE, OP_GET_VISIBILITY_POLICY, OP_IMPORT_PUBLIC_SKILL,
-    OP_LIST_ARTIFACTS, OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES, OP_LIST_FEATURED_SHELVES,
-    OP_LIST_PUBLIC_SKILLS, OP_LIST_SKILLS, OP_LIST_SKILL_PACKAGES, OP_MOVE_CATEGORY,
-    OP_RETRIEVE_SKILL_PACKAGES_SUMMARY, OP_SET_SKILL_CATEGORIES_STATUS,
+    OP_GET_CATEGORY, OP_GET_SKILL_PACKAGE, OP_GET_VISIBILITY_POLICY, OP_IMPORT_PUBLIC_CATEGORY,
+    OP_IMPORT_PUBLIC_FEATURED_SHELF, OP_IMPORT_PUBLIC_SKILL, OP_LIST_ARTIFACTS,
+    OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES, OP_LIST_FEATURED_SHELVES, OP_LIST_PUBLIC_CATEGORIES,
+    OP_LIST_PUBLIC_FEATURED_SHELVES, OP_LIST_PUBLIC_SKILLS, OP_LIST_SKILLS, OP_LIST_SKILL_PACKAGES,
+    OP_MOVE_CATEGORY, OP_RETRIEVE_SKILL_PACKAGES_SUMMARY, OP_SET_SKILL_CATEGORIES_STATUS,
     OP_SET_SKILL_PACKAGES_STATUS, OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY,
     OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY, OP_UPLOAD_SKILL_ARCHIVE,
     OP_UPSERT_FEATURED_SHELF, PERM_ARTIFACTS_MANAGE, PERM_CAPABILITIES_MANAGE,
@@ -153,6 +154,18 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         PERM_CATEGORIES_MANAGE,
     ),
     skills_admin_route(
+        HttpMethod::Get,
+        "/backend/v3/api/skill_categories/public",
+        OP_LIST_PUBLIC_CATEGORIES,
+        PERM_CATEGORIES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skill_categories/public/{categoryId}/import",
+        OP_IMPORT_PUBLIC_CATEGORY,
+        PERM_CATEGORIES_MANAGE,
+    ),
+    skills_admin_route(
         HttpMethod::Post,
         "/backend/v3/api/skill_categories",
         OP_CREATE_CATEGORY,
@@ -192,6 +205,18 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         HttpMethod::Get,
         "/backend/v3/api/skills/featured_shelves",
         OP_LIST_FEATURED_SHELVES,
+        PERM_PACKAGES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Get,
+        "/backend/v3/api/skills/featured_shelves/public",
+        OP_LIST_PUBLIC_FEATURED_SHELVES,
+        PERM_PACKAGES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skills/featured_shelves/public/{shelfCode}/import",
+        OP_IMPORT_PUBLIC_FEATURED_SHELF,
         PERM_PACKAGES_MANAGE,
     ),
     sensitive_skills_admin_route(
@@ -263,7 +288,7 @@ mod tests {
             .iter()
             .filter(|route| route.path.contains("featured_shelves"))
             .collect();
-        assert_eq!(3, featured.len());
+        assert_eq!(5, featured.len());
         for route in featured {
             assert!(
                 route
@@ -331,6 +356,43 @@ mod tests {
             "/backend/v3/api/skills/public/{packageId}/import",
             crate::paths::PUBLIC_SKILL_IMPORT
         );
+
+        for (method, path, operation_id, permission) in [
+            (
+                "GET",
+                "/backend/v3/api/skill_categories/public",
+                OP_LIST_PUBLIC_CATEGORIES,
+                PERM_CATEGORIES_MANAGE,
+            ),
+            (
+                "POST",
+                "/backend/v3/api/skill_categories/public/77/import",
+                OP_IMPORT_PUBLIC_CATEGORY,
+                PERM_CATEGORIES_MANAGE,
+            ),
+            (
+                "GET",
+                "/backend/v3/api/skills/featured_shelves/public",
+                OP_LIST_PUBLIC_FEATURED_SHELVES,
+                PERM_PACKAGES_MANAGE,
+            ),
+            (
+                "POST",
+                "/backend/v3/api/skills/featured_shelves/public/editor-picks/import",
+                OP_IMPORT_PUBLIC_FEATURED_SHELF,
+                PERM_PACKAGES_MANAGE,
+            ),
+        ] {
+            let route = manifest
+                .match_route(method, path)
+                .unwrap_or_else(|| panic!("{method} {path} must be registered"));
+            assert_eq!(operation_id, route.operation_id, "{method} {path}");
+            assert_eq!(
+                Some(permission),
+                route.required_permission,
+                "{method} {path}"
+            );
+        }
     }
 
     /// The path constants mirror the manifest so no featured-shelf handler can

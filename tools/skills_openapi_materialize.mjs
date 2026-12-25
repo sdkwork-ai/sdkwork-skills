@@ -1057,6 +1057,14 @@ const PUBLIC_MARKET_DESCRIPTION =
   "Public-market read under the declared base-data tenant-global fallback (API_SPEC.md section 10.4.2, specs/organization-global-fallback.json): the verified tenant is bound server-side and only the shared public tiers are returned — the tenant-global tier (tenant_id = verified tenant, organization_id = 0) plus the platform-global tier (tenant_id = 0, organization_id = 0) — so an ORGANIZATION login browses the same public market a TENANT login sees, without ever widening into another organization or tenant. Every record carries tenantId and organizationId so the tiers stay distinguishable; the read is read-only and never returns the caller organization's own rows.";
 const PUBLIC_IMPORT_DESCRIPTION =
   "Clones one active public-market package into the caller's organization as a new organization-owned package (visibility organization, unfeatured, owned by the operator), copying every non-yanked artifact and its capability bindings verbatim in one transaction. The source read follows the same declared base-data public tiers as marketplace.public.list; the write binds the resolved organization exactly and never mutates a public row. A package whose skillKey, packageKey, or code already exists in the caller's organization conflicts (409) instead of overwriting. A TENANT login has no organization to own the clone and is rejected with 40304.";
+const PUBLIC_CATEGORY_LIST_DESCRIPTION =
+  "Public-market skill category read under the declared base-data tenant-global fallback (API_SPEC.md section 10.4.2, specs/organization-global-fallback.json): the verified tenant is bound server-side and only the shared public tiers are returned — the tenant-global tier (tenant_id = verified tenant, organization_id = 0) plus the platform-global tier (tenant_id = 0, organization_id = 0) — so an ORGANIZATION login browses the same public categories a TENANT login sees, never widening into another organization or tenant. The read is read-only and never returns the caller organization's own rows.";
+const PUBLIC_CATEGORY_IMPORT_DESCRIPTION =
+  "Clones one public-market skill category into the caller's organization as an organization-owned category, preserving its ancestor chain: public ancestors are cloned top-down when missing and parentId is remapped to the new parent. The source read follows the same declared base-data public tiers as skillCategories.public.list; the write binds the resolved organization exactly and never mutates a public row. A category code that already exists in the caller's organization conflicts (409) instead of overwriting. A TENANT login is rejected with 40304.";
+const PUBLIC_FEATURED_SHELF_LIST_DESCRIPTION =
+  "Public-market featured shelf read under the declared base-data tenant-global fallback (API_SPEC.md section 10.4.2, specs/organization-global-fallback.json): the verified tenant is bound server-side and only the tenant-global tier (tenant_id = verified tenant, organization_id = 0) the TENANT login curates is returned, so an ORGANIZATION login browses the same public shelves without widening into another organization or tenant. The caller organization's own shelves are never returned by this read.";
+const PUBLIC_FEATURED_SHELF_IMPORT_DESCRIPTION =
+  "Clones one public-market featured shelf into the caller's organization under the same shelf code, copying its title, description, artwork, sort order, visibility and role audience. Members are remapped to the organization's own package keys: existing organization packages are reused, missing members whose public-market package is active are cloned into the organization first, and unresolvable members are dropped (the shelf must keep its kind's member rule); a shelf code already owned by the organization conflicts (409). The write binds the resolved organization exactly and never mutates a public row. A TENANT login is rejected with 40304.";
 const CATALOG_REFERENCE_READ_DESCRIPTION =
   "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).";
 
@@ -1098,6 +1106,8 @@ const backendRoutes = [
   route("get", "/backend/v3/api/skill_capabilities/{capabilityId}", "skillCapabilities.retrieve", resourceResponse("SkillCapability"), [pathParam("capabilityId", uint64StringProperty())], null, "skills.capabilities.manage", { description: CATALOG_REFERENCE_READ_DESCRIPTION }),
   route("patch", "/backend/v3/api/skill_capabilities/{capabilityId}", "skillCapabilities.update", resourceResponse("SkillCapability"), [pathParam("capabilityId", uint64StringProperty())], "UpdateSkillCapabilityCommand", "skills.capabilities.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), [...categoryListParameters(), categoryStatusParameter()], null, "skills.categories.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("get", "/backend/v3/api/skill_categories/public", "skillCategories.public.list", listResponse("SkillCategories"), [...categoryListParameters(), categoryStatusParameter()], null, "skills.categories.manage", { description: PUBLIC_CATEGORY_LIST_DESCRIPTION }),
+  route("post", "/backend/v3/api/skill_categories/public/{categoryId}/import", "skillCategories.public.import", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage", { description: PUBLIC_CATEGORY_IMPORT_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_categories/bulk_status", "skillCategories.bulkStatus", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillCategoriesStatusCommand", "skills.categories.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_categories", "skillCategories.create", resourceResponse("SkillCategory"), [], "CreateSkillCategoryCommand", "skills.categories.manage", { successStatus: 201, description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.retrieve", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
@@ -1124,6 +1134,35 @@ const backendRoutes = [
     null,
     "skills.packages.manage",
     { description: RESOLVED_SCOPE_DESCRIPTION },
+  ),
+  route(
+    "get",
+    "/backend/v3/api/skills/featured_shelves/public",
+    "featuredShelves.public.list",
+    listResponse("FeaturedShelves"),
+    [
+      {
+        name: "scope",
+        in: "query",
+        required: false,
+        description: "Catalog scope of the shelves. This service owns the Skill store, so the value is fixed to skill.",
+        schema: { type: "string", enum: ["skill"], default: "skill" },
+      },
+      ...listQueryParameters(),
+    ],
+    null,
+    "skills.packages.manage",
+    { description: PUBLIC_FEATURED_SHELF_LIST_DESCRIPTION },
+  ),
+  route(
+    "post",
+    "/backend/v3/api/skills/featured_shelves/public/{shelfCode}/import",
+    "featuredShelves.public.import",
+    resourceResponse("FeaturedShelf"),
+    [pathParam("shelfCode", { type: "string", minLength: 1, maxLength: 128 })],
+    null,
+    "skills.packages.manage",
+    { description: PUBLIC_FEATURED_SHELF_IMPORT_DESCRIPTION },
   ),
   route(
     "put",

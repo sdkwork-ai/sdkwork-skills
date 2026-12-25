@@ -516,6 +516,31 @@ pub async fn list_featured_shelves_admin(
     list_featured_shelves_inner(pool, tenant_id, organization_id, scope, false).await
 }
 
+/// Public-market featured shelves of one scope: the verified tenant's
+/// tenant-global bucket (`organization_id = 0`), the exact rows a TENANT
+/// login curates and sees.
+pub async fn list_public_featured_shelves(
+    pool: &PgPool,
+    tenant_id: u64,
+    scope: &str,
+) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
+    list_featured_shelves_admin(pool, tenant_id, 0, scope).await
+}
+
+/// One public-market featured shelf by its stable code.
+pub async fn get_public_featured_shelf(
+    pool: &PgPool,
+    tenant_id: u64,
+    scope: &str,
+    shelf_code: &str,
+) -> SkillsResult<FeaturedShelfAdminRecord> {
+    list_public_featured_shelves(pool, tenant_id, scope)
+        .await?
+        .into_iter()
+        .find(|shelf| shelf.shelf.shelf_code == shelf_code)
+        .ok_or_else(|| SkillsServiceError::NotFound(format!("public featured shelf {shelf_code}")))
+}
+
 async fn list_featured_shelves_inner(
     pool: &PgPool,
     tenant_id: u64,
@@ -1082,6 +1107,53 @@ pub async fn get_public_skill_package(
         .map(row_to_package)
         .transpose()?
         .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))
+}
+
+/// The caller organization's own package for one package key, if any.
+pub async fn get_organization_skill_package_by_key(
+    pool: &PgPool,
+    tenant_id: u64,
+    organization_id: u64,
+    package_key: &str,
+) -> SkillsResult<Option<SkillPackageRecord>> {
+    let sql = format!(
+        "{PACKAGE_SELECT} WHERE p.tenant_id = $1 AND p.organization_id = $2
+           AND p.package_key = $3 AND p.deleted_at IS NULL LIMIT 1"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
+        .bind(package_key)
+        .fetch_optional(pool)
+        .await
+        .map_err(map_sqlx)?;
+    row.as_ref().map(row_to_package).transpose()
+}
+
+/// One active public-market package by package key, preferring the verified
+/// tenant's tenant-global tier over the platform-global tier.
+pub async fn get_public_skill_package_by_key(
+    pool: &PgPool,
+    tenant_id: u64,
+    package_key: &str,
+) -> SkillsResult<SkillPackageRecord> {
+    let sql = format!(
+        "{PACKAGE_SELECT} WHERE p.package_key = $2 AND p.deleted_at IS NULL
+           AND p.status = 1
+           AND ((p.tenant_id = $1 AND p.organization_id = 0)
+                OR (p.tenant_id = 0 AND p.organization_id = 0))
+         ORDER BY CASE WHEN p.tenant_id = $1 THEN 0 ELSE 1 END, p.id ASC LIMIT 1"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(package_key)
+        .fetch_optional(pool)
+        .await
+        .map_err(map_sqlx)?;
+    row.as_ref()
+        .map(row_to_package)
+        .transpose()?
+        .ok_or_else(|| SkillsServiceError::NotFound(format!("public skill package {package_key}")))
 }
 
 /// The tenant's role-restriction policy for this catalog.
@@ -2146,6 +2218,95 @@ fn categories_page_sql() -> String {
            AND ($7::smallint IS NULL OR status = $7)
          ORDER BY sort_weight ASC, created_at DESC, id DESC LIMIT $4 OFFSET $5"
     )
+}
+
+/// Paged public-market category listing: only the shared tenant-global
+/// (`organization_id = 0`) tier of the verified tenant plus the
+/// platform-global (`tenant_id = 0, organization_id = 0`) tier.
+fn public_categories_page_sql() -> String {
+    format!(
+        "SELECT id, uuid, tenant_id, organization_id, category_type, code, name, description,
+                parent_id, sort_weight, icon_ref, tags_json, attributes_json,
+                permission_code, visible, status, version,
+                created_at, updated_at,
+                COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN}
+         FROM skills_category
+         WHERE category_type = $1
+           AND ((tenant_id = $2 AND organization_id = 0)
+                OR (tenant_id = 0 AND organization_id = 0))
+           AND deleted_at IS NULL
+           AND ($3 = '%' OR name ILIKE $3 OR code ILIKE $3)
+           AND (NOT $6::boolean OR (visible = 1 AND status = 1))
+           AND ($7::smallint IS NULL OR status = $7)
+         ORDER BY sort_weight ASC, created_at DESC, id DESC LIMIT $4 OFFSET $5"
+    )
+}
+
+pub async fn list_public_categories_page(
+    pool: &PgPool,
+    tenant_id: u64,
+    category_type: &str,
+    params: OffsetListPageParams,
+    keyword: Option<&str>,
+    visible_only: bool,
+    status: Option<i16>,
+) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
+    let sql = public_categories_page_sql();
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(category_type)
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(search_pattern(keyword))
+        .bind(params.page_size)
+        .bind(params.offset)
+        .bind(visible_only)
+        .bind(status)
+        .fetch_all(pool)
+        .await
+        .map_err(map_sqlx)?;
+    let (items, mut total) = page(rows, row_to_category)?;
+    if needs_first_page_refetch(items.len(), params.offset) {
+        let first_page_row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(category_type)
+            .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+            .bind(search_pattern(keyword))
+            .bind(1_i64)
+            .bind(0_i64)
+            .bind(visible_only)
+            .bind(status)
+            .fetch_optional(pool)
+            .await
+            .map_err(map_sqlx)?;
+        total = first_page_row.as_ref().map(row_total).unwrap_or(0);
+    }
+    Ok((items, total))
+}
+
+/// One public-market category by id from the shared tiers.
+pub async fn get_public_category(
+    pool: &PgPool,
+    tenant_id: u64,
+    category_id: u64,
+) -> SkillsResult<SkillCategoryRecord> {
+    let row = sqlx::query(
+        "SELECT id, uuid, tenant_id, organization_id, category_type, code, name, description,
+                parent_id, sort_weight, icon_ref, tags_json, attributes_json,
+                permission_code, visible, status, version,
+                created_at, updated_at
+         FROM skills_category
+         WHERE id=$1
+           AND ((tenant_id=$2 AND organization_id=0)
+                OR (tenant_id=0 AND organization_id=0))
+           AND deleted_at IS NULL LIMIT 1",
+    )
+    .bind(uint64_to_int64(category_id, "category_id")?)
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .fetch_optional(pool)
+    .await
+    .map_err(map_sqlx)?;
+    row.as_ref()
+        .map(row_to_category)
+        .transpose()?
+        .ok_or_else(|| SkillsServiceError::NotFound(format!("public skill category {category_id}")))
 }
 
 pub async fn list_categories_page(
@@ -4323,14 +4484,18 @@ mod tenant_isolation_fallback_tests {
         assert_eq!(declaration.matches("\"readOnly\": true").count(), 2);
         assert!(declaration.contains("infrastructure.sql.skills.list_public_skills_page"));
         assert!(declaration.contains("infrastructure.sql.skills.get_public_skill_package"));
+        assert!(declaration.contains("infrastructure.sql.skills.list_public_categories_page"));
+        assert!(declaration.contains("infrastructure.sql.skills.get_public_category"));
+        assert!(declaration.contains("infrastructure.sql.skills.list_public_featured_shelves"));
+        assert!(declaration.contains("infrastructure.sql.skills.get_public_featured_shelf"));
         assert!(!declaration.contains("\"readOnly\": false"));
         assert!(
-            !declaration.contains("skills_featured_shelf"),
-            "curated featured shelves are organization-owned resources, not a base-data fallback"
+            !declaration.contains("upsert_category"),
+            "category writes bind the resolved organization exactly"
         );
         assert!(
-            !declaration.contains("skills_category"),
-            "skill categories are exact-scope resources, not a base-data fallback"
+            !declaration.contains("upsert_featured_shelf"),
+            "featured shelf writes bind the resolved organization exactly"
         );
         assert!(declaration
             .contains("crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"));

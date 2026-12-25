@@ -126,6 +126,23 @@ impl SkillsRepository for SqlxSkillsRepository {
         postgres::list_featured_shelves_admin(&self.pool, tenant_id, organization_id, scope).await
     }
 
+    async fn list_public_featured_shelves(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
+        postgres::list_public_featured_shelves(&self.pool, tenant_id, scope).await
+    }
+
+    async fn get_public_featured_shelf(
+        &self,
+        tenant_id: u64,
+        scope: &str,
+        shelf_code: &str,
+    ) -> SkillsResult<FeaturedShelfAdminRecord> {
+        postgres::get_public_featured_shelf(&self.pool, tenant_id, scope, shelf_code).await
+    }
+
     async fn upsert_featured_shelf(
         &self,
         tenant_id: u64,
@@ -452,6 +469,58 @@ impl SkillsRepository for SqlxSkillsRepository {
             status,
         )
         .await
+    }
+
+    async fn list_public_categories_page(
+        &self,
+        tenant_id: u64,
+        category_type: &str,
+        params: OffsetListPageParams,
+        keyword: Option<&str>,
+        visible_only: bool,
+        status: Option<i16>,
+    ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
+        postgres::list_public_categories_page(
+            &self.pool,
+            tenant_id,
+            category_type,
+            params,
+            keyword,
+            visible_only,
+            status,
+        )
+        .await
+    }
+
+    async fn get_public_category(
+        &self,
+        tenant_id: u64,
+        category_id: u64,
+    ) -> SkillsResult<SkillCategoryRecord> {
+        postgres::get_public_category(&self.pool, tenant_id, category_id).await
+    }
+
+    async fn get_organization_skill_package_by_key(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_key: &str,
+    ) -> SkillsResult<Option<SkillPackageRecord>> {
+        postgres::get_organization_skill_package_by_key(
+            &self.pool,
+            tenant_id,
+            organization_id,
+            package_key,
+        )
+        .await
+    }
+
+    async fn get_public_skill_package_by_key(
+        &self,
+        tenant_id: u64,
+        package_key: &str,
+    ) -> SkillsResult<SkillPackageRecord> {
+        postgres::get_public_skill_package_by_key(&self.pool, tenant_id, package_key).await
     }
 
     async fn set_skill_categories_status(

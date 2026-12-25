@@ -20,7 +20,7 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 29,
+  "ownerOnlyOperationCount": 33,
   "operations": [
     {
       "method": "DELETE",
@@ -31,6 +31,16 @@
       "method": "GET",
       "operationId": "featuredShelves.list",
       "path": "/backend/v3/api/skills/featured_shelves"
+    },
+    {
+      "method": "POST",
+      "operationId": "featuredShelves.public.import",
+      "path": "/backend/v3/api/skills/featured_shelves/public/{shelfCode}/import"
+    },
+    {
+      "method": "GET",
+      "operationId": "featuredShelves.public.list",
+      "path": "/backend/v3/api/skills/featured_shelves/public"
     },
     {
       "method": "PUT",
@@ -96,6 +106,16 @@
       "method": "POST",
       "operationId": "skillCategories.move",
       "path": "/backend/v3/api/skill_categories/{categoryId}/move"
+    },
+    {
+      "method": "POST",
+      "operationId": "skillCategories.public.import",
+      "path": "/backend/v3/api/skill_categories/public/{categoryId}/import"
+    },
+    {
+      "method": "GET",
+      "operationId": "skillCategories.public.list",
+      "path": "/backend/v3/api/skill_categories/public"
     },
     {
       "method": "GET",

@@ -17,7 +17,7 @@ use axum::Json;
 use base64::Engine as _;
 use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_intelligence_skills_service::{
-    SkillsRepository, SkillsResult, SkillsService, SkillsServiceError,
+    FeaturedShelfAdminRecord, SkillsRepository, SkillsResult, SkillsService, SkillsServiceError,
 };
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
@@ -258,6 +258,60 @@ impl SkillsRepository for StubSkillsRepository {
         _package: SkillPackageRecord,
         _source_tenant_id: u64,
         _source_package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord> {
+        unused()
+    }
+
+    async fn list_public_categories_page(
+        &self,
+        _tenant_id: u64,
+        _category_type: &str,
+        _params: OffsetListPageParams,
+        _keyword: Option<&str>,
+        _visible_only: bool,
+        _status: Option<i16>,
+    ) -> SkillsResult<(Vec<SkillCategoryRecord>, i64)> {
+        unused()
+    }
+
+    async fn get_public_category(
+        &self,
+        _tenant_id: u64,
+        _category_id: u64,
+    ) -> SkillsResult<SkillCategoryRecord> {
+        unused()
+    }
+
+    async fn list_public_featured_shelves(
+        &self,
+        _tenant_id: u64,
+        _scope: &str,
+    ) -> SkillsResult<Vec<FeaturedShelfAdminRecord>> {
+        unused()
+    }
+
+    async fn get_public_featured_shelf(
+        &self,
+        _tenant_id: u64,
+        _scope: &str,
+        _shelf_code: &str,
+    ) -> SkillsResult<FeaturedShelfAdminRecord> {
+        unused()
+    }
+
+    async fn get_organization_skill_package_by_key(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+        _package_key: &str,
+    ) -> SkillsResult<Option<SkillPackageRecord>> {
+        unused()
+    }
+
+    async fn get_public_skill_package_by_key(
+        &self,
+        _tenant_id: u64,
+        _package_key: &str,
     ) -> SkillsResult<SkillPackageRecord> {
         unused()
     }
