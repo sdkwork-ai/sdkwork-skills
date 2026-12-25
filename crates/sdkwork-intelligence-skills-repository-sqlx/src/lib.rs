@@ -3,7 +3,9 @@ mod json_util;
 mod postgres;
 mod support;
 
-pub use catalog_snapshot::{snapshot_window_rows_from_env, SkillCatalogLoader, SkillCatalogSnapshot};
+pub use catalog_snapshot::{
+    snapshot_window_rows_from_env, SkillCatalogLoader, SkillCatalogSnapshot,
+};
 pub use postgres::refresh_catalog_card;
 
 #[cfg(test)]
@@ -149,14 +151,8 @@ impl SkillsRepository for SqlxSkillsRepository {
         scope: &str,
         shelf_code: &str,
     ) -> SkillsResult<()> {
-        postgres::delete_featured_shelf(
-            &self.pool,
-            tenant_id,
-            organization_id,
-            scope,
-            shelf_code,
-        )
-        .await
+        postgres::delete_featured_shelf(&self.pool, tenant_id, organization_id, scope, shelf_code)
+            .await
     }
 
     async fn list_owned_skill_packages_page(
@@ -358,6 +354,47 @@ impl SkillsRepository for SqlxSkillsRepository {
         .await
     }
 
+    async fn list_public_skills_page(
+        &self,
+        tenant_id: u64,
+        user_id: u64,
+        params: OffsetListPageParams,
+        keyword: Option<&str>,
+        filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
+    ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
+        postgres::list_public_skills_page(
+            &self.pool, tenant_id, user_id, params, keyword, filter, visibility,
+        )
+        .await
+    }
+
+    async fn get_public_skill_package(
+        &self,
+        tenant_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord> {
+        postgres::get_public_skill_package(&self.pool, tenant_id, package_id).await
+    }
+
+    async fn import_public_skill_package(
+        &self,
+        package: SkillPackageRecord,
+        source_tenant_id: u64,
+        source_package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord> {
+        let record = postgres::import_public_skill_package(
+            &self.pool,
+            &self.id_generator,
+            package,
+            source_tenant_id,
+            source_package_id,
+        )
+        .await?;
+        self.invalidate_catalog();
+        Ok(record)
+    }
+
     async fn get_visibility_policy(
         &self,
         tenant_id: u64,
@@ -466,8 +503,7 @@ impl SkillsRepository for SqlxSkillsRepository {
         orders: &[(u64, i32)],
     ) -> SkillsResult<()> {
         let result =
-            postgres::apply_category_order(&self.pool, tenant_id, organization_id, orders)
-                .await?;
+            postgres::apply_category_order(&self.pool, tenant_id, organization_id, orders).await?;
         self.invalidate_catalog();
         Ok(result)
     }
@@ -478,7 +514,8 @@ impl SkillsRepository for SqlxSkillsRepository {
         organization_id: u64,
         category_id: u64,
     ) -> SkillsResult<i64> {
-        postgres::count_skills_in_category(&self.pool, tenant_id, organization_id, category_id).await
+        postgres::count_skills_in_category(&self.pool, tenant_id, organization_id, category_id)
+            .await
     }
 
     async fn list_capabilities_page(

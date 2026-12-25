@@ -20,7 +20,7 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 27,
+  "ownerOnlyOperationCount": 29,
   "operations": [
     {
       "method": "DELETE",
@@ -41,6 +41,16 @@
       "method": "GET",
       "operationId": "marketplace.list",
       "path": "/backend/v3/api/skills"
+    },
+    {
+      "method": "POST",
+      "operationId": "marketplace.public.import",
+      "path": "/backend/v3/api/skills/public/{packageId}/import"
+    },
+    {
+      "method": "GET",
+      "operationId": "marketplace.public.list",
+      "path": "/backend/v3/api/skills/public"
     },
     {
       "method": "POST",

@@ -189,6 +189,297 @@
         "x-sdkwork-permission": "skills.marketplace.read"
       }
     },
+    "/backend/v3/api/skills/public": {
+      "get": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "marketplace.public.list",
+        "operationId": "marketplace.public.list",
+        "description": "Public-market read under the declared base-data tenant-global fallback (API_SPEC.md section 10.4.2, specs/organization-global-fallback.json): the verified tenant is bound server-side and only the shared public tiers are returned — the tenant-global tier (tenant_id = verified tenant, organization_id = 0) plus the platform-global tier (tenant_id = 0, organization_id = 0) — so an ORGANIZATION login browses the same public market a TENANT login sees, without ever widening into another organization or tenant. Every record carries tenantId and organizationId so the tiers stay distinguishable; the read is read-only and never returns the caller organization's own rows.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "category_code",
+            "in": "query",
+            "required": false,
+            "description": "One skill category code from the registered taxonomy. Omit it, or send `all`, to keep every category.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "role_codes",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated IAM role codes of the signed-in caller, used as the catalog's role scope. An empty value keeps the all-data view; a value keeps records naming one of these roles plus the records open to every role.",
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillsListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Resource state conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AuthToken": [],
+            "AccessToken": []
+          }
+        ],
+        "x-sdkwork-owner": "sdkwork-skills",
+        "x-sdkwork-api-authority": "sdkwork-skills-backend-api",
+        "x-sdkwork-domain": "skills",
+        "x-sdkwork-resource": "marketplace",
+        "x-sdkwork-public": false,
+        "x-sdkwork-api-surface": "backend-api",
+        "x-sdkwork-request-context": "WebRequestContext",
+        "x-sdkwork-permission": "skills.marketplace.read"
+      }
+    },
+    "/backend/v3/api/skills/public/{packageId}/import": {
+      "post": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "marketplace.public.import",
+        "operationId": "marketplace.public.import",
+        "description": "Clones one active public-market package into the caller's organization as a new organization-owned package (visibility organization, unfeatured, owned by the operator), copying every non-yanked artifact and its capability bindings verbatim in one transaction. The source read follows the same declared base-data public tiers as marketplace.public.list; the write binds the resolved organization exactly and never mutates a public row. A package whose skillKey, packageKey, or code already exists in the caller's organization conflicts (409) instead of overwriting. A TENANT login has no organization to own the clone and is rejected with 40304.",
+        "parameters": [
+          {
+            "name": "packageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "int64",
+              "pattern": "^[0-9]+$",
+              "minLength": 1,
+              "x-sdkwork-int64-string": true,
+              "x-sdkwork-rust-type": "u64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPackageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Resource state conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AuthToken": [],
+            "AccessToken": []
+          }
+        ],
+        "x-sdkwork-owner": "sdkwork-skills",
+        "x-sdkwork-api-authority": "sdkwork-skills-backend-api",
+        "x-sdkwork-domain": "skills",
+        "x-sdkwork-resource": "marketplace",
+        "x-sdkwork-public": false,
+        "x-sdkwork-api-surface": "backend-api",
+        "x-sdkwork-request-context": "WebRequestContext",
+        "x-sdkwork-permission": "skills.packages.manage"
+      }
+    },
     "/backend/v3/api/skill_packages": {
       "get": {
         "tags": [

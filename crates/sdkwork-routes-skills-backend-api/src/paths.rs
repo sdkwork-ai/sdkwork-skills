@@ -1,4 +1,6 @@
 pub const SKILLS: &str = "/backend/v3/api/skills";
+pub const PUBLIC_SKILLS: &str = "/backend/v3/api/skills/public";
+pub const PUBLIC_SKILL_IMPORT: &str = "/backend/v3/api/skills/public/{packageId}/import";
 pub const SKILL_PACKAGES: &str = "/backend/v3/api/skill_packages";
 pub const SKILL_PACKAGES_SUMMARY: &str = "/backend/v3/api/skill_packages/summary";
 pub const SKILL_PACKAGES_BULK_STATUS: &str = "/backend/v3/api/skill_packages/bulk_status";

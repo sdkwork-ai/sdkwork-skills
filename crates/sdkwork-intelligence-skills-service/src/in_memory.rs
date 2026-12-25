@@ -37,6 +37,12 @@ struct InMemoryState {
     visibility_policies: HashMap<(u64, u64), VisibilityPolicyRecord>,
     /// Active packages the catalogue can resolve by `package_key`.
     catalog_packages: HashMap<(u64, String), CatalogPackageAccess>,
+    /// Full package rows seeded for public-market import tests.
+    packages: Vec<SkillPackageRecord>,
+    /// Artifact rows seeded for public-market import tests.
+    artifacts: Vec<SkillArtifactRecord>,
+    /// Catalog skill rows seeded for public-market list tests.
+    skills: Vec<SkillRecord>,
     next_id: u64,
 }
 
@@ -99,6 +105,24 @@ impl InMemorySkillsRepository {
                 ),
             },
         );
+    }
+
+    /// Seeds one full package row for public-market import tests.
+    pub fn seed_package(&self, record: SkillPackageRecord) {
+        let mut state = self.state.lock().expect("in-memory skills store poisoned");
+        state.packages.push(record);
+    }
+
+    /// Seeds one artifact row for public-market import tests.
+    pub fn seed_artifact(&self, record: SkillArtifactRecord) {
+        let mut state = self.state.lock().expect("in-memory skills store poisoned");
+        state.artifacts.push(record);
+    }
+
+    /// Seeds one catalog skill row for public-market list tests.
+    pub fn seed_skill(&self, record: SkillRecord) {
+        let mut state = self.state.lock().expect("in-memory skills store poisoned");
+        state.skills.push(record);
     }
 
     fn allocate_id(state: &mut InMemoryState) -> String {
@@ -277,6 +301,146 @@ impl SkillsRepository for InMemorySkillsRepository {
         unsupported("get_skill")
     }
 
+    async fn list_public_skills_page(
+        &self,
+        tenant_id: u64,
+        _user_id: u64,
+        params: OffsetListPageParams,
+        keyword: Option<&str>,
+        filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
+    ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        let keyword = keyword.unwrap_or_default().to_ascii_lowercase();
+        let mut items: Vec<SkillRecord> = state
+            .skills
+            .iter()
+            .filter(|skill| {
+                let tenant_global_tier = skill.tenant_id == tenant_id && skill.organization_id == 0;
+                let platform_global_tier = skill.tenant_id == 0 && skill.organization_id == 0;
+                (tenant_global_tier || platform_global_tier)
+                    && skill.deleted_at.is_none()
+                    && skill.enabled
+                    && (keyword.is_empty()
+                        || skill.name.to_ascii_lowercase().contains(&keyword)
+                        || skill.skill_key.to_ascii_lowercase().contains(&keyword)
+                        || skill
+                            .summary
+                            .as_deref()
+                            .unwrap_or_default()
+                            .to_ascii_lowercase()
+                            .contains(&keyword))
+                    && filter.allows_any_category(&skill.categories)
+                    && visibility.allows_record(
+                        !skill.allowed_role_codes.is_empty(),
+                        &skill.allowed_role_codes,
+                    )
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|left, right| {
+            right
+                .featured
+                .cmp(&left.featured)
+                .then_with(|| right.created_at.cmp(&left.created_at))
+                .then_with(|| right.id.cmp(&left.id))
+        });
+        let total = items.len() as i64;
+        let page: Vec<SkillRecord> = items
+            .into_iter()
+            .skip(params.offset.max(0) as usize)
+            .take(params.page_size.max(0) as usize)
+            .collect();
+        Ok((page, total))
+    }
+
+    async fn get_public_skill_package(
+        &self,
+        tenant_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord> {
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        state
+            .packages
+            .iter()
+            .filter(|package| package.id == package_id && package.deleted_at.is_none())
+            .find(|package| {
+                (package.tenant_id == tenant_id && package.organization_id == 0)
+                    || (package.tenant_id == 0 && package.organization_id == 0)
+            })
+            .cloned()
+            .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))
+    }
+
+    async fn import_public_skill_package(
+        &self,
+        package: SkillPackageRecord,
+        source_tenant_id: u64,
+        source_package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord> {
+        let mut state = self.state.lock().expect("in-memory skills store poisoned");
+        let source_artifacts: Vec<SkillArtifactRecord> = state
+            .artifacts
+            .iter()
+            .filter(|artifact| {
+                artifact.package_id == source_package_id
+                    && artifact.tenant_id == source_tenant_id
+                    && artifact.status != sdkwork_skills_contract::SkillArtifactStatus::Yanked
+            })
+            .cloned()
+            .collect();
+        if source_artifacts.is_empty() {
+            return Err(SkillsServiceError::InvalidArgument(
+                "public skill package has no importable artifact".to_string(),
+            ));
+        }
+        if !source_artifacts.iter().any(|artifact| {
+            artifact.status == sdkwork_skills_contract::SkillArtifactStatus::Published
+        }) {
+            return Err(SkillsServiceError::InvalidArgument(
+                "an active package requires a published artifact".to_string(),
+            ));
+        }
+        let conflict = state.packages.iter().any(|existing| {
+            existing.tenant_id == package.tenant_id
+                && existing.organization_id == package.organization_id
+                && existing.deleted_at.is_none()
+                && (existing.skill_key == package.skill_key
+                    || existing.package_key == package.package_key
+                    || existing.code == package.code)
+        });
+        if conflict {
+            return Err(SkillsServiceError::Conflict(format!(
+                "skill package already exists in this organization: {}",
+                package.package_key
+            )));
+        }
+        state.next_id = state.next_id.saturating_add(1);
+        let package_id = state.next_id;
+        let mut created = package;
+        created.id = package_id;
+        created.uuid = format!("in-memory-package-{package_id}");
+        created.version = 1;
+        if created.created_at.is_empty() {
+            created.created_at = "2026-12-25T00:00:00Z".to_string();
+        }
+        if created.updated_at.is_empty() {
+            created.updated_at = created.created_at.clone();
+        }
+        let mut cloned_artifacts: Vec<SkillArtifactRecord> = Vec::new();
+        for mut artifact in source_artifacts {
+            state.next_id = state.next_id.saturating_add(1);
+            artifact.id = state.next_id;
+            artifact.uuid = format!("in-memory-artifact-{}", state.next_id);
+            artifact.tenant_id = created.tenant_id;
+            artifact.package_id = package_id;
+            cloned_artifacts.push(artifact);
+        }
+        state.artifacts.extend(cloned_artifacts);
+        state.packages.push(created.clone());
+        Ok(created)
+    }
+
     async fn get_visibility_policy(
         &self,
         tenant_id: u64,
@@ -449,9 +613,10 @@ impl SkillsRepository for InMemorySkillsRepository {
         shelf_code: &str,
     ) -> SkillsResult<()> {
         let mut state = self.state.lock().expect("in-memory skills store poisoned");
-        if let Some(shelves) = state
-            .featured_shelves
-            .get_mut(&(tenant_id, organization_id, scope.to_string()))
+        if let Some(shelves) =
+            state
+                .featured_shelves
+                .get_mut(&(tenant_id, organization_id, scope.to_string()))
         {
             // Members live inside the shelf record, so dropping the shelf drops
             // the whole member set with it.

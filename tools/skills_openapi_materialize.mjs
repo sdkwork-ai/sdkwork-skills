@@ -1053,6 +1053,10 @@ function route(
 
 const RESOLVED_SCOPE_DESCRIPTION =
   "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.";
+const PUBLIC_MARKET_DESCRIPTION =
+  "Public-market read under the declared base-data tenant-global fallback (API_SPEC.md section 10.4.2, specs/organization-global-fallback.json): the verified tenant is bound server-side and only the shared public tiers are returned — the tenant-global tier (tenant_id = verified tenant, organization_id = 0) plus the platform-global tier (tenant_id = 0, organization_id = 0) — so an ORGANIZATION login browses the same public market a TENANT login sees, without ever widening into another organization or tenant. Every record carries tenantId and organizationId so the tiers stay distinguishable; the read is read-only and never returns the caller organization's own rows.";
+const PUBLIC_IMPORT_DESCRIPTION =
+  "Clones one active public-market package into the caller's organization as a new organization-owned package (visibility organization, unfeatured, owned by the operator), copying every non-yanked artifact and its capability bindings verbatim in one transaction. The source read follows the same declared base-data public tiers as marketplace.public.list; the write binds the resolved organization exactly and never mutates a public row. A package whose skillKey, packageKey, or code already exists in the caller's organization conflicts (409) instead of overwriting. A TENANT login has no organization to own the clone and is rejected with 40304.";
 const CATALOG_REFERENCE_READ_DESCRIPTION =
   "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).";
 
@@ -1077,6 +1081,8 @@ const appRoutes = [
 
 const backendRoutes = [
   route("get", "/backend/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read", { description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("get", "/backend/v3/api/skills/public", "marketplace.public.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read", { description: PUBLIC_MARKET_DESCRIPTION }),
+  route("post", "/backend/v3/api/skills/public/{packageId}/import", "marketplace.public.import", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage", { description: PUBLIC_IMPORT_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), [...catalogListParameters(), lifecycleStatusParameter()], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_packages/summary", "skillPackages.summary.retrieve", { $ref: "#/components/schemas/SkillPackageSummaryResponse" }, [...catalogFilterParameters(), lifecycleStatusParameter()], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_packages/bulk_status", "skillPackages.bulkStatus", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillPackagesStatusCommand", "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),

@@ -492,11 +492,13 @@ pub async fn list_featured_shelves(
     organization_id: u64,
     scope: &str,
 ) -> SkillsResult<Vec<FeaturedShelfRecord>> {
-    Ok(list_featured_shelves_inner(pool, tenant_id, organization_id, scope, true)
-        .await?
-        .into_iter()
-        .map(|record| record.shelf)
-        .collect())
+    Ok(
+        list_featured_shelves_inner(pool, tenant_id, organization_id, scope, true)
+            .await?
+            .into_iter()
+            .map(|record| record.shelf)
+            .collect(),
+    )
 }
 
 /// Curated shelves of one scope including the governance columns Admin edits.
@@ -1055,6 +1057,33 @@ pub async fn get_skill_package(
         .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))
 }
 
+/// One package from the public tiers by id (`marketplace.public.import`
+/// source): the verified tenant's `organization_id = 0` bucket or the
+/// platform-global tier, never the caller's organization. A package outside
+/// those tiers collapses to the same `NotFound` as a missing package.
+pub async fn get_public_skill_package(
+    pool: &PgPool,
+    tenant_id: u64,
+    package_id: u64,
+) -> SkillsResult<SkillPackageRecord> {
+    let sql = format!(
+        "{PACKAGE_SELECT} WHERE p.id = $2
+         AND ((p.tenant_id = $1 AND p.organization_id = 0)
+              OR (p.tenant_id = 0 AND p.organization_id = 0))
+         AND p.deleted_at IS NULL LIMIT 1"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(uint64_to_int64(package_id, "package_id")?)
+        .fetch_optional(pool)
+        .await
+        .map_err(map_sqlx)?;
+    row.as_ref()
+        .map(row_to_package)
+        .transpose()?
+        .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))
+}
+
 /// The tenant's role-restriction policy for this catalog.
 ///
 /// A tenant that never configured the catalog reads the default policy
@@ -1505,6 +1534,74 @@ fn skills_total_sql(role_restriction_enabled: bool) -> String {
     )
 }
 
+/// Public-market half of the catalog view (`marketplace.public.list`).
+///
+/// The scope is deliberately inverted relative to [`skills_catalog_predicate`]:
+/// instead of the caller's resolved organization, the statement reads the two
+/// shared tiers an `ORGANIZATION` login may browse under the base-data
+/// fallback declared in `specs/organization-global-fallback.json`
+/// (`API_SPEC.md` section 10.4.2): the tenant-global tier
+/// (`tenant_id = $1`, the verified tenant, with `organization_id = 0`) and
+/// the platform-global tier (`tenant_id = 0`, `organization_id = 0`). The
+/// package join re-binds the definition's own tier, so a definition can never
+/// surface a package from another tier, and every returned record carries
+/// its `tenant_id`/`organization_id`, keeping the tiers distinguishable.
+/// Every other predicate mirrors the marketplace catalog exactly.
+fn public_skills_catalog_predicate(
+    role_restriction_enabled: bool,
+    category_param: &str,
+    keyword_param: &str,
+    role_param: &str,
+) -> String {
+    let category_predicate = catalog_category_predicate(category_param, true);
+    let keyword_predicate = skill_keyword_predicate(keyword_param);
+    let role_predicate = role_restriction_enabled
+        .then(|| {
+            format!(
+                "AND {}",
+                role_restricted_predicate("p", "skills_visibility_grant", role_param)
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "((s.tenant_id = $1 AND s.organization_id = 0)
+           OR (s.tenant_id = 0 AND s.organization_id = 0))
+         AND s.deleted_at IS NULL AND s.enabled = 1
+         AND s.market_status = 'published' AND s.review_status = 'approved'
+         AND p.status = 1 AND p.tenant_id = s.tenant_id AND p.organization_id = s.organization_id
+         AND (p.visibility IN (1, 2, 3)
+              OR (p.visibility = 0 AND p.owner_user_id = $2))
+         AND {keyword_predicate}
+         AND {category_predicate}
+         {role_predicate}"
+    )
+}
+
+/// Paged public-market listing over `SKILL_SELECT`. Bind order: `$1` verified
+/// tenant, `$2` user id, `$3` keyword pattern, `$4` page size, `$5` offset,
+/// `$6` category code, `$7` role codes (role-restricted pages only).
+fn public_skills_page_sql(role_restriction_enabled: bool) -> String {
+    format!(
+        "{SKILL_SELECT}
+         WHERE {}
+         ORDER BY s.featured DESC, s.created_at DESC, s.id DESC LIMIT $4 OFFSET $5",
+        public_skills_catalog_predicate(role_restriction_enabled, "$6", "$3", "$7")
+    )
+}
+
+/// Exact row count of the public-market page predicate. Bind order: `$1`
+/// verified tenant, `$2` user id, `$3` keyword pattern, `$4` category code,
+/// `$5` role codes (role-restricted pages only).
+fn public_skills_total_sql(role_restriction_enabled: bool) -> String {
+    format!(
+        "SELECT COUNT(*)
+         FROM skills_definition s
+         JOIN skills_package p ON p.id = s.package_id AND p.deleted_at IS NULL
+         WHERE {}",
+        public_skills_catalog_predicate(role_restriction_enabled, "$4", "$3", "$5")
+    )
+}
+
 /// Page fetch from the materialized catalog card read model.
 ///
 /// Aliases match [`SKILL_SELECT`] so [`row_to_skill`] maps the read model
@@ -1611,9 +1708,15 @@ pub async fn list_skills_page(
     // trips. Every other shape keeps the read-model/live statement below.
     if let Some(cache) = cache.filter(|cache| !cache.is_dirty()) {
         if let Some(snapshot) = cache.load() {
-            if let Some(page) =
-                page_from_snapshot(&snapshot, tenant_id, organization_id, params, keyword, filter, visibility)
-            {
+            if let Some(page) = page_from_snapshot(
+                &snapshot,
+                tenant_id,
+                organization_id,
+                params,
+                keyword,
+                filter,
+                visibility,
+            ) {
                 return Ok(page);
             }
         }
@@ -1677,6 +1780,71 @@ pub async fn list_skills_page(
         }
     };
     Ok((items, total))
+}
+
+/// Paged public-market listing (`marketplace.public.list`).
+///
+/// The live statement only: the materialized card read model is keyed by the
+/// caller's exact tenant view, while the public tiers span the verified
+/// tenant's `organization_id = 0` bucket and the platform-global tier, so no
+/// snapshot shortcut applies. The page and its fallback count share
+/// [`public_skills_catalog_predicate`].
+pub async fn list_public_skills_page(
+    pool: &PgPool,
+    tenant_id: u64,
+    user_id: u64,
+    params: OffsetListPageParams,
+    keyword: Option<&str>,
+    filter: &CatalogViewFilter,
+    visibility: &VisibilityFilter,
+) -> SkillsResult<(Vec<SkillRecord>, i64)> {
+    let sql = public_skills_page_sql(visibility.is_enabled());
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(uint64_to_int64(user_id, "user_id")?)
+        .bind(search_pattern(keyword))
+        .bind(params.page_size)
+        .bind(params.offset)
+        .bind(filter.category_code());
+    if visibility.is_enabled() {
+        query = query.bind(visibility.viewer().role_codes().to_vec());
+    }
+    let rows = query.fetch_all(pool).await.map_err(map_sqlx)?;
+    let items = rows
+        .iter()
+        .map(row_to_skill)
+        .collect::<SkillsResult<Vec<_>>>()?;
+    let total =
+        count_public_skills_catalog_rows(pool, tenant_id, user_id, keyword, filter, visibility)
+            .await?;
+    Ok((items, total))
+}
+
+async fn count_public_skills_catalog_rows(
+    pool: &PgPool,
+    tenant_id: u64,
+    user_id: u64,
+    keyword: Option<&str>,
+    filter: &CatalogViewFilter,
+    visibility: &VisibilityFilter,
+) -> SkillsResult<i64> {
+    let sql = public_skills_total_sql(visibility.is_enabled());
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+        .bind(uint64_to_int64(user_id, "user_id")?)
+        .bind(search_pattern(keyword))
+        .bind(filter.category_code());
+    if visibility.is_enabled() {
+        query = query.bind(visibility.viewer().role_codes().to_vec());
+    }
+    query
+        .fetch_one(pool)
+        .await
+        .map_err(map_sqlx)
+        .and_then(|row| {
+            row.try_get::<i64, _>(0)
+                .map_err(|error| SkillsServiceError::Repository(error.to_string()))
+        })
 }
 
 /// Whether the tenant's materialized cards are populated and entirely visible
@@ -2372,19 +2540,18 @@ pub async fn get_scoped_artifact(
     package_id: u64,
     artifact_id: u64,
 ) -> SkillsResult<SkillArtifactRecord> {
-    let sql =
-        format!(
-            "{ARTIFACT_SELECT} WHERE a.tenant_id=$1 AND a.package_id=$2 AND a.id=$3
+    let sql = format!(
+        "{ARTIFACT_SELECT} WHERE a.tenant_id=$1 AND a.package_id=$2 AND a.id=$3
              AND a.package_id IN (
                  SELECT p.id FROM skills_package p
                  WHERE p.tenant_id=$1 AND p.organization_id=$4 AND p.deleted_at IS NULL
              ) LIMIT 1"
-        );
+    );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(uint64_to_int64(tenant_id, "tenant_id")?)
         .bind(uint64_to_int64(package_id, "package_id")?)
-    .bind(uint64_to_int64(artifact_id, "artifact_id")?)
-    .bind(uint64_to_int64(organization_id, "organization_id")?)
+        .bind(uint64_to_int64(artifact_id, "artifact_id")?)
+        .bind(uint64_to_int64(organization_id, "organization_id")?)
         .fetch_optional(pool)
         .await
         .map_err(map_sqlx)?;
@@ -2596,6 +2763,303 @@ pub async fn create_skill_package(
         initial_artifact,
     )
     .await?;
+    bump_catalog_read_revision(&mut tx, record.tenant_id, true).await?;
+    tx.commit().await.map_err(map_sqlx)?;
+    get_skill_package(
+        pool,
+        record.tenant_id,
+        record.organization_id,
+        int64_to_uint64(package_id, "package_id")?,
+    )
+    .await
+}
+
+/// Clones one public package into the organization scope carried by
+/// `record` (`marketplace.public.import`).
+///
+/// Everything lands in one transaction: the package, definition, visibility
+/// grants and category bindings are written under the target
+/// `(tenant_id, organization_id)` exactly like
+/// [`create_skill_package`], while the artifacts are copied **verbatim**
+/// from the source rows (`source_json` and schema texts are never parsed
+/// into the typed source enum, so a mirrored `skillhub` source descriptor
+/// clones intact) together with their capability bindings. Yanked artifacts
+/// are withdrawn releases and never clone. The source stays bound to the
+/// public tiers inside the transaction: the tenant-global tier of the
+/// verified tenant (`record.tenant_id`) or the platform-global tier.
+/// Uniqueness of `skill_key`/`package_key`/`code` inside the target
+/// organization is checked before any write, so a repeat import conflicts
+/// instead of overwriting the imported copy.
+pub async fn import_public_skill_package(
+    pool: &PgPool,
+    id_generator: &SnowflakeIdGenerator,
+    record: SkillPackageRecord,
+    source_tenant_id: u64,
+    source_package_id: u64,
+) -> SkillsResult<SkillPackageRecord> {
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    let tenant = uint64_to_int64(record.tenant_id, "tenant_id")?;
+    let organization = uint64_to_int64(record.organization_id, "organization_id")?;
+    let source_tenant = uint64_to_int64(source_tenant_id, "source_tenant_id")?;
+    let source_rows = sqlx::query(
+        "SELECT a.id, a.version_label, a.source_json, a.artifact_ref,
+                a.checksum_sha256, a.size_bytes, a.invocation_kind, a.entrypoint,
+                a.input_schema_json, a.output_schema_json, a.config_schema_json,
+                a.default_config_json, a.security_profile_id, a.status,
+                a.published_at::text AS published_at_text, a.yanked_at::text AS yanked_at_text
+         FROM skills_artifact a
+         JOIN skills_package p
+           ON p.id = a.package_id AND p.tenant_id = a.tenant_id AND p.deleted_at IS NULL
+         WHERE a.package_id = $1 AND a.tenant_id = $2 AND a.status <> 'yanked'
+           AND ((p.tenant_id = $3 AND p.organization_id = 0)
+                OR (p.tenant_id = 0 AND p.organization_id = 0))
+         ORDER BY a.created_at ASC, a.id ASC",
+    )
+    .bind(uint64_to_int64(source_package_id, "source_package_id")?)
+    .bind(source_tenant)
+    .bind(tenant)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if source_rows.is_empty() {
+        return Err(SkillsServiceError::InvalidArgument(
+            "public skill package has no importable artifact".to_string(),
+        ));
+    }
+    let has_published = source_rows
+        .iter()
+        .any(|row| row.try_get::<String, _>("status").unwrap_or_default() == "published");
+    if !has_published {
+        return Err(SkillsServiceError::InvalidArgument(
+            "an active package requires a published artifact".to_string(),
+        ));
+    }
+    let skill_conflict = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+             SELECT 1 FROM skills_definition
+             WHERE tenant_id = $1 AND organization_id = $2 AND skill_key = $3
+               AND deleted_at IS NULL
+         )",
+    )
+    .bind(tenant)
+    .bind(organization)
+    .bind(&record.skill_key)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if skill_conflict {
+        return Err(SkillsServiceError::Conflict(format!(
+            "skill package already exists in this organization: {}",
+            record.skill_key
+        )));
+    }
+    let package_conflict = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+             SELECT 1 FROM skills_package
+             WHERE tenant_id = $1 AND organization_id = $2
+               AND (package_key = $3 OR code = $4) AND deleted_at IS NULL
+         )",
+    )
+    .bind(tenant)
+    .bind(organization)
+    .bind(&record.package_key)
+    .bind(&record.code)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if package_conflict {
+        return Err(SkillsServiceError::Conflict(format!(
+            "skill package already exists in this organization: {}",
+            record.package_key
+        )));
+    }
+    let tags_json = string_list_to_json(&record.tags, "tags")?;
+    let screenshot_refs_json = string_list_to_json(&record.screenshot_refs, "screenshot_refs")?;
+    let package_id = next_id(id_generator)?;
+    let skill_id = next_id(id_generator)?;
+    sqlx::query(
+        "INSERT INTO skills_package (
+             id, uuid, tenant_id, organization_id, owner_user_id, package_key, code,
+             display_name, summary, description, cover_ref, screenshot_refs, tags_json,
+             role_restricted, status, visibility, featured, sort_weight, version
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,1)",
+    )
+    .bind(package_id)
+    .bind(new_uuid())
+    .bind(tenant)
+    .bind(organization)
+    .bind(uint64_to_int64(record.owner_user_id, "owner_user_id")?)
+    .bind(&record.package_key)
+    .bind(&record.code)
+    .bind(&record.display_name)
+    .bind(&record.summary)
+    .bind(&record.description)
+    .bind(&record.cover_ref)
+    .bind(screenshot_refs_json)
+    .bind(tags_json)
+    .bind(!record.allowed_role_codes.is_empty())
+    .bind(record.status.as_db_code())
+    .bind(record.visibility.as_db_code())
+    .bind(i16::from(record.featured))
+    .bind(record.sort_weight)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    replace_visibility_grants(
+        &mut tx,
+        record.tenant_id,
+        record.organization_id,
+        int64_to_uint64(package_id, "package_id")?,
+        &record.allowed_role_codes,
+    )
+    .await?;
+    sqlx::query(
+        "INSERT INTO skills_definition (
+             id, uuid, tenant_id, organization_id, skill_key, package_id, market_status,
+             review_status, enabled, featured, version
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1)",
+    )
+    .bind(skill_id)
+    .bind(new_uuid())
+    .bind(tenant)
+    .bind(organization)
+    .bind(&record.skill_key)
+    .bind(package_id)
+    .bind(package_market_status(record.status))
+    .bind(package_review_status(record.status))
+    .bind(i16::from(record.status == SkillLifecycleStatus::Active))
+    .bind(i16::from(record.featured))
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    replace_category_bindings(
+        &mut tx,
+        id_generator,
+        record.tenant_id,
+        record.organization_id,
+        skill_id,
+        &record.categories,
+    )
+    .await?;
+    for source in &source_rows {
+        let source_artifact_id: i64 = source.try_get("id").map_err(map_sqlx)?;
+        let artifact_id = next_id(id_generator)?;
+        sqlx::query(
+            "INSERT INTO skills_artifact (
+                 id, uuid, tenant_id, package_id, version_label, source_json,
+                 artifact_ref, checksum_sha256, size_bytes, invocation_kind, entrypoint,
+                 input_schema_json, output_schema_json, config_schema_json,
+                 default_config_json, security_profile_id, status, published_at, yanked_at
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
+                       CAST($18 AS timestamptz), CAST($19 AS timestamptz))",
+        )
+        .bind(artifact_id)
+        .bind(new_uuid())
+        .bind(tenant)
+        .bind(package_id)
+        .bind(
+            source
+                .try_get::<String, _>("version_label")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("source_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<String>, _>("artifact_ref")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<String>, _>("checksum_sha256")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<i64>, _>("size_bytes")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("invocation_kind")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("entrypoint")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("input_schema_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("output_schema_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("config_schema_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("default_config_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<String>, _>("security_profile_id")
+                .map_err(map_sqlx)?,
+        )
+        .bind(source.try_get::<String, _>("status").map_err(map_sqlx)?)
+        .bind(
+            source
+                .try_get::<Option<String>, _>("published_at_text")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<String>, _>("yanked_at_text")
+                .map_err(map_sqlx)?,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        let bindings = sqlx::query(
+            "SELECT capability_id, required FROM skills_artifact_capability
+             WHERE artifact_id = $1 AND tenant_id = $2",
+        )
+        .bind(source_artifact_id)
+        .bind(source_tenant)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        for binding in &bindings {
+            sqlx::query(
+                "INSERT INTO skills_artifact_capability
+                 (id, tenant_id, artifact_id, capability_id, required)
+                 VALUES ($1,$2,$3,$4,$5)",
+            )
+            .bind(next_id(id_generator)?)
+            .bind(tenant)
+            .bind(artifact_id)
+            .bind(
+                binding
+                    .try_get::<i64, _>("capability_id")
+                    .map_err(map_sqlx)?,
+            )
+            .bind(binding.try_get::<i16, _>("required").map_err(map_sqlx)?)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+        }
+    }
     bump_catalog_read_revision(&mut tx, record.tenant_id, true).await?;
     tx.commit().await.map_err(map_sqlx)?;
     get_skill_package(
@@ -3430,8 +3894,14 @@ mod page_tests {
         assert!(sql.contains("$2::text = '%'"), "{sql}");
         assert!(sql.contains("filter_category"), "{sql}");
         assert!(sql.contains("filter_binding.skill_id = s.id"), "{sql}");
-        assert!(sql.contains("preview_grant.role_code = ANY($4::text[])"), "{sql}");
-        assert!(sql.contains("$5::smallint IS NULL OR p.status = $5"), "{sql}");
+        assert!(
+            sql.contains("preview_grant.role_code = ANY($4::text[])"),
+            "{sql}"
+        );
+        assert!(
+            sql.contains("$5::smallint IS NULL OR p.status = $5"),
+            "{sql}"
+        );
         assert!(!sql.contains("LIMIT"), "summary has no page window: {sql}");
         assert!(!sql.contains("OFFSET"), "summary has no page window: {sql}");
 
@@ -3687,6 +4157,8 @@ mod page_tests {
 /// Organization-login isolation for the catalog taxonomy tables.
 #[cfg(test)]
 mod tenant_isolation_fallback_tests {
+    use super::{public_skills_page_sql, public_skills_total_sql};
+
     /// Category reads, writes and binding resolution bind the resolved tenant
     /// AND organization exactly; only the read-only capability catalog keeps a
     /// declared fallback.
@@ -3715,12 +4187,10 @@ mod tenant_isolation_fallback_tests {
             "category order update must not fall back to the tenant-global tier"
         );
 
-        assert!(source.contains(
-            "WHERE id=$1 AND tenant_id = $2 AND organization_id = $14 AND version=$3"
-        ));
-        assert!(source.contains(
-            "WHERE id=$1 AND tenant_id = $2 AND organization_id = $8 AND version=$3"
-        ));
+        assert!(source
+            .contains("WHERE id=$1 AND tenant_id = $2 AND organization_id = $14 AND version=$3"));
+        assert!(source
+            .contains("WHERE id=$1 AND tenant_id = $2 AND organization_id = $8 AND version=$3"));
         assert!(source.contains("WHERE category.tenant_id = $1"));
         assert!(source.contains("AND category.organization_id = $4"));
 
@@ -3773,10 +4243,7 @@ mod tenant_isolation_fallback_tests {
             !source.contains(widened_visibility),
             "catalog reads must not widen visibility across organizations"
         );
-        let widened_marketplace = concat!(
-            "p.visibility = 2 AND p.organization_id = ",
-            "$2"
-        );
+        let widened_marketplace = concat!("p.visibility = 2 AND p.organization_id = ", "$2");
         assert!(
             !source.contains(widened_marketplace),
             "organization visibility must not replace the exact organization predicate"
@@ -3845,15 +4312,17 @@ mod tenant_isolation_fallback_tests {
         );
     }
 
-    /// The remaining read-only capability fallback is a machine declaration in
-    /// the allowlisted base-data domain; categories are exact-scope resources
+    /// The read-only catalog fallbacks are machine declarations in the
+    /// allowlisted base-data domain; categories are exact-scope resources
     /// and must not be declared as fallback data.
     #[test]
     fn tenant_global_catalog_fallback_declaration_is_allowlisted() {
         let declaration = include_str!("../../../specs/organization-global-fallback.json");
         assert!(declaration.contains("\"kind\": \"sdkwork.organization-global-fallback\""));
-        assert_eq!(declaration.matches("\"domain\": \"base-data\"").count(), 1);
-        assert_eq!(declaration.matches("\"readOnly\": true").count(), 1);
+        assert_eq!(declaration.matches("\"domain\": \"base-data\"").count(), 2);
+        assert_eq!(declaration.matches("\"readOnly\": true").count(), 2);
+        assert!(declaration.contains("infrastructure.sql.skills.list_public_skills_page"));
+        assert!(declaration.contains("infrastructure.sql.skills.get_public_skill_package"));
         assert!(!declaration.contains("\"readOnly\": false"));
         assert!(
             !declaration.contains("skills_featured_shelf"),
@@ -3863,8 +4332,61 @@ mod tenant_isolation_fallback_tests {
             !declaration.contains("skills_category"),
             "skill categories are exact-scope resources, not a base-data fallback"
         );
-        assert!(declaration.contains(
-            "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"
-        ));
+        assert!(declaration
+            .contains("crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"));
+    }
+
+    /// The public-market statements read only the two shared tiers: the
+    /// verified tenant's `organization_id = 0` bucket and the platform-global
+    /// tier. The caller's organization is never a bind of the read, and the
+    /// import's source scan keeps the same tier predicate while excluding
+    /// yanked artifacts.
+    #[test]
+    fn public_market_statements_read_only_the_shared_tiers() {
+        for role_restriction_enabled in [false, true] {
+            let page = public_skills_page_sql(role_restriction_enabled);
+            assert!(
+                page.contains(
+                    "((s.tenant_id = $1 AND s.organization_id = 0)\n           OR (s.tenant_id = 0 AND s.organization_id = 0))"
+                ),
+                "public page must bind the verified tenant and both shared tiers"
+            );
+            assert!(
+                page.contains(
+                    "p.tenant_id = s.tenant_id AND p.organization_id = s.organization_id"
+                ),
+                "the package join must stay inside the definition tier"
+            );
+            assert!(
+                !page.contains("s.organization_id = $2"),
+                "the caller organization must never widen the public read"
+            );
+            let total = public_skills_total_sql(role_restriction_enabled);
+            assert!(
+                total.contains("((s.tenant_id = $1 AND s.organization_id = 0)"),
+                "the public count must share the page predicate"
+            );
+        }
+        let source = include_str!("postgres.rs");
+        let import_source = source
+            .split("pub async fn import_public_skill_package")
+            .nth(1)
+            .expect("public import exists");
+        let import_source = import_source
+            .split("pub async fn update_skill_package")
+            .next()
+            .expect("public import has an end marker");
+        assert!(
+            import_source.contains("AND ((p.tenant_id = $3 AND p.organization_id = 0)"),
+            "the import source scan must stay inside the public tiers"
+        );
+        assert!(
+            import_source.contains("a.status <> 'yanked'"),
+            "yanked artifacts must never clone"
+        );
+        assert!(
+            import_source.contains("INSERT INTO skills_package"),
+            "the clone is written as a new package in the target organization"
+        );
     }
 }

@@ -12,13 +12,14 @@ use sdkwork_routes_skills_common::{
     create_artifact, create_capability, create_category, create_skill_package, delete_category,
     delete_featured_shelf as delete_featured_shelf_op, delete_skill_package,
     ensure_uploaded_archive_stored, finish_api_json, finish_created_api_json, finish_no_content,
-    get_capability, get_category, get_skill_package, list_artifacts, list_capabilities,
-    list_categories, list_featured_shelves_admin, list_hub_skills_admin, list_skill_packages,
-    move_category, parse_resource_id, prepare_stored_archive, set_skill_categories_status,
-    set_skill_packages_status, summarize_skill_packages, update_capability, update_category,
-    update_skill_package, upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem,
-    CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
-    CreateSkillPackageCommand, FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery,
+    get_capability, get_category, get_skill_package, import_public_skill_package, list_artifacts,
+    list_capabilities, list_categories, list_featured_shelves_admin, list_hub_skills_admin,
+    list_public_skills, list_skill_packages, move_category, parse_resource_id,
+    prepare_stored_archive, set_skill_categories_status, set_skill_packages_status,
+    summarize_skill_packages, update_capability, update_category, update_skill_package,
+    upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem, CreateSkillArtifactCommand,
+    CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand,
+    FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery,
     SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArchiveStore,
     SkillCategoryListQuery, SkillPackageSummaryQuery, UpdateSkillCapabilityCommand,
     UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand,
@@ -92,6 +93,53 @@ where
             context.operator_id,
             &query,
         )
+        .await,
+    )
+}
+
+pub(crate) async fn list_public_market_skills<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Query(query): Query<SdkWorkListQuery>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        list_public_skills(
+            state.service.as_ref(),
+            context.tenant_id,
+            context.operator_id,
+            &query,
+        )
+        .await,
+    )
+}
+
+pub(crate) async fn import_public_skill<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path(package_id): Path<String>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let package_id = parse_resource_id(&package_id, "packageId")?;
+            import_public_skill_package(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                context.operator_id,
+                package_id,
+            )
+            .await
+        }
         .await,
     )
 }

@@ -23,6 +23,9 @@ impl From<SkillsServiceError> for ApiProblem {
             SkillsServiceError::NotFound(message) => ApiProblem::not_found(message),
             SkillsServiceError::InvalidArgument(message) => ApiProblem::bad_request(message),
             SkillsServiceError::Conflict(message) => ApiProblem::conflict(message),
+            SkillsServiceError::OrganizationScopeRequired(message) => {
+                ApiProblem::organization_access_denied(message)
+            }
             SkillsServiceError::Repository(message) => ApiProblem::internal_server_error(message),
         }
     }
@@ -75,7 +78,8 @@ pub async fn list_hub_skills<R: SkillsRepository>(
     query.validate()?;
     let params = query.offset_params()?;
     let filter = query.catalog_filter();
-    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
+    let visibility =
+        catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     let (items, total) = service
         .list_hub_skills_page(
             tenant_id,
@@ -118,6 +122,53 @@ pub async fn list_hub_skills_admin<R: SkillsRepository>(
     Ok(offset_list_page_data(items, total, params))
 }
 
+/// Public-market listing for the backend-admin import picker
+/// (`marketplace.public.list`): the shared tenant-global and platform-global
+/// tiers only. Like [`list_hub_skills_admin`] this is a management view, so
+/// it ignores the tenant role-restriction policy; the declarations in
+/// `specs/organization-global-fallback.json` bound the read to the verified
+/// tenant's public tiers.
+pub async fn list_public_skills<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    user_id: u64,
+    query: &SdkWorkListQuery,
+) -> ApiResult<SdkWorkPageData<SkillRecord>> {
+    query.validate()?;
+    let params = query.offset_params()?;
+    let filter = query.catalog_filter();
+    let visibility =
+        VisibilityFilter::new(&VisibilityPolicy::all_roles(), VisibilityViewer::default());
+    let (items, total) = service
+        .list_public_skills_page(
+            tenant_id,
+            user_id,
+            params,
+            query.search_keyword(),
+            &filter,
+            &visibility,
+        )
+        .await?;
+    Ok(offset_list_page_data(items, total, params))
+}
+
+/// Clones one public-market package into the caller's organization
+/// (`marketplace.public.import`); a `TENANT` login is rejected by the
+/// service with the organization-scope problem (`40304`).
+pub async fn import_public_skill_package<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    operator_id: u64,
+    package_id: u64,
+) -> ApiResult<SdkWorkResourceData<SkillPackageRecord>> {
+    Ok(item_data(
+        service
+            .import_public_skill_package(tenant_id, organization_id, operator_id, package_id)
+            .await?,
+    ))
+}
+
 pub async fn get_skill<R: SkillsRepository>(
     service: &SkillsService<R>,
     tenant_id: u64,
@@ -126,7 +177,8 @@ pub async fn get_skill<R: SkillsRepository>(
     skill_key: &str,
     viewer_role_codes: &[String],
 ) -> ApiResult<SdkWorkResourceData<SkillRecord>> {
-    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
+    let visibility =
+        catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     Ok(item_data(
         service
             .get_skill(tenant_id, organization_id, user_id, skill_key, &visibility)
@@ -225,7 +277,8 @@ pub async fn list_marketplace_skill_packages<R: SkillsRepository>(
     query.validate()?;
     let params = query.offset_params()?;
     let filter = query.catalog_filter();
-    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
+    let visibility =
+        catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     let (items, total) = service
         .list_marketplace_skill_packages_page(
             tenant_id,
@@ -248,7 +301,8 @@ pub async fn get_marketplace_skill_package<R: SkillsRepository>(
     package_id: u64,
     viewer_role_codes: &[String],
 ) -> ApiResult<SdkWorkResourceData<SkillPackageRecord>> {
-    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
+    let visibility =
+        catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     Ok(item_data(
         service
             .get_marketplace_skill_package(
@@ -279,15 +333,10 @@ pub async fn ensure_app_package_visible<R: SkillsRepository>(
     package_id: u64,
     viewer_role_codes: &[String],
 ) -> ApiResult<()> {
-    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
+    let visibility =
+        catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     service
-        .get_marketplace_skill_package(
-            tenant_id,
-            organization_id,
-            user_id,
-            package_id,
-            &visibility,
-        )
+        .get_marketplace_skill_package(tenant_id, organization_id, user_id, package_id, &visibility)
         .await
         .map(|_package| ())
         .map_err(|error| match error {
@@ -342,9 +391,9 @@ fn bulk_package_result(
     target_status: SkillLifecycleStatus,
     updated_count: u64,
 ) -> ApiResult<BulkSetStatusResult> {
-    let source_status = target_status.bulk_source_status().ok_or_else(|| {
-        ApiProblem::bad_request("target status must be active or disabled")
-    })?;
+    let source_status = target_status
+        .bulk_source_status()
+        .ok_or_else(|| ApiProblem::bad_request("target status must be active or disabled"))?;
     Ok(BulkSetStatusResult {
         updated_count,
         source_status,
@@ -376,12 +425,7 @@ pub async fn set_skill_categories_status<R: SkillsRepository>(
     target_status: i16,
 ) -> ApiResult<BulkSetStatusResult> {
     let updated_count = service
-        .set_skill_categories_status(
-            tenant_id,
-            organization_id,
-            category_type,
-            target_status,
-        )
+        .set_skill_categories_status(tenant_id, organization_id, category_type, target_status)
         .await?;
     let (source_status, target) = match target_status {
         1 => (SkillLifecycleStatus::Disabled, SkillLifecycleStatus::Active),
@@ -443,7 +487,8 @@ pub async fn list_featured_shelves<R: SkillsRepository>(
 ) -> ApiResult<SdkWorkPageData<FeaturedShelfRecord>> {
     query.validate()?;
     let params = query.offset_params()?;
-    let visibility = catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
+    let visibility =
+        catalog_visibility(service, tenant_id, organization_id, viewer_role_codes).await?;
     let records = service
         .list_featured_shelves_admin(tenant_id, organization_id, scope)
         .await?;
@@ -898,10 +943,7 @@ mod tests {
         service
     }
 
-    async fn seed_shelves(
-        service: &SkillsService<InMemorySkillsRepository>,
-        organization_id: u64,
-    ) {
+    async fn seed_shelves(service: &SkillsService<InMemorySkillsRepository>, organization_id: u64) {
         for command in [
             shelf("mixed", 10, "public", &[], &["open", "restricted"]),
             shelf("finance-granted", 20, "public", &["org_finance"], &["open"]),

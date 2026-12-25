@@ -291,6 +291,42 @@ export class SkillsSkillPackagesApi {
   }
 }
 
+export interface SkillsMarketplacePublicListParams {
+  page?: number;
+  pageSize?: number;
+  cursor?: string;
+  q?: string;
+  categoryCode?: string;
+  roleCodes?: string;
+}
+
+export class SkillsMarketplacePublicApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** marketplace.public.list */
+  async list(params?: SkillsMarketplacePublicListParams, requestOptions?: ApiRequestOptions): Promise<SkillsPageData> {
+    const query = buildQueryString([
+      { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
+      { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
+      { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+      { name: 'category_code', value: params?.categoryCode, style: 'form', explode: true, allowReserved: false },
+      { name: 'role_codes', value: params?.roleCodes, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<SkillsPageData>(appendQueryString(backendApiPath(`/skills/public`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+  }
+
+/** marketplace.public.import */
+  async import(packageId: string, requestOptions?: ApiRequestOptions): Promise<SkillPackageRecord> {
+    return this.client.request<SkillPackageRecord>(backendApiPath(`/skills/public/${serializePathParameter(packageId, { name: 'packageId', style: 'simple', explode: false })}/import`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export interface SkillsMarketplaceListParams {
   page?: number;
   pageSize?: number;
@@ -302,9 +338,11 @@ export interface SkillsMarketplaceListParams {
 
 export class SkillsMarketplaceApi {
   private client: HttpClient;
+  public readonly public: SkillsMarketplacePublicApi;
 
   constructor(client: HttpClient) {
     this.client = client;
+    this.public = new SkillsMarketplacePublicApi(client);
   }
 
 

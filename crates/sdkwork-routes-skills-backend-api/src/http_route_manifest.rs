@@ -1,13 +1,14 @@
 use sdkwork_skills_contract::{
     OP_CREATE_ARTIFACT, OP_CREATE_CAPABILITY, OP_CREATE_CATEGORY, OP_CREATE_SKILL_PACKAGE,
     OP_DELETE_CATEGORY, OP_DELETE_FEATURED_SHELF, OP_DELETE_SKILL_PACKAGE, OP_GET_CAPABILITY,
-    OP_GET_CATEGORY, OP_GET_SKILL_PACKAGE, OP_GET_VISIBILITY_POLICY, OP_LIST_ARTIFACTS,
-    OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES, OP_LIST_FEATURED_SHELVES, OP_LIST_SKILLS,
-    OP_LIST_SKILL_PACKAGES, OP_MOVE_CATEGORY, OP_RETRIEVE_SKILL_PACKAGES_SUMMARY,
-    OP_SET_SKILL_CATEGORIES_STATUS, OP_SET_SKILL_PACKAGES_STATUS, OP_UPDATE_CAPABILITY,
-    OP_UPDATE_CATEGORY, OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY,
-    OP_UPLOAD_SKILL_ARCHIVE, OP_UPSERT_FEATURED_SHELF, PERM_ARTIFACTS_MANAGE,
-    PERM_CAPABILITIES_MANAGE, PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ, PERM_PACKAGES_MANAGE,
+    OP_GET_CATEGORY, OP_GET_SKILL_PACKAGE, OP_GET_VISIBILITY_POLICY, OP_IMPORT_PUBLIC_SKILL,
+    OP_LIST_ARTIFACTS, OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES, OP_LIST_FEATURED_SHELVES,
+    OP_LIST_PUBLIC_SKILLS, OP_LIST_SKILLS, OP_LIST_SKILL_PACKAGES, OP_MOVE_CATEGORY,
+    OP_RETRIEVE_SKILL_PACKAGES_SUMMARY, OP_SET_SKILL_CATEGORIES_STATUS,
+    OP_SET_SKILL_PACKAGES_STATUS, OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY,
+    OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY, OP_UPLOAD_SKILL_ARCHIVE,
+    OP_UPSERT_FEATURED_SHELF, PERM_ARTIFACTS_MANAGE, PERM_CAPABILITIES_MANAGE,
+    PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ, PERM_PACKAGES_MANAGE,
 };
 use sdkwork_web_core::{HttpMethod, HttpRoute, HttpRouteManifest, RateLimitTier};
 
@@ -36,6 +37,18 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         "/backend/v3/api/skills",
         OP_LIST_SKILLS,
         PERM_MARKETPLACE_READ,
+    ),
+    skills_admin_route(
+        HttpMethod::Get,
+        "/backend/v3/api/skills/public",
+        OP_LIST_PUBLIC_SKILLS,
+        PERM_MARKETPLACE_READ,
+    ),
+    skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skills/public/{packageId}/import",
+        OP_IMPORT_PUBLIC_SKILL,
+        PERM_PACKAGES_MANAGE,
     ),
     skills_admin_route(
         HttpMethod::Get,
@@ -293,6 +306,30 @@ mod tests {
         assert_eq!(
             "/backend/v3/api/skill_packages/summary",
             crate::paths::SKILL_PACKAGES_SUMMARY
+        );
+    }
+
+    /// The public-market routes stay under the skills segment: listing keeps
+    /// the marketplace-read permission, and importing is a package-management
+    /// write that clones into the caller's organization.
+    #[test]
+    fn public_market_routes_keep_their_contract() {
+        let manifest = backend_route_manifest();
+        let list_route = manifest
+            .match_route("GET", "/backend/v3/api/skills/public")
+            .expect("public market list route must be registered");
+        assert_eq!(OP_LIST_PUBLIC_SKILLS, list_route.operation_id);
+        assert_eq!(Some(PERM_MARKETPLACE_READ), list_route.required_permission);
+        assert_eq!("/backend/v3/api/skills/public", crate::paths::PUBLIC_SKILLS);
+
+        let import_route = manifest
+            .match_route("POST", "/backend/v3/api/skills/public/123/import")
+            .expect("public market import route must be registered");
+        assert_eq!(OP_IMPORT_PUBLIC_SKILL, import_route.operation_id);
+        assert_eq!(Some(PERM_PACKAGES_MANAGE), import_route.required_permission);
+        assert_eq!(
+            "/backend/v3/api/skills/public/{packageId}/import",
+            crate::paths::PUBLIC_SKILL_IMPORT
         );
     }
 

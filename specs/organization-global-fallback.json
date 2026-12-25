@@ -21,6 +21,25 @@
         "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"
       ],
       "fallbackRule": "Read-only skill capability catalog fallback. Capability paging and lookup return the caller's organization_id capability rows together with the tenant-global organization_id = 0 capability rows of the verified tenant and the platform-global tenant_id = 0 capability tier; every record carries tenantId and organizationId so the tiers stay distinguishable and only the caller's own organization row is mutable. Single-key resolution while attaching a capability to an artifact is deterministic: the caller's organization row wins, the tenant-global 0 row is consulted only when no organization row matches, and the platform-global tier is the final fallback; a TENANT login resolves only the tenant-global and platform-global tiers and never another organization's capability. This covers the read-only skills_capability catalog only: capability create/update writes, skill artifacts, packages, installations and audit records bind the resolved scope exactly and never use this fallback."
+    },
+    {
+      "domain": "base-data",
+      "readOnly": true,
+      "operations": [
+        "infrastructure.sql.skills.list_public_skills_page",
+        "infrastructure.sql.skills.get_public_skill_package",
+        "infrastructure.sql.skills.import_public_skill_package_source_read"
+      ],
+      "resources": [
+        "skills_definition",
+        "skills_package",
+        "skills_artifact",
+        "skills_artifact_capability"
+      ],
+      "sources": [
+        "crates/sdkwork-intelligence-skills-repository-sqlx/src/postgres.rs"
+      ],
+      "fallbackRule": "Read-only public-market catalog fallback for marketplace.public.list and the source read of marketplace.public.import. The public market is the tenant-global bucket of the verified tenant (tenant_id bound to the verified tenant, organization_id = 0) plus the platform-global tier (tenant_id = 0, organization_id = 0) as the final tier; the caller's own organization rows are never part of this read, and every record carries tenantId and organizationId so the tiers stay distinguishable. An ORGANIZATION login browses the same public tiers because organization_id = 0 is the shared bucket of its verified tenant; the fallback never widens into another organization or another tenant. The import write binds the caller's resolved organization exactly: the clone is a new organization-owned package with verbatim artifact copies, and no statement updates or deletes a tenant-global or platform-global row."
     }
   ]
 }

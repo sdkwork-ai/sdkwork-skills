@@ -5,6 +5,8 @@ mod validation;
 #[cfg(test)]
 mod featured_tests;
 #[cfg(test)]
+mod public_market_tests;
+#[cfg(test)]
 mod validation_tests;
 
 use async_trait::async_trait;
@@ -12,7 +14,7 @@ use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillArtifactStatus, SkillCapabilityRecord, SkillCategoryRecord,
     SkillInstallationRecord, SkillInstallationStatus, SkillLifecycleStatus, SkillPackageRecord,
-    SkillPackageSummary, SkillRecord, VisibilityPolicyRecord,
+    SkillPackageSummary, SkillRecord, SkillVisibility, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -32,6 +34,11 @@ pub enum SkillsServiceError {
     InvalidArgument(String),
     #[error("conflict: {0}")]
     Conflict(String),
+    /// The operation is bound to one non-zero organization, so a `TENANT`
+    /// login (sentinel organization `0`) cannot perform it; the caller must
+    /// sign in with an `ORGANIZATION` login instead (`40304`).
+    #[error("organization scope required: {0}")]
+    OrganizationScopeRequired(String),
     #[error("repository error: {0}")]
     Repository(String),
 }
@@ -162,6 +169,45 @@ pub trait SkillsRepository: Send + Sync {
         skill_key: &str,
         visibility: &VisibilityFilter,
     ) -> SkillsResult<SkillRecord>;
+
+    /// Public-market catalog page: only the tenant-global tier
+    /// (`tenant_id` = verified tenant, `organization_id = 0`) and the
+    /// platform-global tier (`tenant_id = 0`, `organization_id = 0`) rows,
+    /// under the same published/approved and visibility predicates as
+    /// [`Self::list_skills_page`]. This is the declared base-data fallback
+    /// read of `API_SPEC.md` section 10.4.2; every returned record carries
+    /// its `tenant_id`/`organization_id` so the tiers stay distinguishable,
+    /// and the caller's own organization rows are never included.
+    async fn list_public_skills_page(
+        &self,
+        tenant_id: u64,
+        user_id: u64,
+        params: OffsetListPageParams,
+        keyword: Option<&str>,
+        filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
+    ) -> SkillsResult<(Vec<SkillRecord>, i64)>;
+
+    /// One package from the public tiers (see [`Self::list_public_skills_page`])
+    /// by id, or `NotFound` when the id is not a public package of the
+    /// verified tenant.
+    async fn get_public_skill_package(
+        &self,
+        tenant_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord>;
+
+    /// Clones the public package identified by `source_tenant_id` +
+    /// `source_package_id` into the organization scope carried by `package`
+    /// (`tenant_id`/`organization_id` on the record), copying every
+    /// non-yanked artifact row and its capability bindings verbatim inside
+    /// one transaction. Returns the created organization package.
+    async fn import_public_skill_package(
+        &self,
+        package: SkillPackageRecord,
+        source_tenant_id: u64,
+        source_package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord>;
 
     /// The tenant's role-restriction policy for this catalog.
     async fn get_visibility_policy(
@@ -404,6 +450,91 @@ impl<R: SkillsRepository> SkillsService<R> {
         validation::validate_skill_key(skill_key)?;
         self.repository
             .get_skill(tenant_id, organization_id, user_id, skill_key, visibility)
+            .await
+    }
+
+    /// Public-market catalog page for the admin import picker. The verified
+    /// tenant bounds the tenant-global tier; the caller's organization is
+    /// deliberately not a parameter of the read, because the public market
+    /// is by definition the shared `organization_id = 0` bucket (plus the
+    /// platform-global tier), readable under either login scope.
+    pub async fn list_public_skills_page(
+        &self,
+        tenant_id: u64,
+        user_id: u64,
+        params: OffsetListPageParams,
+        keyword: Option<&str>,
+        filter: &CatalogViewFilter,
+        visibility: &VisibilityFilter,
+    ) -> SkillsResult<(Vec<SkillRecord>, i64)> {
+        self.repository
+            .list_public_skills_page(tenant_id, user_id, params, keyword, filter, visibility)
+            .await
+    }
+
+    /// Imports one public-market package into the caller's organization by
+    /// cloning it under the resolved `(tenant_id, organization_id)` scope.
+    ///
+    /// The target organization is the import destination, and a `TENANT`
+    /// login has no non-zero organization to own the clone, so it is
+    /// rejected with `OrganizationScopeRequired` instead of silently
+    /// cloning into the tenant-global bucket. Only an active public package
+    /// can be imported; the clone starts organization-visible, unfeatured,
+    /// and owned by the importing operator, while its artifacts (including
+    /// capability bindings) are copied verbatim by the repository
+    /// transaction. A package whose `skill_key`, `package_key`, or `code`
+    /// already exists in the target organization conflicts instead of
+    /// overwriting the existing row.
+    pub async fn import_public_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        operator_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<SkillPackageRecord> {
+        if organization_id == 0 {
+            return Err(SkillsServiceError::OrganizationScopeRequired(
+                "importing a public skill package requires an ORGANIZATION login".to_string(),
+            ));
+        }
+        let source = self
+            .repository
+            .get_public_skill_package(tenant_id, package_id)
+            .await?;
+        if source.status != SkillLifecycleStatus::Active {
+            return Err(SkillsServiceError::InvalidArgument(
+                "only an active public skill package can be imported".to_string(),
+            ));
+        }
+        let clone = SkillPackageRecord {
+            id: 0,
+            uuid: String::new(),
+            tenant_id,
+            organization_id,
+            owner_user_id: operator_id,
+            skill_key: source.skill_key,
+            package_key: source.package_key,
+            code: source.code,
+            display_name: source.display_name,
+            summary: source.summary,
+            description: source.description,
+            categories: source.categories,
+            tags: source.tags,
+            allowed_role_codes: source.allowed_role_codes,
+            cover_ref: source.cover_ref,
+            screenshot_refs: source.screenshot_refs,
+            status: SkillLifecycleStatus::Active,
+            visibility: SkillVisibility::Organization,
+            featured: false,
+            sort_weight: 0,
+            version: 0,
+            created_at: String::new(),
+            updated_at: String::new(),
+            deleted_at: None,
+        };
+        validation::validate_skill_package_record(&clone)?;
+        self.repository
+            .import_public_skill_package(clone, source.tenant_id, source.id)
             .await
     }
 

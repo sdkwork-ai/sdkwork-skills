@@ -11,11 +11,12 @@ use sdkwork_routes_skills_common::SkillArchiveStore;
 use crate::handlers::{
     create_package, create_package_artifact, create_skill_capability, create_skill_category,
     delete_featured_shelf, delete_package, delete_skill_category, get_visibility_policy,
-    list_featured_shelves, list_package_artifacts, list_packages, list_skill_capabilities,
-    list_skill_categories, list_skills, move_skill_category, retrieve_capability,
-    retrieve_category, retrieve_package, set_category_status_bulk, set_package_status_bulk,
-    summarize_packages, update_package, update_skill_capability, update_skill_category,
-    update_visibility_policy, upload_package_archive, upsert_featured_shelf, BackendState,
+    import_public_skill, list_featured_shelves, list_package_artifacts, list_packages,
+    list_public_market_skills, list_skill_capabilities, list_skill_categories, list_skills,
+    move_skill_category, retrieve_capability, retrieve_category, retrieve_package,
+    set_category_status_bulk, set_package_status_bulk, summarize_packages, update_package,
+    update_skill_capability, update_skill_category, update_visibility_policy,
+    upload_package_archive, upsert_featured_shelf, BackendState,
 };
 use crate::paths;
 
@@ -25,6 +26,11 @@ where
 {
     Router::new()
         .route(paths::SKILLS, get(list_skills::<R>))
+        .route(paths::PUBLIC_SKILLS, get(list_public_market_skills::<R>))
+        .route(
+            paths::PUBLIC_SKILL_IMPORT,
+            axum::routing::post(import_public_skill::<R>),
+        )
         .route(
             paths::SKILL_PACKAGES,
             get(list_packages::<R>).post(create_package::<R>),

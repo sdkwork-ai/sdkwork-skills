@@ -1,4 +1,13 @@
 pub const OP_LIST_SKILLS: &str = "marketplace.list";
+/// Read-only public-market catalog: the tenant-global (`organization_id = 0`)
+/// tier of the verified tenant plus the platform-global (`tenant_id = 0`)
+/// tier, declared as a base-data fallback under `API_SPEC.md` section 10.4.2
+/// so an `ORGANIZATION` login can browse the public market without widening
+/// its own organization scope.
+pub const OP_LIST_PUBLIC_SKILLS: &str = "marketplace.public.list";
+/// Clones one public-market package (and its artifacts) into the caller's
+/// organization as a new organization-owned package.
+pub const OP_IMPORT_PUBLIC_SKILL: &str = "marketplace.public.import";
 pub const OP_GET_SKILL: &str = "marketplace.retrieve";
 pub const OP_LIST_SKILL_PACKAGES: &str = "skillPackages.list";
 /// Tenant-and-organization scoped aggregate of the backend-admin package
