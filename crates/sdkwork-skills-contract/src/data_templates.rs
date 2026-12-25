@@ -6,7 +6,6 @@
 //! packages instead of duplicating them.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use crate::category_templates::CategoryTemplateIndustryRecord;
