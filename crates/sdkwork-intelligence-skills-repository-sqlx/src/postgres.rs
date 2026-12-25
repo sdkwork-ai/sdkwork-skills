@@ -4,9 +4,10 @@ use sdkwork_intelligence_skills_service::{
     FeaturedShelfAdminRecord, SkillsResult, SkillsServiceError, UpsertFeaturedShelfCommand,
 };
 use sdkwork_skills_contract::{
-    normalize_allowed_role_codes, SkillArtifactRecord, SkillArtifactSource, SkillCapabilityRecord,
-    SkillCategoryRecord, SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord,
-    SkillPackageSummary, SkillRecord, VisibilityPolicyRecord,
+    normalize_allowed_role_codes, PublicMarketPublicationRecord, SkillArtifactRecord,
+    SkillArtifactSource, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
+    SkillLifecycleStatus, SkillPackageRecord, SkillPackageSummary, SkillRecord, SkillVisibility,
+    VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::{role_restricted_predicate, VisibilityFilter};
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams, LIST_TOTAL_SQL_COLUMN};
@@ -3232,6 +3233,555 @@ pub async fn import_public_skill_package(
     .await
 }
 
+/// Publishes one organization-owned package into the verified tenant's shared
+/// public-market bucket (`organization_id = 0`) as a new public clone
+/// (`marketplace.public.publish`).
+///
+/// The source lookup binds the caller's exact `(tenant_id, organization_id)`
+/// scope and locks the source row so a concurrent publish serializes. The
+/// source must be active and own at least one published artifact (the same
+/// rule an active package satisfies), and must not already have a public clone
+/// marker; a tenant-global package/definition whose `package_key`, `code`, or
+/// `skill_key` collides is a conflict instead of overwriting the existing
+/// public row. One transaction writes the tenant-global clone (Active, Public,
+/// unfeatured, sort weight 0, version 1, owned by the operator), copies all
+/// non-yanked artifacts and their capability bindings verbatim, copies role
+/// grants and sets `role_restricted`, and copies source category codes only
+/// where the tenant-global public tier has an active matching category row
+/// (organization-only categories are skipped). The definition publishes the
+/// clone (`published`/`approved`/enabled) and the source row records the clone
+/// id before the catalog revision bump commits.
+pub async fn publish_public_skill_package(
+    pool: &PgPool,
+    id_generator: &SnowflakeIdGenerator,
+    tenant_id: u64,
+    organization_id: u64,
+    operator_id: u64,
+    package_id: u64,
+) -> SkillsResult<PublicMarketPublicationRecord> {
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    let tenant = uint64_to_int64(tenant_id, "tenant_id")?;
+    let organization = uint64_to_int64(organization_id, "organization_id")?;
+    let source_id = uint64_to_int64(package_id, "package_id")?;
+    let source_row = sqlx::query(
+        "SELECT p.package_key, p.code, p.status, p.public_market_public_id, s.skill_key
+         FROM skills_package p
+         JOIN skills_definition s
+           ON s.package_id = p.id AND s.tenant_id = p.tenant_id
+          AND s.organization_id = p.organization_id AND s.deleted_at IS NULL
+         WHERE p.tenant_id = $1 AND p.organization_id = $2 AND p.id = $3
+           AND p.deleted_at IS NULL
+         LIMIT 1
+         FOR UPDATE OF p",
+    )
+    .bind(tenant)
+    .bind(organization)
+    .bind(source_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_sqlx)?
+    .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))?;
+    let source_status = lifecycle(source_row.try_get("status").map_err(map_sqlx)?)?;
+    if source_status != SkillLifecycleStatus::Active {
+        return Err(SkillsServiceError::InvalidArgument(
+            "only an active skill package can be published to the public market".to_string(),
+        ));
+    }
+    let existing_public_id = int64_to_uint64(
+        source_row
+            .try_get("public_market_public_id")
+            .map_err(map_sqlx)?,
+        "public_market_public_id",
+    )?;
+    if existing_public_id != 0 {
+        return Err(SkillsServiceError::Conflict(
+            "skill package is already published to the public market".to_string(),
+        ));
+    }
+    let package_key: String = source_row.try_get("package_key").map_err(map_sqlx)?;
+    let code: String = source_row.try_get("code").map_err(map_sqlx)?;
+    let skill_key: String = source_row.try_get("skill_key").map_err(map_sqlx)?;
+
+    let source_rows = sqlx::query(
+        "SELECT a.id, a.version_label, a.source_json, a.artifact_ref,
+                a.checksum_sha256, a.size_bytes, a.invocation_kind, a.entrypoint,
+                a.input_schema_json, a.output_schema_json, a.config_schema_json,
+                a.default_config_json, a.security_profile_id, a.status,
+                a.published_at::text AS published_at_text, a.yanked_at::text AS yanked_at_text
+         FROM skills_artifact a
+         JOIN skills_package p
+           ON p.id = a.package_id AND p.tenant_id = a.tenant_id
+         WHERE p.tenant_id = $1 AND p.organization_id = $2 AND p.id = $3
+           AND p.deleted_at IS NULL
+           AND a.status <> 'yanked'
+         ORDER BY a.created_at ASC, a.id ASC",
+    )
+    .bind(tenant)
+    .bind(organization)
+    .bind(source_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    let has_published = source_rows.iter().any(|row| {
+        row.try_get::<String, _>("status")
+            .map(|status| status == "published")
+            .unwrap_or(false)
+    });
+    if source_rows.is_empty() || !has_published {
+        return Err(SkillsServiceError::InvalidArgument(
+            "an active package requires a published artifact".to_string(),
+        ));
+    }
+
+    let skill_conflict = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+             SELECT 1 FROM skills_definition
+             WHERE tenant_id = $1 AND organization_id = 0 AND skill_key = $2
+               AND deleted_at IS NULL
+         )",
+    )
+    .bind(tenant)
+    .bind(&skill_key)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if skill_conflict {
+        return Err(SkillsServiceError::Conflict(format!(
+            "a public-market skill package already exists for this tenant: {skill_key}"
+        )));
+    }
+    let package_conflict = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+             SELECT 1 FROM skills_package
+             WHERE tenant_id = $1 AND organization_id = 0
+               AND (package_key = $2 OR code = $3) AND deleted_at IS NULL
+         )",
+    )
+    .bind(tenant)
+    .bind(&package_key)
+    .bind(&code)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if package_conflict {
+        return Err(SkillsServiceError::Conflict(format!(
+            "a public-market skill package already exists for this tenant: {package_key}"
+        )));
+    }
+
+    let role_codes = sqlx::query_scalar::<_, String>(
+        "SELECT role_code FROM skills_visibility_grant
+         WHERE tenant_id = $1 AND resource_id = $2
+         ORDER BY role_code ASC",
+    )
+    .bind(tenant)
+    .bind(source_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    let category_codes = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT c.code
+         FROM skills_category_binding b
+         JOIN skills_definition s
+           ON s.id = b.skill_id AND s.tenant_id = b.tenant_id
+         JOIN skills_category c
+           ON c.id = b.category_id AND c.tenant_id = b.tenant_id
+         WHERE b.tenant_id = $1 AND s.organization_id = $2 AND s.package_id = $3
+           AND s.deleted_at IS NULL AND c.deleted_at IS NULL
+         ORDER BY c.code ASC",
+    )
+    .bind(tenant)
+    .bind(organization)
+    .bind(source_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+
+    let public_package_id = next_id(id_generator)?;
+    let skill_id = next_id(id_generator)?;
+    let inserted = sqlx::query(
+        "INSERT INTO skills_package (
+             id, uuid, tenant_id, organization_id, owner_user_id, package_key, code,
+             display_name, summary, description, cover_ref, screenshot_refs, tags_json,
+             role_restricted, status, visibility, featured, sort_weight,
+             icon_url, homepage_url, publisher_handle, publisher_name, publisher_verified,
+             upstream_verified, serviceized, labels_json, upstream_created_at,
+             upstream_updated_at, version,
+             public_market_source_organization_id, public_market_source_package_id
+         )
+         SELECT $1, $2, p.tenant_id, 0, $3, p.package_key, p.code,
+                p.display_name, p.summary, p.description, p.cover_ref, p.screenshot_refs,
+                p.tags_json, $4, $5, $6, 0, 0,
+                p.icon_url, p.homepage_url, p.publisher_handle, p.publisher_name,
+                p.publisher_verified, p.upstream_verified, p.serviceized, p.labels_json,
+                p.upstream_created_at, p.upstream_updated_at, 1, $7, $8
+         FROM skills_package p
+         WHERE p.tenant_id = $9 AND p.organization_id = $10 AND p.id = $11
+           AND p.deleted_at IS NULL",
+    )
+    .bind(public_package_id)
+    .bind(new_uuid())
+    .bind(uint64_to_int64(operator_id, "operator_id")?)
+    .bind(!role_codes.is_empty())
+    .bind(SkillLifecycleStatus::Active.as_db_code())
+    .bind(SkillVisibility::Public.as_db_code())
+    .bind(organization)
+    .bind(source_id)
+    .bind(tenant)
+    .bind(organization)
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if inserted.rows_affected() != 1 {
+        return Err(SkillsServiceError::NotFound(format!(
+            "skill package {package_id}"
+        )));
+    }
+    if !role_codes.is_empty() {
+        sqlx::query(
+            "INSERT INTO skills_visibility_grant (tenant_id, resource_id, role_code)
+             SELECT g.tenant_id, $2, g.role_code
+             FROM skills_visibility_grant g
+             WHERE g.tenant_id = $1 AND g.resource_id = $3",
+        )
+        .bind(tenant)
+        .bind(public_package_id)
+        .bind(source_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+    }
+    sqlx::query(
+        "INSERT INTO skills_definition (
+             id, uuid, tenant_id, organization_id, skill_key, package_id,
+             market_status, review_status, enabled, featured, version
+         ) VALUES ($1, $2, $3, 0, $4, $5, 'published', 'approved', 1, 0, 1)",
+    )
+    .bind(skill_id)
+    .bind(new_uuid())
+    .bind(tenant)
+    .bind(&skill_key)
+    .bind(public_package_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    for category_code in &category_codes {
+        let public_category_id = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM skills_category
+             WHERE code = $1 AND category_type = 'skill_market'
+               AND tenant_id = $2 AND organization_id = 0
+               AND status = 1 AND deleted_at IS NULL
+             ORDER BY id ASC
+             LIMIT 1",
+        )
+        .bind(category_code)
+        .bind(tenant)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        if let Some(category_id) = public_category_id {
+            sqlx::query(
+                "INSERT INTO skills_category_binding (id, tenant_id, skill_id, category_id)
+                 VALUES ($1, $2, $3, $4)",
+            )
+            .bind(next_id(id_generator)?)
+            .bind(tenant)
+            .bind(skill_id)
+            .bind(category_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+        }
+    }
+    for source in &source_rows {
+        let source_artifact_id: i64 = source.try_get("id").map_err(map_sqlx)?;
+        let artifact_id = next_id(id_generator)?;
+        sqlx::query(
+            "INSERT INTO skills_artifact (
+                 id, uuid, tenant_id, package_id, version_label, source_json,
+                 artifact_ref, checksum_sha256, size_bytes, invocation_kind, entrypoint,
+                 input_schema_json, output_schema_json, config_schema_json,
+                 default_config_json, security_profile_id, status, published_at, yanked_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                       $16, $17, CAST($18 AS timestamptz), CAST($19 AS timestamptz))",
+        )
+        .bind(artifact_id)
+        .bind(new_uuid())
+        .bind(tenant)
+        .bind(public_package_id)
+        .bind(source.try_get::<String, _>("version_label").map_err(map_sqlx)?)
+        .bind(source.try_get::<String, _>("source_json").map_err(map_sqlx)?)
+        .bind(source.try_get::<Option<String>, _>("artifact_ref").map_err(map_sqlx)?)
+        .bind(source.try_get::<Option<String>, _>("checksum_sha256").map_err(map_sqlx)?)
+        .bind(source.try_get::<Option<i64>, _>("size_bytes").map_err(map_sqlx)?)
+        .bind(source.try_get::<String, _>("invocation_kind").map_err(map_sqlx)?)
+        .bind(source.try_get::<String, _>("entrypoint").map_err(map_sqlx)?)
+        .bind(source.try_get::<String, _>("input_schema_json").map_err(map_sqlx)?)
+        .bind(source.try_get::<String, _>("output_schema_json").map_err(map_sqlx)?)
+        .bind(source.try_get::<String, _>("config_schema_json").map_err(map_sqlx)?)
+        .bind(source.try_get::<String, _>("default_config_json").map_err(map_sqlx)?)
+        .bind(source.try_get::<Option<String>, _>("security_profile_id").map_err(map_sqlx)?)
+        .bind(source.try_get::<String, _>("status").map_err(map_sqlx)?)
+        .bind(source.try_get::<Option<String>, _>("published_at_text").map_err(map_sqlx)?)
+        .bind(source.try_get::<Option<String>, _>("yanked_at_text").map_err(map_sqlx)?)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        let bindings = sqlx::query(
+            "SELECT capability_id, required FROM skills_artifact_capability
+             WHERE artifact_id = $1 AND tenant_id = $2",
+        )
+        .bind(source_artifact_id)
+        .bind(tenant)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        for binding in &bindings {
+            sqlx::query(
+                "INSERT INTO skills_artifact_capability
+                 (id, tenant_id, artifact_id, capability_id, required)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(next_id(id_generator)?)
+            .bind(tenant)
+            .bind(artifact_id)
+            .bind(binding.try_get::<i64, _>("capability_id").map_err(map_sqlx)?)
+            .bind(binding.try_get::<i16, _>("required").map_err(map_sqlx)?)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+        }
+    }
+    let updated = sqlx::query(
+        "UPDATE skills_package
+         SET public_market_public_id = $4, version = version + 1,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = $1 AND organization_id = $2 AND id = $3
+           AND deleted_at IS NULL",
+    )
+    .bind(tenant)
+    .bind(organization)
+    .bind(source_id)
+    .bind(public_package_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if updated.rows_affected() != 1 {
+        return Err(SkillsServiceError::NotFound(format!(
+            "skill package {package_id}"
+        )));
+    }
+    bump_catalog_read_revision(&mut tx, tenant_id, true).await?;
+    tx.commit().await.map_err(map_sqlx)?;
+    Ok(PublicMarketPublicationRecord {
+        source_id: package_id,
+        source_key: package_key,
+        public_id: int64_to_uint64(public_package_id, "package_id")?,
+    })
+}
+
+/// Withdraws one organization package's public-market clone
+/// (`marketplace.public.unpublish`).
+///
+/// The source lookup binds the caller's exact organization scope and locks the
+/// source row. A source without a publication marker is `NotFound`. One
+/// transaction hard-deletes the derived tenant-global clone's artifacts and
+/// artifact capability bindings, category bindings, definition, visibility
+/// grants and package row, every statement matching the exact tenant, the
+/// public bucket (`organization_id = 0`), the recorded clone id and both
+/// source markers; the source package itself is never deleted. It then clears
+/// the source marker and bumps the catalog revision before committing.
+pub async fn unpublish_public_skill_package(
+    pool: &PgPool,
+    tenant_id: u64,
+    organization_id: u64,
+    package_id: u64,
+) -> SkillsResult<()> {
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    let tenant = uint64_to_int64(tenant_id, "tenant_id")?;
+    let organization = uint64_to_int64(organization_id, "organization_id")?;
+    let source_id = uint64_to_int64(package_id, "package_id")?;
+    let source_row = sqlx::query(
+        "SELECT public_market_public_id
+         FROM skills_package
+         WHERE tenant_id = $1 AND organization_id = $2 AND id = $3
+           AND deleted_at IS NULL
+         FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(organization)
+    .bind(source_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_sqlx)?
+    .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))?;
+    let public_id: i64 = source_row
+        .try_get("public_market_public_id")
+        .map_err(map_sqlx)?;
+    if public_id <= 0 {
+        return Err(SkillsServiceError::NotFound(format!(
+            "skill package {package_id} is not published to the public market"
+        )));
+    }
+    sqlx::query(
+        "DELETE FROM skills_artifact_capability ac
+         USING skills_artifact a, skills_package p
+         WHERE ac.tenant_id = $1 AND ac.artifact_id = a.id
+           AND a.tenant_id = $1 AND a.package_id = p.id
+           AND p.tenant_id = $1 AND p.organization_id = 0 AND p.id = $2
+           AND p.public_market_source_organization_id = $3
+           AND p.public_market_source_package_id = $4",
+    )
+    .bind(tenant)
+    .bind(public_id)
+    .bind(organization)
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    sqlx::query(
+        "DELETE FROM skills_artifact a
+         USING skills_package p
+         WHERE a.tenant_id = $1 AND a.package_id = p.id
+           AND p.tenant_id = $1 AND p.organization_id = 0 AND p.id = $2
+           AND p.public_market_source_organization_id = $3
+           AND p.public_market_source_package_id = $4",
+    )
+    .bind(tenant)
+    .bind(public_id)
+    .bind(organization)
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    sqlx::query(
+        "DELETE FROM skills_category_binding b
+         USING skills_definition s, skills_package p
+         WHERE b.tenant_id = $1 AND b.skill_id = s.id
+           AND s.tenant_id = $1 AND s.organization_id = 0 AND s.package_id = p.id
+           AND p.tenant_id = $1 AND p.organization_id = 0 AND p.id = $2
+           AND p.public_market_source_organization_id = $3
+           AND p.public_market_source_package_id = $4",
+    )
+    .bind(tenant)
+    .bind(public_id)
+    .bind(organization)
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    sqlx::query(
+        "DELETE FROM skills_definition s
+         USING skills_package p
+         WHERE s.tenant_id = $1 AND s.organization_id = 0 AND s.package_id = p.id
+           AND p.tenant_id = $1 AND p.organization_id = 0 AND p.id = $2
+           AND p.public_market_source_organization_id = $3
+           AND p.public_market_source_package_id = $4",
+    )
+    .bind(tenant)
+    .bind(public_id)
+    .bind(organization)
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    sqlx::query(
+        "DELETE FROM skills_visibility_grant g
+         USING skills_package p
+         WHERE g.tenant_id = $1 AND g.resource_id = p.id
+           AND p.tenant_id = $1 AND p.organization_id = 0 AND p.id = $2
+           AND p.public_market_source_organization_id = $3
+           AND p.public_market_source_package_id = $4",
+    )
+    .bind(tenant)
+    .bind(public_id)
+    .bind(organization)
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    let deleted = sqlx::query(
+        "DELETE FROM skills_package p
+         WHERE p.tenant_id = $1 AND p.organization_id = 0 AND p.id = $2
+           AND p.public_market_source_organization_id = $3
+           AND p.public_market_source_package_id = $4
+           AND p.deleted_at IS NULL",
+    )
+    .bind(tenant)
+    .bind(public_id)
+    .bind(organization)
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if deleted.rows_affected() != 1 {
+        return Err(SkillsServiceError::Conflict(
+            "public-market publication clone is missing or does not match its source"
+                .to_string(),
+        ));
+    }
+    let cleared = sqlx::query(
+        "UPDATE skills_package
+         SET public_market_public_id = 0, version = version + 1,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = $1 AND organization_id = $2 AND id = $3
+           AND deleted_at IS NULL",
+    )
+    .bind(tenant)
+    .bind(organization)
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if cleared.rows_affected() != 1 {
+        return Err(SkillsServiceError::NotFound(format!(
+            "skill package {package_id}"
+        )));
+    }
+    bump_catalog_read_revision(&mut tx, tenant_id, true).await?;
+    tx.commit().await.map_err(map_sqlx)
+}
+
+/// Active public-market publications of one exact source organization scope
+/// (`marketplace.public.publications`). Only live source rows carrying a
+/// non-zero `public_market_public_id` are returned; the read never widens to
+/// another organization or the tenant-global bucket.
+pub async fn list_public_skill_publications(
+    pool: &PgPool,
+    tenant_id: u64,
+    organization_id: u64,
+) -> SkillsResult<Vec<PublicMarketPublicationRecord>> {
+    let rows = sqlx::query(
+        "SELECT p.id AS source_id, p.package_key AS source_key,
+                p.public_market_public_id AS public_id
+         FROM skills_package p
+         WHERE p.tenant_id = $1 AND p.organization_id = $2
+           AND p.deleted_at IS NULL AND p.public_market_public_id <> 0
+         ORDER BY p.package_key ASC, p.id ASC",
+    )
+    .bind(uint64_to_int64(tenant_id, "tenant_id")?)
+    .bind(uint64_to_int64(organization_id, "organization_id")?)
+    .fetch_all(pool)
+    .await
+    .map_err(map_sqlx)?;
+    rows.iter()
+        .map(|row| {
+            Ok(PublicMarketPublicationRecord {
+                source_id: int64_to_uint64(
+                    row.try_get("source_id").map_err(map_sqlx)?,
+                    "source_id",
+                )?,
+                source_key: row.try_get("source_key").map_err(map_sqlx)?,
+                public_id: int64_to_uint64(
+                    row.try_get("public_id").map_err(map_sqlx)?,
+                    "public_id",
+                )?,
+            })
+        })
+        .collect()
+}
+
 pub async fn update_skill_package(
     pool: &PgPool,
     id_generator: &SnowflakeIdGenerator,
@@ -4553,5 +5103,76 @@ mod tenant_isolation_fallback_tests {
             import_source.contains("INSERT INTO skills_package"),
             "the clone is written as a new package in the target organization"
         );
+    }
+
+    /// Explicit public-market publication statements bind the source
+    /// organization exactly and write or delete the tenant-global public clone
+    /// only through its marker predicate.
+    #[test]
+    fn public_market_publication_statements_bind_scope_and_markers_exactly() {
+        let source = include_str!("postgres.rs");
+        let publish_source = source
+            .split("pub async fn publish_public_skill_package")
+            .nth(1)
+            .expect("public publish exists");
+        let publish_source = publish_source
+            .split("pub async fn unpublish_public_skill_package")
+            .next()
+            .expect("public publish has an end marker");
+        assert!(publish_source.contains(
+            "WHERE p.tenant_id = $1 AND p.organization_id = $2 AND p.id = $3"
+        ));
+        assert!(publish_source.contains("p.deleted_at IS NULL"));
+        assert!(publish_source.contains("FOR UPDATE OF p"));
+        assert!(publish_source.contains(
+            "WHERE p.tenant_id = $1 AND p.organization_id = $2 AND p.id = $3\n           AND p.deleted_at IS NULL"
+        ));
+        assert!(publish_source.contains("a.status <> 'yanked'"));
+        assert!(publish_source.contains("organization_id = 0"));
+        assert!(publish_source.contains(
+            "public_market_source_organization_id, public_market_source_package_id"
+        ));
+        assert!(publish_source.contains("public_market_public_id = $4"));
+        assert!(publish_source.contains("status = 1 AND deleted_at IS NULL"));
+
+        let unpublish_source = source
+            .split("pub async fn unpublish_public_skill_package")
+            .nth(1)
+            .expect("public unpublish exists");
+        let unpublish_source = unpublish_source
+            .split("pub async fn list_public_skill_publications")
+            .next()
+            .expect("public unpublish has an end marker");
+        assert!(unpublish_source.contains(
+            "WHERE tenant_id = $1 AND organization_id = $2 AND id = $3\n           AND deleted_at IS NULL"
+        ));
+        assert!(unpublish_source.contains("FOR UPDATE"));
+        assert_eq!(
+            unpublish_source
+                .matches("p.public_market_source_organization_id = $3")
+                .count(),
+            6,
+            "every clone delete must bind the source organization marker"
+        );
+        assert_eq!(
+            unpublish_source
+                .matches("p.public_market_source_package_id = $4")
+                .count(),
+            6,
+            "every clone delete must bind the source package marker"
+        );
+        assert!(unpublish_source.contains("public_market_public_id = 0"));
+
+        let list_source = source
+            .split("pub async fn list_public_skill_publications")
+            .nth(1)
+            .expect("public publication list exists");
+        let list_source = list_source
+            .split("pub async fn update_skill_package")
+            .next()
+            .expect("public publication list has an end marker");
+        assert!(list_source.contains("WHERE p.tenant_id = $1 AND p.organization_id = $2"));
+        assert!(list_source.contains("p.deleted_at IS NULL AND p.public_market_public_id <> 0"));
+        assert!(!list_source.contains("organization_id = 0"));
     }
 }

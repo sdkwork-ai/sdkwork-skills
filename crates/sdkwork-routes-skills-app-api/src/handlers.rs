@@ -639,9 +639,10 @@ mod package_visibility_tests {
         FeaturedShelfAdminRecord, SkillsRepository, SkillsResult, SkillsService, SkillsServiceError,
     };
     use sdkwork_skills_contract::{
-        SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-        SkillInstallationStatus, SkillLifecycleStatus, SkillPackageSummary, SkillRecord,
-        SkillVisibility, VisibilityPolicyRecord,
+        PublicMarketPublicationRecord, SkillArtifactRecord, SkillCapabilityRecord,
+        SkillCategoryRecord, SkillInstallationRecord, SkillInstallationStatus,
+        SkillLifecycleStatus, SkillPackageSummary, SkillRecord, SkillVisibility,
+        VisibilityPolicyRecord,
     };
     use sdkwork_utils_rust::data_visibility::VisibilityFilter;
     use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -945,6 +946,33 @@ mod package_visibility_tests {
             _source_tenant_id: u64,
             _source_package_id: u64,
         ) -> SkillsResult<SkillPackageRecord> {
+            unused()
+        }
+
+        async fn publish_public_skill_package(
+            &self,
+            _tenant_id: u64,
+            _organization_id: u64,
+            _operator_id: u64,
+            _package_id: u64,
+        ) -> SkillsResult<PublicMarketPublicationRecord> {
+            unused()
+        }
+
+        async fn unpublish_public_skill_package(
+            &self,
+            _tenant_id: u64,
+            _organization_id: u64,
+            _package_id: u64,
+        ) -> SkillsResult<()> {
+            unused()
+        }
+
+        async fn list_public_skill_publications(
+            &self,
+            _tenant_id: u64,
+            _organization_id: u64,
+        ) -> SkillsResult<Vec<PublicMarketPublicationRecord>> {
             unused()
         }
 

@@ -1,7 +1,7 @@
 import { backendApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, FeaturedShelfAdminRecord, FeaturedShelvesPageData, MoveSkillCategoryCommand, SdkWorkCommandData, SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillBulkSetStatusResult, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillPackageSummary, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadedSkillArchive, UploadSkillArchiveCommand, UpsertFeaturedShelfCommand, VisibilityPolicyRecord } from '../types';
+import type { ApplyCategoryTemplateCommand, ApplyDataTemplateCommand, CategoryTemplateApplyResult, CategoryTemplateCatalog, CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, DataTemplateApplyResult, DataTemplateCatalog, FeaturedShelfAdminRecord, FeaturedShelvesPageData, MoveSkillCategoryCommand, PublicMarketPublicationRecord, PublicMarketPublicationsPageData, SdkWorkCommandData, SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillBulkSetStatusResult, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillPackageSummary, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadedSkillArchive, UploadSkillArchiveCommand, UpsertFeaturedShelfCommand, VisibilityPolicyRecord } from '../types';
 
 
 export interface SkillsFeaturedShelvesPublicListParams {
@@ -98,6 +98,25 @@ export class SkillsVisibilityPolicyApi {
   }
 }
 
+export class SkillsSkillCategoriesTemplatesApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** skillCategories.templates.retrieve */
+  async retrieve(requestOptions?: ApiRequestOptions): Promise<CategoryTemplateCatalog> {
+    return this.client.request<CategoryTemplateCatalog>(backendApiPath(`/skill_categories/templates`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
+  }
+
+/** skillCategories.templates.apply */
+  async apply(templateCode: string, body: ApplyCategoryTemplateCommand, requestOptions?: ApiRequestOptions): Promise<CategoryTemplateApplyResult> {
+    return this.client.request<CategoryTemplateApplyResult>(backendApiPath(`/skill_categories/templates/${serializePathParameter(templateCode, { name: 'templateCode', style: 'simple', explode: false })}/apply`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export interface SkillsSkillCategoriesPublicListParams {
   page?: number;
   pageSize?: number;
@@ -146,10 +165,12 @@ export interface SkillsSkillCategoriesListParams {
 export class SkillsSkillCategoriesApi {
   private client: HttpClient;
   public readonly public: SkillsSkillCategoriesPublicApi;
+  public readonly templates: SkillsSkillCategoriesTemplatesApi;
 
   constructor(client: HttpClient) {
     this.client = client;
     this.public = new SkillsSkillCategoriesPublicApi(client);
+    this.templates = new SkillsSkillCategoriesTemplatesApi(client);
   }
 
 
@@ -239,6 +260,25 @@ export class SkillsSkillCapabilitiesApi {
   }
 }
 
+export class SkillsSkillPackagesTemplatesApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** skillPackages.templates.retrieve */
+  async retrieve(requestOptions?: ApiRequestOptions): Promise<DataTemplateCatalog> {
+    return this.client.request<DataTemplateCatalog>(backendApiPath(`/skill_packages/templates`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
+  }
+
+/** skillPackages.templates.apply */
+  async apply(templateCode: string, body: ApplyDataTemplateCommand, requestOptions?: ApiRequestOptions): Promise<DataTemplateApplyResult> {
+    return this.client.request<DataTemplateApplyResult>(backendApiPath(`/skill_packages/templates/${serializePathParameter(templateCode, { name: 'templateCode', style: 'simple', explode: false })}/apply`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export interface SkillsSkillPackagesArtifactsListParams {
   page?: number;
   pageSize?: number;
@@ -312,11 +352,13 @@ export class SkillsSkillPackagesApi {
   private client: HttpClient;
   public readonly summary: SkillsSkillPackagesSummaryApi;
   public readonly artifacts: SkillsSkillPackagesArtifactsApi;
+  public readonly templates: SkillsSkillPackagesTemplatesApi;
 
   constructor(client: HttpClient) {
     this.client = client;
     this.summary = new SkillsSkillPackagesSummaryApi(client);
     this.artifacts = new SkillsSkillPackagesArtifactsApi(client);
+    this.templates = new SkillsSkillPackagesTemplatesApi(client);
   }
 
 
@@ -365,6 +407,33 @@ export class SkillsSkillPackagesApi {
   }
 }
 
+export interface SkillsMarketplacePublicPublicationsListParams {
+  page?: number;
+  pageSize?: number;
+  cursor?: string;
+  q?: string;
+}
+
+export class SkillsMarketplacePublicPublicationsApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** marketplace.public.publications.list */
+  async list(params?: SkillsMarketplacePublicPublicationsListParams, requestOptions?: ApiRequestOptions): Promise<PublicMarketPublicationsPageData> {
+    const query = buildQueryString([
+      { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
+      { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
+      { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<PublicMarketPublicationsPageData>(appendQueryString(backendApiPath(`/skills/public/publications`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+  }
+}
+
 export interface SkillsMarketplacePublicListParams {
   page?: number;
   pageSize?: number;
@@ -376,9 +445,11 @@ export interface SkillsMarketplacePublicListParams {
 
 export class SkillsMarketplacePublicApi {
   private client: HttpClient;
+  public readonly publications: SkillsMarketplacePublicPublicationsApi;
 
   constructor(client: HttpClient) {
     this.client = client;
+    this.publications = new SkillsMarketplacePublicPublicationsApi(client);
   }
 
 
@@ -398,6 +469,16 @@ export class SkillsMarketplacePublicApi {
 /** marketplace.public.import */
   async import(packageId: string, requestOptions?: ApiRequestOptions): Promise<SkillPackageRecord> {
     return this.client.request<SkillPackageRecord>(backendApiPath(`/skills/public/${serializePathParameter(packageId, { name: 'packageId', style: 'simple', explode: false })}/import`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, sdkworkUnwrapKind: 'item' });
+  }
+
+/** marketplace.public.publish */
+  async publish(packageId: string, requestOptions?: ApiRequestOptions): Promise<PublicMarketPublicationRecord> {
+    return this.client.request<PublicMarketPublicationRecord>(backendApiPath(`/skills/public/${serializePathParameter(packageId, { name: 'packageId', style: 'simple', explode: false })}/publish`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, sdkworkUnwrapKind: 'item' });
+  }
+
+/** marketplace.public.unpublish */
+  async unpublish(packageId: string, requestOptions?: ApiRequestOptions): Promise<SdkWorkCommandData> {
+    return this.client.request<SdkWorkCommandData>(backendApiPath(`/skills/public/${serializePathParameter(packageId, { name: 'packageId', style: 'simple', explode: false })}/unpublish`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, sdkworkUnwrapKind: 'command' });
   }
 }
 

@@ -256,6 +256,14 @@ const domainSchemas = {
       deletedAt: optionalTimestamp,
     },
   ),
+  PublicMarketPublicationRecord: strictObject(
+    ["sourceId", "sourceKey", "publicId"],
+    {
+      sourceId: uint64StringProperty(),
+      sourceKey: { type: "string", minLength: 1, maxLength: 128 },
+      publicId: uint64StringProperty(),
+    },
+  ),
   SkillArtifactRecord: strictObject(
     [
       "id", "uuid", "tenantId", "packageId", "versionLabel", "source",
@@ -585,6 +593,143 @@ const domainSchemas = {
       description: "Optional category-type narrowing; omitted flips every category type of the tenant.",
     },
   }),
+  CategoryTemplateIndustryRecord: strictObject(["industryCode", "name", "nameEn", "sortOrder"], {
+    industryCode: { type: "string", minLength: 1, maxLength: 128 },
+    name: { type: "string", minLength: 1, maxLength: 255 },
+    nameEn: { type: "string", minLength: 1, maxLength: 255 },
+    sortOrder: { type: "integer", format: "int32" },
+  }),
+  CategoryTemplateNodeRecord: strictObject(
+    ["code", "parentCode", "name", "nameEn", "description", "descriptionEn", "sortOrder", "iconRef", "tags"],
+    {
+      code: { type: "string", minLength: 1, maxLength: 128 },
+      parentCode: nullable({ type: "string", minLength: 1, maxLength: 128 }),
+      name: { type: "string", minLength: 1, maxLength: 255 },
+      nameEn: { type: "string", minLength: 1, maxLength: 255 },
+      description: nullable({ type: "string", maxLength: 2000 }),
+      descriptionEn: nullable({ type: "string", maxLength: 2000 }),
+      sortOrder: { type: "integer", format: "int32" },
+      iconRef: nullable({ type: "string", maxLength: 512 }),
+      tags: { type: "array", items: { type: "string" }, default: [] },
+    },
+  ),
+  CategoryTemplateRecord: strictObject(
+    [
+      "templateCode", "industryCode", "industryName", "industryNameEn", "name", "nameEn",
+      "description", "descriptionEn", "version", "sortOrder", "quickStart", "nodeCount",
+      "maxDepth", "nodes",
+    ],
+    {
+      templateCode: { type: "string", minLength: 1, maxLength: 128 },
+      industryCode: { type: "string", minLength: 1, maxLength: 128 },
+      industryName: { type: "string", minLength: 1, maxLength: 255 },
+      industryNameEn: { type: "string", minLength: 1, maxLength: 255 },
+      name: { type: "string", minLength: 1, maxLength: 255 },
+      nameEn: { type: "string", minLength: 1, maxLength: 255 },
+      description: { type: "string", minLength: 1 },
+      descriptionEn: { type: "string", minLength: 1 },
+      version: { type: "string", minLength: 1, maxLength: 64 },
+      sortOrder: { type: "integer", format: "int32" },
+      quickStart: { type: "boolean" },
+      nodeCount: { type: "integer", format: "int32", minimum: 0 },
+      maxDepth: { type: "integer", format: "int32", minimum: 1, maximum: 5 },
+      nodes: { type: "array", items: { $ref: "#/components/schemas/CategoryTemplateNodeRecord" } },
+    },
+  ),
+  CategoryTemplateCatalog: strictObject(
+    ["catalogVersion", "updatedAt", "industries", "templates"],
+    {
+      catalogVersion: { type: "string", minLength: 1, maxLength: 64 },
+      updatedAt: timestamp,
+      industries: { type: "array", items: { $ref: "#/components/schemas/CategoryTemplateIndustryRecord" } },
+      templates: { type: "array", items: { $ref: "#/components/schemas/CategoryTemplateRecord" } },
+    },
+  ),
+  ApplyCategoryTemplateCommand: strictObject([], {
+    locale: {
+      type: "string",
+      enum: ["zh-CN", "en-US"],
+      description: "Language of the created category names and descriptions; defaults to zh-CN.",
+    },
+  }),
+  CategoryTemplateApplyResult: strictObject(
+    [
+      "templateCode", "templateVersion", "industryCode", "createdCount", "reusedCount",
+      "totalCount", "items",
+    ],
+    {
+      templateCode: { type: "string", minLength: 1, maxLength: 128 },
+      templateVersion: { type: "string", minLength: 1, maxLength: 64 },
+      industryCode: { type: "string", minLength: 1, maxLength: 128 },
+      createdCount: { type: "integer", format: "int32", minimum: 0 },
+      reusedCount: { type: "integer", format: "int32", minimum: 0 },
+      totalCount: { type: "integer", format: "int32", minimum: 0 },
+      items: { type: "array", items: { $ref: "#/components/schemas/SkillCategoryRecord" } },
+    },
+  ),
+  DataTemplateItemRecord: strictObject(
+    ["itemCode", "categoryCode", "name", "nameEn", "description", "descriptionEn", "tags", "sortOrder"],
+    {
+      itemCode: { type: "string", minLength: 1, maxLength: 128 },
+      categoryCode: { type: "string", minLength: 1, maxLength: 128 },
+      name: { type: "string", minLength: 1, maxLength: 255 },
+      nameEn: { type: "string", minLength: 1, maxLength: 255 },
+      description: { type: "string", minLength: 1, maxLength: 2000 },
+      descriptionEn: { type: "string", minLength: 1, maxLength: 2000 },
+      tags: { type: "array", items: { type: "string" }, default: [] },
+      sortOrder: { type: "integer", format: "int32" },
+    },
+  ),
+  DataTemplateRecord: strictObject(
+    [
+      "templateCode", "industryCode", "industryName", "industryNameEn", "name", "nameEn",
+      "description", "descriptionEn", "version", "sortOrder", "quickStart",
+      "requiredCategoryCodes", "itemCount", "items",
+    ],
+    {
+      templateCode: { type: "string", minLength: 1, maxLength: 128 },
+      industryCode: { type: "string", minLength: 1, maxLength: 128 },
+      industryName: { type: "string", minLength: 1, maxLength: 255 },
+      industryNameEn: { type: "string", minLength: 1, maxLength: 255 },
+      name: { type: "string", minLength: 1, maxLength: 255 },
+      nameEn: { type: "string", minLength: 1, maxLength: 255 },
+      description: { type: "string", minLength: 1 },
+      descriptionEn: { type: "string", minLength: 1 },
+      version: { type: "string", minLength: 1, maxLength: 64 },
+      sortOrder: { type: "integer", format: "int32" },
+      quickStart: { type: "boolean" },
+      requiredCategoryCodes: { type: "array", items: { type: "string" } },
+      itemCount: { type: "integer", format: "int32", minimum: 0 },
+      items: { type: "array", items: { $ref: "#/components/schemas/DataTemplateItemRecord" } },
+    },
+  ),
+  DataTemplateCatalog: strictObject(
+    ["catalogVersion", "updatedAt", "industries", "templates"],
+    {
+      catalogVersion: { type: "string", minLength: 1, maxLength: 64 },
+      updatedAt: timestamp,
+      industries: { type: "array", items: { $ref: "#/components/schemas/CategoryTemplateIndustryRecord" } },
+      templates: { type: "array", items: { $ref: "#/components/schemas/DataTemplateRecord" } },
+    },
+  ),
+  ApplyDataTemplateCommand: strictObject([], {
+    locale: {
+      type: "string",
+      enum: ["zh-CN", "en-US"],
+      description: "Language of the created data records; defaults to zh-CN.",
+    },
+  }),
+  DataTemplateApplyResult: strictObject(
+    ["templateCode", "templateVersion", "industryCode", "createdCount", "reusedCount", "totalCount"],
+    {
+      templateCode: { type: "string", minLength: 1, maxLength: 128 },
+      templateVersion: { type: "string", minLength: 1, maxLength: 64 },
+      industryCode: { type: "string", minLength: 1, maxLength: 128 },
+      createdCount: { type: "integer", format: "int32", minimum: 0 },
+      reusedCount: { type: "integer", format: "int32", minimum: 0 },
+      totalCount: { type: "integer", format: "int32", minimum: 0 },
+    },
+  ),
   SkillBulkSetStatusResult: strictObject(["updatedCount", "sourceStatus", "targetStatus"], {
     updatedCount: {
       type: "integer",
@@ -902,6 +1047,7 @@ const backendSchemas = {
   ),
   SkillRecord: domainSchemas.SkillRecord,
   SkillPackageRecord: domainSchemas.SkillPackageRecord,
+  PublicMarketPublicationRecord: domainSchemas.PublicMarketPublicationRecord,
   SkillPackageSummary: strictObject(
     ["total", "active", "disabled", "featured"],
     {
@@ -934,6 +1080,73 @@ const backendSchemas = {
   MoveSkillCategoryCommand: domainSchemas.MoveSkillCategoryCommand,
   SetSkillPackagesStatusCommand: domainSchemas.SetSkillPackagesStatusCommand,
   SetSkillCategoriesStatusCommand: domainSchemas.SetSkillCategoriesStatusCommand,
+  CategoryTemplateIndustryRecord: domainSchemas.CategoryTemplateIndustryRecord,
+  CategoryTemplateNodeRecord: domainSchemas.CategoryTemplateNodeRecord,
+  CategoryTemplateRecord: domainSchemas.CategoryTemplateRecord,
+  CategoryTemplateCatalog: domainSchemas.CategoryTemplateCatalog,
+  CategoryTemplateCatalogResponse: {
+    allOf: [
+      { $ref: "#/components/schemas/SdkWorkApiResponse" },
+      {
+        type: "object",
+        required: ["data"],
+        properties: {
+          data: strictObject(["item"], {
+            item: { $ref: "#/components/schemas/CategoryTemplateCatalog" },
+          }),
+        },
+      },
+    ],
+  },
+  ApplyCategoryTemplateCommand: domainSchemas.ApplyCategoryTemplateCommand,
+  CategoryTemplateApplyResult: domainSchemas.CategoryTemplateApplyResult,
+  CategoryTemplateApplyResultResponse: {
+    allOf: [
+      { $ref: "#/components/schemas/SdkWorkApiResponse" },
+      {
+        type: "object",
+        required: ["data"],
+        properties: {
+          data: strictObject(["item"], {
+            item: { $ref: "#/components/schemas/CategoryTemplateApplyResult" },
+          }),
+        },
+      },
+    ],
+  },
+  DataTemplateItemRecord: domainSchemas.DataTemplateItemRecord,
+  DataTemplateRecord: domainSchemas.DataTemplateRecord,
+  DataTemplateCatalog: domainSchemas.DataTemplateCatalog,
+  DataTemplateCatalogResponse: {
+    allOf: [
+      { $ref: "#/components/schemas/SdkWorkApiResponse" },
+      {
+        type: "object",
+        required: ["data"],
+        properties: {
+          data: strictObject(["item"], {
+            item: { $ref: "#/components/schemas/DataTemplateCatalog" },
+          }),
+        },
+      },
+    ],
+  },
+  ApplyDataTemplateCommand: domainSchemas.ApplyDataTemplateCommand,
+  DataTemplateApplyResult: domainSchemas.DataTemplateApplyResult,
+  DataTemplateApplyResultResponse: {
+    allOf: [
+      { $ref: "#/components/schemas/SdkWorkApiResponse" },
+      {
+        type: "object",
+        required: ["data"],
+        properties: {
+          data: strictObject(["item"], {
+            item: { $ref: "#/components/schemas/DataTemplateApplyResult" },
+          }),
+        },
+      },
+    ],
+  },
   SkillBulkSetStatusResult: domainSchemas.SkillBulkSetStatusResult,
   SkillBulkSetStatusResponse: {
     allOf: [
@@ -970,6 +1183,8 @@ const backendSchemas = {
   ...registerResourceSchemas("SkillVisibilityPolicy", "VisibilityPolicyRecord"),
   ...registerListSchemas("FeaturedShelves", "FeaturedShelfAdminRecord"),
   ...registerResourceSchemas("FeaturedShelf", "FeaturedShelfAdminRecord"),
+  ...registerListSchemas("PublicMarketPublications", "PublicMarketPublicationRecord"),
+  ...registerResourceSchemas("PublicMarketPublication", "PublicMarketPublicationRecord"),
 };
 
 function listResponse(name) {
@@ -1065,6 +1280,12 @@ const PUBLIC_FEATURED_SHELF_LIST_DESCRIPTION =
   "Public-market featured shelf read under the declared base-data tenant-global fallback (API_SPEC.md section 10.4.2, specs/organization-global-fallback.json): the verified tenant is bound server-side and only the tenant-global tier (tenant_id = verified tenant, organization_id = 0) the TENANT login curates is returned, so an ORGANIZATION login browses the same public shelves without widening into another organization or tenant. The caller organization's own shelves are never returned by this read.";
 const PUBLIC_FEATURED_SHELF_IMPORT_DESCRIPTION =
   "Clones one public-market featured shelf into the caller's organization under the same shelf code, copying its title, description, artwork, sort order, visibility and role audience. Members are remapped to the organization's own package keys: existing organization packages are reused, missing members whose public-market package is active are cloned into the organization first, and unresolvable members are dropped (the shelf must keep its kind's member rule); a shelf code already owned by the organization conflicts (409). The write binds the resolved organization exactly and never mutates a public row. A TENANT login is rejected with 40304.";
+const PUBLIC_PUBLISH_DESCRIPTION =
+  "Publishes one organization-owned skill package into the verified tenant's shared public-market bucket (tenant_id = verified tenant, organization_id = 0) as a new tenant-global public clone in one transaction, and returns the source-to-clone publication record. The source package must be active with a published artifact (400 otherwise) and must not already be published (409); a tenant-global package or definition whose packageKey, code, or skillKey collides is a conflict (409). The clone is Active, Public, unfeatured, sort weight 0, version 1, owned by the operator; every non-yanked artifact and its capability bindings copy verbatim, role grants copy and set roleRestricted, and source category codes copy only where the tenant-global public tier has an active matching category row (organization-only categories are skipped). The clone's definition is published/approved/enabled so it is visible through marketplace.public.list. This explicit publication write binds a non-zero organization: a TENANT login is rejected with 40304.";
+const PUBLIC_UNPUBLISH_DESCRIPTION =
+  "Withdraws one organization package's derived public-market clone from the verified tenant's tenant-global bucket (organization_id = 0) in one transaction. The source package itself is untouched; the clone's artifacts and capability bindings, category bindings, definition row, visibility grants and package row are hard-deleted only when the tenant, public bucket, recorded clone id and both source markers match, and the source publication marker is cleared. A source package with no active publication, or one outside the caller's exact organization scope, is 404. A TENANT login is rejected with 40304.";
+const PUBLIC_PUBLICATIONS_DESCRIPTION =
+  "Lists the active public-market publications of the caller's exact non-zero organization scope (live source rows with a non-zero public clone id), returning sourceId, sourceKey (the source packageKey) and publicId (the tenant-global clone id). The read binds the resolved tenant and organization exactly and never reads the tenant-global bucket as a fallback.";
 const CATALOG_REFERENCE_READ_DESCRIPTION =
   "Two-tier read of shared base reference data: an ORGANIZATION login receives its own organization rows plus the read-only tenant-global organization_id = 0 and platform-global tenant_id = 0 rows; a TENANT login receives only the tenant-global and platform-global rows. Every record carries tenantId and organizationId so the tiers stay distinguishable; only the caller's own organization rows are mutable and inherited rows are rejected with 40304 (organization scope) or 40303 (tenant scope).";
 
@@ -1091,6 +1312,9 @@ const backendRoutes = [
   route("get", "/backend/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skills/public", "marketplace.public.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read", { description: PUBLIC_MARKET_DESCRIPTION }),
   route("post", "/backend/v3/api/skills/public/{packageId}/import", "marketplace.public.import", resourceResponse("SkillPackage"), [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage", { description: PUBLIC_IMPORT_DESCRIPTION }),
+  route("post", "/backend/v3/api/skills/public/{packageId}/publish", "marketplace.public.publish", resourceResponse("PublicMarketPublication"), [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage", { description: PUBLIC_PUBLISH_DESCRIPTION }),
+  route("post", "/backend/v3/api/skills/public/{packageId}/unpublish", "marketplace.public.unpublish", { $ref: "#/components/schemas/SdkWorkCommandResponse" }, [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage", { rateLimitTier: "auth_critical", description: PUBLIC_UNPUBLISH_DESCRIPTION }),
+  route("get", "/backend/v3/api/skills/public/publications", "marketplace.public.publications.list", listResponse("PublicMarketPublications"), listQueryParameters(), null, "skills.packages.manage", { description: PUBLIC_PUBLICATIONS_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), [...catalogListParameters(), lifecycleStatusParameter()], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_packages/summary", "skillPackages.summary.retrieve", { $ref: "#/components/schemas/SkillPackageSummaryResponse" }, [...catalogFilterParameters(), lifecycleStatusParameter()], null, "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_packages/bulk_status", "skillPackages.bulkStatus", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillPackagesStatusCommand", "skills.packages.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
@@ -1108,6 +1332,10 @@ const backendRoutes = [
   route("get", "/backend/v3/api/skill_categories", "skillCategories.list", listResponse("SkillCategories"), [...categoryListParameters(), categoryStatusParameter()], null, "skills.categories.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_categories/public", "skillCategories.public.list", listResponse("SkillCategories"), [...categoryListParameters(), categoryStatusParameter()], null, "skills.categories.manage", { description: PUBLIC_CATEGORY_LIST_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_categories/public/{categoryId}/import", "skillCategories.public.import", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage", { description: PUBLIC_CATEGORY_IMPORT_DESCRIPTION }),
+  route("get", "/backend/v3/api/skill_categories/templates", "skillCategories.templates.retrieve", { $ref: "#/components/schemas/CategoryTemplateCatalogResponse" }, [], null, "skills.categories.manage", { description: "Returns the backend-maintained, versioned industry category template catalog. Each template carries its ordered parent-first category tree and preview counts; the catalog is read-only reference data available to both TENANT and ORGANIZATION logins." }),
+  route("post", "/backend/v3/api/skill_categories/templates/{templateCode}/apply", "skillCategories.templates.apply", { $ref: "#/components/schemas/CategoryTemplateApplyResultResponse" }, [pathParam("templateCode", { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]{0,127}$" })], "ApplyCategoryTemplateCommand", "skills.categories.manage", { description: "Initializes one backend-maintained industry category template into the caller's exact login scope (tenant-global organizationId = 0 for TENANT; the caller organization for ORGANIZATION). Parent categories are created before children; an existing category code in the scope is reused untouched so re-applying is idempotent and never overwrites operator customizations. The created/reused category records are returned in template order." }),
+  route("get", "/backend/v3/api/skill_packages/templates", "skillPackages.templates.retrieve", { $ref: "#/components/schemas/DataTemplateCatalogResponse" }, [], null, "skills.packages.manage", { description: "Returns the backend-maintained, versioned industry skill-package data template catalog. Each template names the required category codes, its items refer to those configured categories, and creation is only allowed after the matching category template exists." }),
+  route("post", "/backend/v3/api/skill_packages/templates/{templateCode}/apply", "skillPackages.templates.apply", { $ref: "#/components/schemas/DataTemplateApplyResultResponse" }, [pathParam("templateCode", { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]{0,127}$" })], "ApplyDataTemplateCommand", "skills.packages.manage", { description: "Initializes one backend-maintained industry data template into the caller's exact login scope. The matching industry category template MUST already be initialized; missing prerequisite category codes fail before any package is written. Existing package keys are reused untouched, making repeated applies idempotent." }),
   route("post", "/backend/v3/api/skill_categories/bulk_status", "skillCategories.bulkStatus", { $ref: "#/components/schemas/SkillBulkSetStatusResponse" }, [], "SetSkillCategoriesStatusCommand", "skills.categories.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_categories", "skillCategories.create", resourceResponse("SkillCategory"), [], "CreateSkillCategoryCommand", "skills.categories.manage", { successStatus: 201, description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_categories/{categoryId}", "skillCategories.retrieve", resourceResponse("SkillCategory"), [pathParam("categoryId", uint64StringProperty())], null, "skills.categories.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),

@@ -142,6 +142,18 @@ pub struct SkillPackageRecord {
     pub deleted_at: Option<String>,
 }
 
+/// Result of one organization package's public-market publication: the source
+/// package identity plus the active tenant-global public clone id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicMarketPublicationRecord {
+    #[serde(with = "sdkwork_utils_rust::serde_uint64")]
+    pub source_id: u64,
+    pub source_key: String,
+    #[serde(with = "sdkwork_utils_rust::serde_uint64")]
+    pub public_id: u64,
+}
+
 /// Tenant-and-organization scoped aggregate of the backend-admin package
 /// catalog under the filters the caller supplied.
 ///

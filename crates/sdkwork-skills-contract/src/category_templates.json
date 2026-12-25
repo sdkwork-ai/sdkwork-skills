@@ -1,0 +1,1679 @@
+{
+  "catalogVersion": "2026.12.1",
+  "updatedAt": "2026-12-25T00:00:00Z",
+  "industries": [
+    {
+      "industryCode": "general",
+      "name": "通用企业",
+      "nameEn": "General Enterprise",
+      "sortOrder": 10
+    },
+    {
+      "industryCode": "internet-tech",
+      "name": "互联网科技",
+      "nameEn": "Internet & Technology",
+      "sortOrder": 20
+    },
+    {
+      "industryCode": "manufacturing",
+      "name": "制造业",
+      "nameEn": "Manufacturing",
+      "sortOrder": 30
+    },
+    {
+      "industryCode": "retail-ecommerce",
+      "name": "零售电商",
+      "nameEn": "Retail & E-commerce",
+      "sortOrder": 40
+    },
+    {
+      "industryCode": "healthcare",
+      "name": "医疗健康",
+      "nameEn": "Healthcare",
+      "sortOrder": 50
+    },
+    {
+      "industryCode": "professional-services",
+      "name": "专业服务",
+      "nameEn": "Professional Services",
+      "sortOrder": 60
+    },
+    {
+      "industryCode": "finance",
+      "name": "金融",
+      "nameEn": "Finance",
+      "sortOrder": 70
+    },
+    {
+      "industryCode": "education",
+      "name": "教育",
+      "nameEn": "Education",
+      "sortOrder": 80
+    },
+    {
+      "industryCode": "construction-real-estate",
+      "name": "建筑地产",
+      "nameEn": "Construction & Real Estate",
+      "sortOrder": 90
+    },
+    {
+      "industryCode": "logistics",
+      "name": "物流运输",
+      "nameEn": "Logistics & Transportation",
+      "sortOrder": 100
+    },
+    {
+      "industryCode": "hospitality-tourism",
+      "name": "住宿餐饮与文旅",
+      "nameEn": "Hospitality & Tourism",
+      "sortOrder": 110
+    },
+    {
+      "industryCode": "media-culture",
+      "name": "文化传媒",
+      "nameEn": "Media & Culture",
+      "sortOrder": 120
+    },
+    {
+      "industryCode": "energy-environment",
+      "name": "能源环保",
+      "nameEn": "Energy & Environment",
+      "sortOrder": 130
+    },
+    {
+      "industryCode": "agriculture-forestry-fishery",
+      "name": "农林牧渔",
+      "nameEn": "Agriculture, Forestry & Fishery",
+      "sortOrder": 140
+    },
+    {
+      "industryCode": "scientific-research",
+      "name": "科学研究",
+      "nameEn": "Scientific Research",
+      "sortOrder": 150
+    }
+  ],
+  "templates": [
+    {
+      "templateCode": "skills-general",
+      "industryCode": "general",
+      "industryName": "通用企业",
+      "industryNameEn": "General Enterprise",
+      "name": "通用企业技能分类模板",
+      "nameEn": "General Enterprise Skill Taxonomy",
+      "description": "按办公与文档、研发与技术、数据与洞察、市场与增长、设计与创意组织的通用企业技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "General Enterprise 技能 taxonomy organized around Office & Documents, Engineering & Technology, Data & Insights, Marketing & Growth, Design & Creative; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 0,
+      "quickStart": false,
+      "nodeCount": 15,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-general-office",
+          "parentCode": null,
+          "name": "办公与文档",
+          "nameEn": "Office & Documents",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-general-office-docs",
+          "parentCode": "skill-general-office",
+          "name": "文档处理",
+          "nameEn": "Document Processing",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-general-office-sheets",
+          "parentCode": "skill-general-office",
+          "name": "表格分析",
+          "nameEn": "Spreadsheet Analysis",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-general-engineering",
+          "parentCode": null,
+          "name": "研发与技术",
+          "nameEn": "Engineering & Technology",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-general-engineering-coding",
+          "parentCode": "skill-general-engineering",
+          "name": "代码开发",
+          "nameEn": "Code Development",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-general-engineering-testing",
+          "parentCode": "skill-general-engineering",
+          "name": "测试运维",
+          "nameEn": "Testing & Operations",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-general-data",
+          "parentCode": null,
+          "name": "数据与洞察",
+          "nameEn": "Data & Insights",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-general-data-analysis",
+          "parentCode": "skill-general-data",
+          "name": "数据分析",
+          "nameEn": "Data Analysis",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-general-data-charts",
+          "parentCode": "skill-general-data",
+          "name": "可视化报告",
+          "nameEn": "Visualization & Reports",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-general-marketing",
+          "parentCode": null,
+          "name": "市场与增长",
+          "nameEn": "Marketing & Growth",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-general-marketing-content",
+          "parentCode": "skill-general-marketing",
+          "name": "内容营销",
+          "nameEn": "Content Marketing",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-general-marketing-ads",
+          "parentCode": "skill-general-marketing",
+          "name": "投放分析",
+          "nameEn": "Campaign Analytics",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-general-design",
+          "parentCode": null,
+          "name": "设计与创意",
+          "nameEn": "Design & Creative",
+          "sortOrder": 50
+        },
+        {
+          "code": "skill-general-design-graphics",
+          "parentCode": "skill-general-design",
+          "name": "平面设计",
+          "nameEn": "Graphic Design",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-general-design-media",
+          "parentCode": "skill-general-design",
+          "name": "音视频创作",
+          "nameEn": "Audio & Video Creation",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-general-quickstart",
+      "industryCode": "general",
+      "industryName": "通用企业",
+      "industryNameEn": "General Enterprise",
+      "name": "快速落地精简技能分类模板",
+      "nameEn": "Quick-start Lean Skill Taxonomy",
+      "description": "4 个一级分类开箱即用，适合首次落地或小团队快速启用，后续可按需继续细分。",
+      "descriptionEn": "Four ready-to-use root categories for a fast first rollout or a small team; refine into subcategories later as needed.",
+      "version": "1.0.0",
+      "sortOrder": 1,
+      "quickStart": true,
+      "nodeCount": 4,
+      "maxDepth": 1,
+      "nodes": [
+        {
+          "code": "skill-general-quick-docs",
+          "parentCode": null,
+          "name": "文档与写作",
+          "nameEn": "Documents & Writing",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-general-quick-data",
+          "parentCode": null,
+          "name": "数据分析",
+          "nameEn": "Data Analysis",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-general-quick-dev",
+          "parentCode": null,
+          "name": "研发辅助",
+          "nameEn": "Developer Assistance",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-general-quick-marketing",
+          "parentCode": null,
+          "name": "营销增长",
+          "nameEn": "Marketing & Growth",
+          "sortOrder": 40
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-internet-tech",
+      "industryCode": "internet-tech",
+      "industryName": "互联网科技",
+      "industryNameEn": "Internet & Technology",
+      "name": "互联网科技技能分类模板",
+      "nameEn": "Internet & Technology Skill Taxonomy",
+      "description": "按研发效能、产品与体验、数据与智能、增长与运营组织的互联网科技技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Internet & Technology 技能 taxonomy organized around Engineering Productivity, Product & Experience, Data & AI, Growth & Operations; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 10,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-internet-tech-engineering",
+          "parentCode": null,
+          "name": "研发效能",
+          "nameEn": "Engineering Productivity",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-internet-tech-engineering-coding",
+          "parentCode": "skill-internet-tech-engineering",
+          "name": "代码生成",
+          "nameEn": "Code Generation",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-internet-tech-engineering-quality",
+          "parentCode": "skill-internet-tech-engineering",
+          "name": "质量与运维",
+          "nameEn": "Quality & Operations",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-internet-tech-product",
+          "parentCode": null,
+          "name": "产品与体验",
+          "nameEn": "Product & Experience",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-internet-tech-product-requirements",
+          "parentCode": "skill-internet-tech-product",
+          "name": "需求分析",
+          "nameEn": "Requirement Analysis",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-internet-tech-product-ux",
+          "parentCode": "skill-internet-tech-product",
+          "name": "原型与设计",
+          "nameEn": "Prototyping & Design",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-internet-tech-data-ai",
+          "parentCode": null,
+          "name": "数据与智能",
+          "nameEn": "Data & AI",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-internet-tech-data-ai-data-engineering",
+          "parentCode": "skill-internet-tech-data-ai",
+          "name": "数据工程",
+          "nameEn": "Data Engineering",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-internet-tech-data-ai-model-eval",
+          "parentCode": "skill-internet-tech-data-ai",
+          "name": "模型与评测",
+          "nameEn": "Models & Evaluation",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-internet-tech-growth",
+          "parentCode": null,
+          "name": "增长与运营",
+          "nameEn": "Growth & Operations",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-internet-tech-growth-user-growth",
+          "parentCode": "skill-internet-tech-growth",
+          "name": "用户增长",
+          "nameEn": "User Growth",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-internet-tech-growth-community",
+          "parentCode": "skill-internet-tech-growth",
+          "name": "内容社区",
+          "nameEn": "Content & Community",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-manufacturing",
+      "industryCode": "manufacturing",
+      "industryName": "制造业",
+      "industryNameEn": "Manufacturing",
+      "name": "制造业技能分类模板",
+      "nameEn": "Manufacturing Skill Taxonomy",
+      "description": "按生产制造、质量精益、设备维护、供应链采购组织的制造业技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Manufacturing 技能 taxonomy organized around Production, Quality & Lean, Equipment Maintenance, Supply Chain & Procurement; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 20,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-manufacturing-production",
+          "parentCode": null,
+          "name": "生产制造",
+          "nameEn": "Production",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-manufacturing-production-process",
+          "parentCode": "skill-manufacturing-production",
+          "name": "工艺规划",
+          "nameEn": "Process Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-manufacturing-production-scheduling",
+          "parentCode": "skill-manufacturing-production",
+          "name": "排产调度",
+          "nameEn": "Production Scheduling",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-manufacturing-quality",
+          "parentCode": null,
+          "name": "质量精益",
+          "nameEn": "Quality & Lean",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-manufacturing-quality-inspection",
+          "parentCode": "skill-manufacturing-quality",
+          "name": "质量检验",
+          "nameEn": "Quality Inspection",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-manufacturing-quality-improvement",
+          "parentCode": "skill-manufacturing-quality",
+          "name": "持续改进",
+          "nameEn": "Continuous Improvement",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-manufacturing-equipment",
+          "parentCode": null,
+          "name": "设备维护",
+          "nameEn": "Equipment Maintenance",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-manufacturing-equipment-inspection",
+          "parentCode": "skill-manufacturing-equipment",
+          "name": "点检维保",
+          "nameEn": "Inspection & Maintenance",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-manufacturing-equipment-diagnosis",
+          "parentCode": "skill-manufacturing-equipment",
+          "name": "故障诊断",
+          "nameEn": "Fault Diagnosis",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-manufacturing-supply-chain",
+          "parentCode": null,
+          "name": "供应链采购",
+          "nameEn": "Supply Chain & Procurement",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-manufacturing-supply-chain-inventory",
+          "parentCode": "skill-manufacturing-supply-chain",
+          "name": "库存计划",
+          "nameEn": "Inventory Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-manufacturing-supply-chain-suppliers",
+          "parentCode": "skill-manufacturing-supply-chain",
+          "name": "供应商协同",
+          "nameEn": "Supplier Collaboration",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-retail-ecommerce",
+      "industryCode": "retail-ecommerce",
+      "industryName": "零售电商",
+      "industryNameEn": "Retail & E-commerce",
+      "name": "零售电商技能分类模板",
+      "nameEn": "Retail & E-commerce Skill Taxonomy",
+      "description": "按商品运营、营销投放、店铺服务、履约数据组织的零售电商技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Retail & E-commerce 技能 taxonomy organized around Merchandising, Marketing & Ads, Store Service, Fulfillment & Data; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 30,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-retail-ecommerce-merchandise",
+          "parentCode": null,
+          "name": "商品运营",
+          "nameEn": "Merchandising",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-retail-ecommerce-merchandise-selection",
+          "parentCode": "skill-retail-ecommerce-merchandise",
+          "name": "选品分析",
+          "nameEn": "Product Selection",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-retail-ecommerce-merchandise-content",
+          "parentCode": "skill-retail-ecommerce-merchandise",
+          "name": "商品内容",
+          "nameEn": "Product Content",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-retail-ecommerce-marketing",
+          "parentCode": null,
+          "name": "营销投放",
+          "nameEn": "Marketing & Ads",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-retail-ecommerce-marketing-campaign",
+          "parentCode": "skill-retail-ecommerce-marketing",
+          "name": "活动策划",
+          "nameEn": "Campaign Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-retail-ecommerce-marketing-ad-optimization",
+          "parentCode": "skill-retail-ecommerce-marketing",
+          "name": "广告优化",
+          "nameEn": "Ad Optimization",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-retail-ecommerce-service",
+          "parentCode": null,
+          "name": "店铺服务",
+          "nameEn": "Store Service",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-retail-ecommerce-service-customer-service",
+          "parentCode": "skill-retail-ecommerce-service",
+          "name": "客服话术",
+          "nameEn": "Customer Service Scripts",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-retail-ecommerce-service-after-sales",
+          "parentCode": "skill-retail-ecommerce-service",
+          "name": "售后处理",
+          "nameEn": "After-sales Handling",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-retail-ecommerce-fulfillment",
+          "parentCode": null,
+          "name": "履约数据",
+          "nameEn": "Fulfillment & Data",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-retail-ecommerce-fulfillment-replenishment",
+          "parentCode": "skill-retail-ecommerce-fulfillment",
+          "name": "库存补货",
+          "nameEn": "Inventory Replenishment",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-retail-ecommerce-fulfillment-business-analysis",
+          "parentCode": "skill-retail-ecommerce-fulfillment",
+          "name": "经营分析",
+          "nameEn": "Business Analysis",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-healthcare",
+      "industryCode": "healthcare",
+      "industryName": "医疗健康",
+      "industryNameEn": "Healthcare",
+      "name": "医疗健康技能分类模板",
+      "nameEn": "Healthcare Skill Taxonomy",
+      "description": "按临床辅助、护理康复、医技药事、质控科研组织的医疗健康技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Healthcare 技能 taxonomy organized around Clinical Support, Nursing & Rehabilitation, Medical Technology & Pharmacy, Quality Control & Research; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 40,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-healthcare-clinical",
+          "parentCode": null,
+          "name": "临床辅助",
+          "nameEn": "Clinical Support",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-healthcare-clinical-records",
+          "parentCode": "skill-healthcare-clinical",
+          "name": "病历整理",
+          "nameEn": "Medical Records",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-healthcare-clinical-guidelines",
+          "parentCode": "skill-healthcare-clinical",
+          "name": "指南检索",
+          "nameEn": "Guideline Lookup",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-healthcare-nursing",
+          "parentCode": null,
+          "name": "护理康复",
+          "nameEn": "Nursing & Rehabilitation",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-healthcare-nursing-care-plan",
+          "parentCode": "skill-healthcare-nursing",
+          "name": "护理计划",
+          "nameEn": "Care Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-healthcare-nursing-rehab-guidance",
+          "parentCode": "skill-healthcare-nursing",
+          "name": "康复指导",
+          "nameEn": "Rehabilitation Guidance",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-healthcare-medical-tech",
+          "parentCode": null,
+          "name": "医技药事",
+          "nameEn": "Medical Technology & Pharmacy",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-healthcare-medical-tech-imaging",
+          "parentCode": "skill-healthcare-medical-tech",
+          "name": "影像辅助",
+          "nameEn": "Imaging Assistance",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-healthcare-medical-tech-medication",
+          "parentCode": "skill-healthcare-medical-tech",
+          "name": "用药核对",
+          "nameEn": "Medication Review",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-healthcare-quality-research",
+          "parentCode": null,
+          "name": "质控科研",
+          "nameEn": "Quality Control & Research",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-healthcare-quality-research-quality-control",
+          "parentCode": "skill-healthcare-quality-research",
+          "name": "质控检查",
+          "nameEn": "Quality Control Checks",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-healthcare-quality-research-literature",
+          "parentCode": "skill-healthcare-quality-research",
+          "name": "文献研究",
+          "nameEn": "Literature Research",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-professional-services",
+      "industryCode": "professional-services",
+      "industryName": "专业服务",
+      "industryNameEn": "Professional Services",
+      "name": "专业服务技能分类模板",
+      "nameEn": "Professional Services Skill Taxonomy",
+      "description": "按咨询方案、法务合规、财税审计、客户交付组织的专业服务技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Professional Services 技能 taxonomy organized around Consulting & Solutions, Legal & Compliance, Finance, Tax & Audit, Client Delivery; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 50,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-professional-services-consulting",
+          "parentCode": null,
+          "name": "咨询方案",
+          "nameEn": "Consulting & Solutions",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-professional-services-consulting-research",
+          "parentCode": "skill-professional-services-consulting",
+          "name": "调研分析",
+          "nameEn": "Research & Analysis",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-professional-services-consulting-proposals",
+          "parentCode": "skill-professional-services-consulting",
+          "name": "方案撰写",
+          "nameEn": "Proposal Writing",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-professional-services-legal",
+          "parentCode": null,
+          "name": "法务合规",
+          "nameEn": "Legal & Compliance",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-professional-services-legal-contract-review",
+          "parentCode": "skill-professional-services-legal",
+          "name": "合同审查",
+          "nameEn": "Contract Review",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-professional-services-legal-regulation-search",
+          "parentCode": "skill-professional-services-legal",
+          "name": "法规检索",
+          "nameEn": "Regulation Lookup",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-professional-services-finance-tax",
+          "parentCode": null,
+          "name": "财税审计",
+          "nameEn": "Finance, Tax & Audit",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-professional-services-finance-tax-financial-analysis",
+          "parentCode": "skill-professional-services-finance-tax",
+          "name": "财务分析",
+          "nameEn": "Financial Analysis",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-professional-services-finance-tax-audit-workpapers",
+          "parentCode": "skill-professional-services-finance-tax",
+          "name": "审计底稿",
+          "nameEn": "Audit Workpapers",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-professional-services-delivery",
+          "parentCode": null,
+          "name": "客户交付",
+          "nameEn": "Client Delivery",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-professional-services-delivery-presentation",
+          "parentCode": "skill-professional-services-delivery",
+          "name": "提案汇报",
+          "nameEn": "Presentation & Pitching",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-professional-services-delivery-retrospective",
+          "parentCode": "skill-professional-services-delivery",
+          "name": "项目复盘",
+          "nameEn": "Project Retrospective",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-finance",
+      "industryCode": "finance",
+      "industryName": "金融",
+      "industryNameEn": "Finance",
+      "name": "金融技能分类模板",
+      "nameEn": "Finance Skill Taxonomy",
+      "description": "按信贷风险、投资研究、合规运营、客户经营组织的金融技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Finance 技能 taxonomy organized around Credit & Risk, Investment Research, Compliance Operations, Client Management; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 60,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-finance-credit-risk",
+          "parentCode": null,
+          "name": "信贷风险",
+          "nameEn": "Credit & Risk",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-finance-credit-risk-credit-analysis",
+          "parentCode": "skill-finance-credit-risk",
+          "name": "授信分析",
+          "nameEn": "Credit Analysis",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-finance-credit-risk-risk-alerts",
+          "parentCode": "skill-finance-credit-risk",
+          "name": "风险预警",
+          "nameEn": "Risk Alerting",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-finance-investment",
+          "parentCode": null,
+          "name": "投资研究",
+          "nameEn": "Investment Research",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-finance-investment-industry-research",
+          "parentCode": "skill-finance-investment",
+          "name": "行业研究",
+          "nameEn": "Industry Research",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-finance-investment-earnings-analysis",
+          "parentCode": "skill-finance-investment",
+          "name": "财报分析",
+          "nameEn": "Earnings Analysis",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-finance-compliance",
+          "parentCode": null,
+          "name": "合规运营",
+          "nameEn": "Compliance Operations",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-finance-compliance-aml",
+          "parentCode": "skill-finance-compliance",
+          "name": "反洗钱",
+          "nameEn": "Anti-money Laundering",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-finance-compliance-regulatory-reporting",
+          "parentCode": "skill-finance-compliance",
+          "name": "监管报送",
+          "nameEn": "Regulatory Reporting",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-finance-client",
+          "parentCode": null,
+          "name": "客户经营",
+          "nameEn": "Client Management",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-finance-client-wealth-advisory",
+          "parentCode": "skill-finance-client",
+          "name": "理财顾问",
+          "nameEn": "Wealth Advisory",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-finance-client-client-service",
+          "parentCode": "skill-finance-client",
+          "name": "客服支持",
+          "nameEn": "Client Support",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-education",
+      "industryCode": "education",
+      "industryName": "教育",
+      "industryNameEn": "Education",
+      "name": "教育技能分类模板",
+      "nameEn": "Education Skill Taxonomy",
+      "description": "按备课教研、课堂教学、测评作业、家校管理组织的教育技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Education 技能 taxonomy organized around Lesson Prep & Research, Classroom Teaching, Assessment & Homework, School & Family; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 70,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-education-lesson-prep",
+          "parentCode": null,
+          "name": "备课教研",
+          "nameEn": "Lesson Prep & Research",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-education-lesson-prep-lesson-plan",
+          "parentCode": "skill-education-lesson-prep",
+          "name": "教案设计",
+          "nameEn": "Lesson Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-education-lesson-prep-courseware",
+          "parentCode": "skill-education-lesson-prep",
+          "name": "课件制作",
+          "nameEn": "Courseware Creation",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-education-classroom",
+          "parentCode": null,
+          "name": "课堂教学",
+          "nameEn": "Classroom Teaching",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-education-classroom-interaction",
+          "parentCode": "skill-education-classroom",
+          "name": "课堂互动",
+          "nameEn": "Classroom Interaction",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-education-classroom-tutoring",
+          "parentCode": "skill-education-classroom",
+          "name": "答疑辅导",
+          "nameEn": "Tutoring & Q&A",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-education-assessment",
+          "parentCode": null,
+          "name": "测评作业",
+          "nameEn": "Assessment & Homework",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-education-assessment-question-gen",
+          "parentCode": "skill-education-assessment",
+          "name": "题目生成",
+          "nameEn": "Question Generation",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-education-assessment-grading",
+          "parentCode": "skill-education-assessment",
+          "name": "作业批改",
+          "nameEn": "Homework Grading",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-education-school-home",
+          "parentCode": null,
+          "name": "家校管理",
+          "nameEn": "School & Family",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-education-school-home-learning-analytics",
+          "parentCode": "skill-education-school-home",
+          "name": "学情分析",
+          "nameEn": "Learning Analytics",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-education-school-home-parent-communication",
+          "parentCode": "skill-education-school-home",
+          "name": "家校沟通",
+          "nameEn": "Parent Communication",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-construction-real-estate",
+      "industryCode": "construction-real-estate",
+      "industryName": "建筑地产",
+      "industryNameEn": "Construction & Real Estate",
+      "name": "建筑地产技能分类模板",
+      "nameEn": "Construction & Real Estate Skill Taxonomy",
+      "description": "按设计制图、工程管理、成本招采、营销物业组织的建筑地产技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Construction & Real Estate 技能 taxonomy organized around Design & Drafting, Engineering Management, Cost & Procurement, Sales & Property; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 80,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-construction-real-estate-design",
+          "parentCode": null,
+          "name": "设计制图",
+          "nameEn": "Design & Drafting",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-construction-real-estate-design-scheme-design",
+          "parentCode": "skill-construction-real-estate-design",
+          "name": "方案设计",
+          "nameEn": "Scheme Design",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-construction-real-estate-design-drawing-review",
+          "parentCode": "skill-construction-real-estate-design",
+          "name": "图纸审查",
+          "nameEn": "Drawing Review",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-construction-real-estate-engineering",
+          "parentCode": null,
+          "name": "工程管理",
+          "nameEn": "Engineering Management",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-construction-real-estate-engineering-schedule",
+          "parentCode": "skill-construction-real-estate-engineering",
+          "name": "进度计划",
+          "nameEn": "Schedule Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-construction-real-estate-engineering-documentation",
+          "parentCode": "skill-construction-real-estate-engineering",
+          "name": "资料归档",
+          "nameEn": "Document Archiving",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-construction-real-estate-cost-procurement",
+          "parentCode": null,
+          "name": "成本招采",
+          "nameEn": "Cost & Procurement",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-construction-real-estate-cost-procurement-budgeting",
+          "parentCode": "skill-construction-real-estate-cost-procurement",
+          "name": "预算测算",
+          "nameEn": "Budget Estimation",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-construction-real-estate-cost-procurement-tendering",
+          "parentCode": "skill-construction-real-estate-cost-procurement",
+          "name": "招标采购",
+          "nameEn": "Tendering & Procurement",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-construction-real-estate-sales-property",
+          "parentCode": null,
+          "name": "营销物业",
+          "nameEn": "Sales & Property",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-construction-real-estate-sales-property-site-sales",
+          "parentCode": "skill-construction-real-estate-sales-property",
+          "name": "案场销售",
+          "nameEn": "On-site Sales",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-construction-real-estate-sales-property-property-ops",
+          "parentCode": "skill-construction-real-estate-sales-property",
+          "name": "物业运营",
+          "nameEn": "Property Operations",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-logistics",
+      "industryCode": "logistics",
+      "industryName": "物流运输",
+      "industryNameEn": "Logistics & Transportation",
+      "name": "物流运输技能分类模板",
+      "nameEn": "Logistics & Transportation Skill Taxonomy",
+      "description": "按运输调度、仓储管理、跨境关务、客户服务组织的物流运输技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Logistics & Transportation 技能 taxonomy organized around Transportation Dispatch, Warehouse Management, Cross-border & Customs, Customer Service; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 90,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-logistics-dispatch",
+          "parentCode": null,
+          "name": "运输调度",
+          "nameEn": "Transportation Dispatch",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-logistics-dispatch-route-planning",
+          "parentCode": "skill-logistics-dispatch",
+          "name": "线路规划",
+          "nameEn": "Route Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-logistics-dispatch-fleet-dispatch",
+          "parentCode": "skill-logistics-dispatch",
+          "name": "运力调度",
+          "nameEn": "Fleet Dispatch",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-logistics-warehouse",
+          "parentCode": null,
+          "name": "仓储管理",
+          "nameEn": "Warehouse Management",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-logistics-warehouse-inbound",
+          "parentCode": "skill-logistics-warehouse",
+          "name": "入库上架",
+          "nameEn": "Inbound & Putaway",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-logistics-warehouse-stocktake",
+          "parentCode": "skill-logistics-warehouse",
+          "name": "库存盘点",
+          "nameEn": "Inventory Counting",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-logistics-cross-border",
+          "parentCode": null,
+          "name": "跨境关务",
+          "nameEn": "Cross-border & Customs",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-logistics-cross-border-customs-docs",
+          "parentCode": "skill-logistics-cross-border",
+          "name": "报关单证",
+          "nameEn": "Customs Documents",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-logistics-cross-border-trade-compliance",
+          "parentCode": "skill-logistics-cross-border",
+          "name": "贸易合规",
+          "nameEn": "Trade Compliance",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-logistics-customer",
+          "parentCode": null,
+          "name": "客户服务",
+          "nameEn": "Customer Service",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-logistics-customer-exception-handling",
+          "parentCode": "skill-logistics-customer",
+          "name": "异常处理",
+          "nameEn": "Exception Handling",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-logistics-customer-customer-comms",
+          "parentCode": "skill-logistics-customer",
+          "name": "客户沟通",
+          "nameEn": "Customer Communication",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-hospitality-tourism",
+      "industryCode": "hospitality-tourism",
+      "industryName": "住宿餐饮与文旅",
+      "industryNameEn": "Hospitality & Tourism",
+      "name": "住宿餐饮与文旅技能分类模板",
+      "nameEn": "Hospitality & Tourism Skill Taxonomy",
+      "description": "按前厅服务、餐饮出品、行程预订、营销会员组织的住宿餐饮与文旅技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Hospitality & Tourism 技能 taxonomy organized around Front Office, Dining & Kitchen, Itinerary & Booking, Marketing & Membership; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 100,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-hospitality-tourism-front-office",
+          "parentCode": null,
+          "name": "前厅服务",
+          "nameEn": "Front Office",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-hospitality-tourism-front-office-check-in",
+          "parentCode": "skill-hospitality-tourism-front-office",
+          "name": "入住接待",
+          "nameEn": "Check-in & Reception",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-hospitality-tourism-front-office-complaints",
+          "parentCode": "skill-hospitality-tourism-front-office",
+          "name": "客诉处理",
+          "nameEn": "Complaint Handling",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-hospitality-tourism-dining",
+          "parentCode": null,
+          "name": "餐饮出品",
+          "nameEn": "Dining & Kitchen",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-hospitality-tourism-dining-menu-design",
+          "parentCode": "skill-hospitality-tourism-dining",
+          "name": "菜单设计",
+          "nameEn": "Menu Design",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-hospitality-tourism-dining-kitchen-ops",
+          "parentCode": "skill-hospitality-tourism-dining",
+          "name": "出品管理",
+          "nameEn": "Kitchen Operations",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-hospitality-tourism-travel",
+          "parentCode": null,
+          "name": "行程预订",
+          "nameEn": "Itinerary & Booking",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-hospitality-tourism-travel-itinerary",
+          "parentCode": "skill-hospitality-tourism-travel",
+          "name": "线路策划",
+          "nameEn": "Itinerary Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-hospitality-tourism-travel-booking-service",
+          "parentCode": "skill-hospitality-tourism-travel",
+          "name": "预订服务",
+          "nameEn": "Booking Service",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-hospitality-tourism-marketing",
+          "parentCode": null,
+          "name": "营销会员",
+          "nameEn": "Marketing & Membership",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-hospitality-tourism-marketing-content-seeding",
+          "parentCode": "skill-hospitality-tourism-marketing",
+          "name": "内容种草",
+          "nameEn": "Content Seeding",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-hospitality-tourism-marketing-member-ops",
+          "parentCode": "skill-hospitality-tourism-marketing",
+          "name": "会员运营",
+          "nameEn": "Member Operations",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-media-culture",
+      "industryCode": "media-culture",
+      "industryName": "文化传媒",
+      "industryNameEn": "Media & Culture",
+      "name": "文化传媒技能分类模板",
+      "nameEn": "Media & Culture Skill Taxonomy",
+      "description": "按内容策划、采编写作、视觉创意、版权审核组织的文化传媒技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Media & Culture 技能 taxonomy organized around Content Planning, Editorial & Writing, Visual Creative, Rights & Review; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 110,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-media-culture-planning",
+          "parentCode": null,
+          "name": "内容策划",
+          "nameEn": "Content Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-media-culture-planning-topic-planning",
+          "parentCode": "skill-media-culture-planning",
+          "name": "选题策划",
+          "nameEn": "Topic Planning",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-media-culture-planning-scriptwriting",
+          "parentCode": "skill-media-culture-planning",
+          "name": "脚本撰写",
+          "nameEn": "Scriptwriting",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-media-culture-editorial",
+          "parentCode": null,
+          "name": "采编写作",
+          "nameEn": "Editorial & Writing",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-media-culture-editorial-interview-notes",
+          "parentCode": "skill-media-culture-editorial",
+          "name": "采访整理",
+          "nameEn": "Interview Notes",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-media-culture-editorial-news-writing",
+          "parentCode": "skill-media-culture-editorial",
+          "name": "新闻写作",
+          "nameEn": "News Writing",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-media-culture-visual",
+          "parentCode": null,
+          "name": "视觉创意",
+          "nameEn": "Visual Creative",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-media-culture-visual-poster-design",
+          "parentCode": "skill-media-culture-visual",
+          "name": "海报设计",
+          "nameEn": "Poster Design",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-media-culture-visual-video-editing",
+          "parentCode": "skill-media-culture-visual",
+          "name": "视频剪辑",
+          "nameEn": "Video Editing",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-media-culture-rights-review",
+          "parentCode": null,
+          "name": "版权审核",
+          "nameEn": "Rights & Review",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-media-culture-rights-review-copyright-check",
+          "parentCode": "skill-media-culture-rights-review",
+          "name": "版权核查",
+          "nameEn": "Copyright Check",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-media-culture-rights-review-content-review",
+          "parentCode": "skill-media-culture-rights-review",
+          "name": "内容审核",
+          "nameEn": "Content Review",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-energy-environment",
+      "industryCode": "energy-environment",
+      "industryName": "能源环保",
+      "industryNameEn": "Energy & Environment",
+      "name": "能源环保技能分类模板",
+      "nameEn": "Energy & Environment Skill Taxonomy",
+      "description": "按能源管理、环保监测、碳资产管理、安全运维组织的能源环保技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Energy & Environment 技能 taxonomy organized around Energy Management, Environmental Monitoring, Carbon Assets, Safety Operations; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 120,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-energy-environment-energy-management",
+          "parentCode": null,
+          "name": "能源管理",
+          "nameEn": "Energy Management",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-energy-environment-energy-management-consumption-analysis",
+          "parentCode": "skill-energy-environment-energy-management",
+          "name": "能耗分析",
+          "nameEn": "Consumption Analysis",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-energy-environment-energy-management-energy-diagnosis",
+          "parentCode": "skill-energy-environment-energy-management",
+          "name": "节能诊断",
+          "nameEn": "Energy-saving Diagnosis",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-energy-environment-environmental-monitoring",
+          "parentCode": null,
+          "name": "环保监测",
+          "nameEn": "Environmental Monitoring",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-energy-environment-environmental-monitoring-emission-monitoring",
+          "parentCode": "skill-energy-environment-environmental-monitoring",
+          "name": "排放监测",
+          "nameEn": "Emission Monitoring",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-energy-environment-environmental-monitoring-pollution-tracing",
+          "parentCode": "skill-energy-environment-environmental-monitoring",
+          "name": "污染溯源",
+          "nameEn": "Pollution Tracing",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-energy-environment-carbon-assets",
+          "parentCode": null,
+          "name": "碳资产管理",
+          "nameEn": "Carbon Assets",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-energy-environment-carbon-assets-carbon-accounting",
+          "parentCode": "skill-energy-environment-carbon-assets",
+          "name": "碳核算",
+          "nameEn": "Carbon Accounting",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-energy-environment-carbon-assets-reduction-plan",
+          "parentCode": "skill-energy-environment-carbon-assets",
+          "name": "减排方案",
+          "nameEn": "Reduction Planning",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-energy-environment-safety-ops",
+          "parentCode": null,
+          "name": "安全运维",
+          "nameEn": "Safety Operations",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-energy-environment-safety-ops-safety-inspection",
+          "parentCode": "skill-energy-environment-safety-ops",
+          "name": "安全巡检",
+          "nameEn": "Safety Inspection",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-energy-environment-safety-ops-emergency-response",
+          "parentCode": "skill-energy-environment-safety-ops",
+          "name": "应急处置",
+          "nameEn": "Emergency Response",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-agriculture-forestry-fishery",
+      "industryCode": "agriculture-forestry-fishery",
+      "industryName": "农林牧渔",
+      "industryNameEn": "Agriculture, Forestry & Fishery",
+      "name": "农林牧渔技能分类模板",
+      "nameEn": "Agriculture, Forestry & Fishery Skill Taxonomy",
+      "description": "按种植管理、养殖管理、农产品营销、林业生态组织的农林牧渔技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Agriculture, Forestry & Fishery 技能 taxonomy organized around Crop Management, Breeding & Aquaculture, Agricultural Marketing, Forestry & Ecology; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 130,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-agriculture-forestry-fishery-planting",
+          "parentCode": null,
+          "name": "种植管理",
+          "nameEn": "Crop Management",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-planting-farming-plan",
+          "parentCode": "skill-agriculture-forestry-fishery-planting",
+          "name": "农事计划",
+          "nameEn": "Farming Calendar",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-planting-pest-identification",
+          "parentCode": "skill-agriculture-forestry-fishery-planting",
+          "name": "病虫害识别",
+          "nameEn": "Pest & Disease Identification",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-breeding",
+          "parentCode": null,
+          "name": "养殖管理",
+          "nameEn": "Breeding & Aquaculture",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-breeding-feeding",
+          "parentCode": "skill-agriculture-forestry-fishery-breeding",
+          "name": "饲喂管理",
+          "nameEn": "Feeding Management",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-breeding-disease-control",
+          "parentCode": "skill-agriculture-forestry-fishery-breeding",
+          "name": "疫病防控",
+          "nameEn": "Disease Control",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-agri-marketing",
+          "parentCode": null,
+          "name": "农产品营销",
+          "nameEn": "Agricultural Marketing",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-agri-marketing-brand-packaging",
+          "parentCode": "skill-agriculture-forestry-fishery-agri-marketing",
+          "name": "品牌包装",
+          "nameEn": "Brand & Packaging",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-agri-marketing-ecommerce-ops",
+          "parentCode": "skill-agriculture-forestry-fishery-agri-marketing",
+          "name": "电商运营",
+          "nameEn": "E-commerce Operations",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-forestry-ecology",
+          "parentCode": null,
+          "name": "林业生态",
+          "nameEn": "Forestry & Ecology",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-forestry-ecology-forest-patrol",
+          "parentCode": "skill-agriculture-forestry-fishery-forestry-ecology",
+          "name": "林场巡检",
+          "nameEn": "Forest Patrol",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-agriculture-forestry-fishery-forestry-ecology-eco-monitoring",
+          "parentCode": "skill-agriculture-forestry-fishery-forestry-ecology",
+          "name": "生态监测",
+          "nameEn": "Ecological Monitoring",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-scientific-research",
+      "industryCode": "scientific-research",
+      "industryName": "科学研究",
+      "industryNameEn": "Scientific Research",
+      "name": "科学研究技能分类模板",
+      "nameEn": "Scientific Research Skill Taxonomy",
+      "description": "按文献调研、实验研究、数据分析、论文成果组织的科学研究技能分类，可直接初始化并按企业实际继续调整。",
+      "descriptionEn": "Scientific Research 技能 taxonomy organized around Literature Review, Experimental Research, Data Analysis, Publications; initialize in one step and refine to fit your organization.",
+      "version": "1.0.0",
+      "sortOrder": 140,
+      "quickStart": false,
+      "nodeCount": 12,
+      "maxDepth": 2,
+      "nodes": [
+        {
+          "code": "skill-scientific-research-literature",
+          "parentCode": null,
+          "name": "文献调研",
+          "nameEn": "Literature Review",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-scientific-research-literature-literature-search",
+          "parentCode": "skill-scientific-research-literature",
+          "name": "文献检索",
+          "nameEn": "Literature Search",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-scientific-research-literature-review-synthesis",
+          "parentCode": "skill-scientific-research-literature",
+          "name": "综述整理",
+          "nameEn": "Review Synthesis",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-scientific-research-experiment",
+          "parentCode": null,
+          "name": "实验研究",
+          "nameEn": "Experimental Research",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-scientific-research-experiment-protocol-design",
+          "parentCode": "skill-scientific-research-experiment",
+          "name": "方案设计",
+          "nameEn": "Protocol Design",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-scientific-research-experiment-lab-notes",
+          "parentCode": "skill-scientific-research-experiment",
+          "name": "实验记录",
+          "nameEn": "Lab Notes",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-scientific-research-data-analysis",
+          "parentCode": null,
+          "name": "数据分析",
+          "nameEn": "Data Analysis",
+          "sortOrder": 30
+        },
+        {
+          "code": "skill-scientific-research-data-analysis-statistical-modeling",
+          "parentCode": "skill-scientific-research-data-analysis",
+          "name": "统计建模",
+          "nameEn": "Statistical Modeling",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-scientific-research-data-analysis-result-visualization",
+          "parentCode": "skill-scientific-research-data-analysis",
+          "name": "结果可视化",
+          "nameEn": "Result Visualization",
+          "sortOrder": 20
+        },
+        {
+          "code": "skill-scientific-research-publication",
+          "parentCode": null,
+          "name": "论文成果",
+          "nameEn": "Publications",
+          "sortOrder": 40
+        },
+        {
+          "code": "skill-scientific-research-publication-paper-writing",
+          "parentCode": "skill-scientific-research-publication",
+          "name": "论文写作",
+          "nameEn": "Paper Writing",
+          "sortOrder": 10
+        },
+        {
+          "code": "skill-scientific-research-publication-submission",
+          "parentCode": "skill-scientific-research-publication",
+          "name": "投稿管理",
+          "nameEn": "Submission Management",
+          "sortOrder": 20
+        }
+      ]
+    }
+  ]
+}

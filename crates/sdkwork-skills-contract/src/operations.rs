@@ -55,7 +55,23 @@ pub const OP_DELETE_FEATURED_SHELF: &str = "featuredShelves.delete";
 pub const OP_LIST_PUBLIC_CATEGORIES: &str = "skillCategories.public.list";
 /// Clones one public-market skill category into the caller's organization.
 pub const OP_IMPORT_PUBLIC_CATEGORY: &str = "skillCategories.public.import";
+/// Backend-maintained industry category template catalog.
+pub const OP_RETRIEVE_CATEGORY_TEMPLATES: &str = "skillCategories.templates.retrieve";
+/// Initializes one industry category template into the caller's login scope.
+pub const OP_APPLY_CATEGORY_TEMPLATE: &str = "skillCategories.templates.apply";
+/// Backend-maintained industry data template catalog.
+pub const OP_RETRIEVE_DATA_TEMPLATES: &str = "skillPackages.templates.retrieve";
+/// Initializes one industry data template into the caller's login scope after
+/// the matching category template exists.
+pub const OP_APPLY_DATA_TEMPLATE: &str = "skillPackages.templates.apply";
 /// Read-only public-market featured shelf listing (tenant-global tier).
 pub const OP_LIST_PUBLIC_FEATURED_SHELVES: &str = "featuredShelves.public.list";
 /// Clones one public-market featured shelf into the caller's organization.
 pub const OP_IMPORT_PUBLIC_FEATURED_SHELF: &str = "featuredShelves.public.import";
+/// Publishes one organization-owned package into the verified tenant's shared
+/// public-market bucket (`organization_id = 0`).
+pub const OP_PUBLISH_PUBLIC_SKILL: &str = "marketplace.public.publish";
+/// Withdraws one organization package's public-market clone.
+pub const OP_UNPUBLISH_PUBLIC_SKILL: &str = "marketplace.public.unpublish";
+/// Lists the caller organization's active public-market publications.
+pub const OP_LIST_PUBLIC_SKILL_PUBLICATIONS: &str = "marketplace.public.publications.list";

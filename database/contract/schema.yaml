@@ -8,6 +8,7 @@ compliance_level: L2
 engines:
   - postgres
 table_prefix: skills_
+engine: postgres
 tables:
   - name: skills_category
     lifecycle_status: active
@@ -49,5 +50,8 @@ tables:
     lifecycle_status: active
     owner: skills-platform
   - name: skills_visibility_grant
+    lifecycle_status: active
+    owner: skills-platform
+  - name: skills_catalog_read_state
     lifecycle_status: active
     owner: skills-platform

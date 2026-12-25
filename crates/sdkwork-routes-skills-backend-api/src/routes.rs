@@ -13,12 +13,15 @@ use crate::handlers::{
     delete_featured_shelf, delete_package, delete_skill_category, get_visibility_policy,
     import_public_category, import_public_featured_shelf, import_public_skill,
     list_featured_shelves, list_package_artifacts, list_packages, list_public_market_categories,
-    list_public_market_featured_shelves, list_public_market_skills, list_skill_capabilities,
-    list_skill_categories, list_skills, move_skill_category, retrieve_capability,
-    retrieve_category, retrieve_package, set_category_status_bulk, set_package_status_bulk,
-    summarize_packages, update_package, update_skill_capability, update_skill_category,
+    list_public_market_featured_shelves, list_public_market_skill_publications,
+    list_public_market_skills, list_skill_capabilities, list_skill_categories, list_skills,
+    move_skill_category, publish_public_skill, retrieve_capability, retrieve_category,
+    retrieve_package, set_category_status_bulk, set_package_status_bulk, summarize_packages,
+    unpublish_public_skill, update_package, update_skill_capability, update_skill_category,
     update_visibility_policy, upload_package_archive, upsert_featured_shelf, BackendState,
 };
+use crate::category_templates::{apply_category_template, list_category_templates};
+use crate::data_templates::{apply_data_template, list_data_templates};
 use crate::paths;
 
 pub fn router<R>(state: BackendState<R>) -> Router
@@ -31,6 +34,18 @@ where
         .route(
             paths::PUBLIC_SKILL_IMPORT,
             axum::routing::post(import_public_skill::<R>),
+        )
+        .route(
+            paths::PUBLIC_SKILL_PUBLISH,
+            axum::routing::post(publish_public_skill::<R>),
+        )
+        .route(
+            paths::PUBLIC_SKILL_UNPUBLISH,
+            axum::routing::post(unpublish_public_skill::<R>),
+        )
+        .route(
+            paths::PUBLIC_SKILL_PUBLICATIONS,
+            get(list_public_market_skill_publications::<R>),
         )
         .route(
             paths::SKILL_PACKAGES,
@@ -74,6 +89,22 @@ where
         .route(
             paths::PUBLIC_SKILL_CATEGORY_IMPORT,
             axum::routing::post(import_public_category::<R>),
+        )
+        .route(
+            paths::SKILL_CATEGORY_TEMPLATES,
+            get(list_category_templates::<R>),
+        )
+        .route(
+            paths::SKILL_CATEGORY_TEMPLATE_APPLY,
+            axum::routing::post(apply_category_template::<R>),
+        )
+        .route(
+            paths::SKILL_DATA_TEMPLATES,
+            get(list_data_templates::<R>),
+        )
+        .route(
+            paths::SKILL_DATA_TEMPLATE_APPLY,
+            axum::routing::post(apply_data_template::<R>),
         )
         .route(
             paths::SKILL_CATEGORIES_BULK_STATUS,

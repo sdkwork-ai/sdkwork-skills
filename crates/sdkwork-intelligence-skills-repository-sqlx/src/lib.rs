@@ -22,8 +22,9 @@ use sdkwork_intelligence_skills_service::{
     FeaturedShelfAdminRecord, SkillsRepository, SkillsResult, UpsertFeaturedShelfCommand,
 };
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillPackageSummary, SkillRecord, VisibilityPolicyRecord,
+    PublicMarketPublicationRecord, SkillArtifactRecord, SkillCapabilityRecord,
+    SkillCategoryRecord, SkillInstallationRecord, SkillPackageRecord, SkillPackageSummary,
+    SkillRecord, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -410,6 +411,51 @@ impl SkillsRepository for SqlxSkillsRepository {
         .await?;
         self.invalidate_catalog();
         Ok(record)
+    }
+
+    async fn publish_public_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        operator_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<PublicMarketPublicationRecord> {
+        let record = postgres::publish_public_skill_package(
+            &self.pool,
+            &self.id_generator,
+            tenant_id,
+            organization_id,
+            operator_id,
+            package_id,
+        )
+        .await?;
+        self.invalidate_catalog();
+        Ok(record)
+    }
+
+    async fn unpublish_public_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<()> {
+        postgres::unpublish_public_skill_package(
+            &self.pool,
+            tenant_id,
+            organization_id,
+            package_id,
+        )
+        .await?;
+        self.invalidate_catalog();
+        Ok(())
+    }
+
+    async fn list_public_skill_publications(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+    ) -> SkillsResult<Vec<PublicMarketPublicationRecord>> {
+        postgres::list_public_skill_publications(&self.pool, tenant_id, organization_id).await
     }
 
     async fn get_visibility_policy(

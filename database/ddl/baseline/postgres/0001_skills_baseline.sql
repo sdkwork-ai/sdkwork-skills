@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS skills_package (
     screenshot_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
     tags_json TEXT NOT NULL DEFAULT '[]',
     allowed_role_codes TEXT NOT NULL DEFAULT '[]',
+    public_market_public_id BIGINT NOT NULL DEFAULT 0,
+    public_market_source_organization_id BIGINT NOT NULL DEFAULT 0,
+    public_market_source_package_id BIGINT NOT NULL DEFAULT 0,
     status SMALLINT NOT NULL DEFAULT 0,
     visibility SMALLINT NOT NULL DEFAULT 0,
     featured SMALLINT NOT NULL DEFAULT 0,
@@ -111,6 +114,14 @@ CREATE INDEX IF NOT EXISTS idx_skills_package_market
     WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_skills_package_allowed_roles
     ON skills_package USING GIN ((allowed_role_codes::jsonb))
+    WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_skills_package_public_market_source
+    ON skills_package (
+        tenant_id,
+        organization_id,
+        public_market_source_organization_id,
+        public_market_source_package_id
+    )
     WHERE deleted_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS skills_definition (

@@ -1,3 +1,5 @@
+mod category_templates;
+mod data_templates;
 mod handlers;
 pub mod http_route_manifest;
 mod mapper;

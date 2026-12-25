@@ -1,0 +1,2817 @@
+{
+  "catalogVersion": "2026.12.1",
+  "updatedAt": "2026-12-25T00:00:00Z",
+  "industries": [
+    {
+      "industryCode": "general",
+      "name": "通用企业",
+      "nameEn": "General Enterprise",
+      "sortOrder": 10
+    },
+    {
+      "industryCode": "internet-tech",
+      "name": "互联网科技",
+      "nameEn": "Internet & Technology",
+      "sortOrder": 20
+    },
+    {
+      "industryCode": "manufacturing",
+      "name": "制造业",
+      "nameEn": "Manufacturing",
+      "sortOrder": 30
+    },
+    {
+      "industryCode": "retail-ecommerce",
+      "name": "零售电商",
+      "nameEn": "Retail & E-commerce",
+      "sortOrder": 40
+    },
+    {
+      "industryCode": "healthcare",
+      "name": "医疗健康",
+      "nameEn": "Healthcare",
+      "sortOrder": 50
+    },
+    {
+      "industryCode": "professional-services",
+      "name": "专业服务",
+      "nameEn": "Professional Services",
+      "sortOrder": 60
+    },
+    {
+      "industryCode": "finance",
+      "name": "金融",
+      "nameEn": "Finance",
+      "sortOrder": 70
+    },
+    {
+      "industryCode": "education",
+      "name": "教育",
+      "nameEn": "Education",
+      "sortOrder": 80
+    },
+    {
+      "industryCode": "construction-real-estate",
+      "name": "建筑地产",
+      "nameEn": "Construction & Real Estate",
+      "sortOrder": 90
+    },
+    {
+      "industryCode": "logistics",
+      "name": "物流运输",
+      "nameEn": "Logistics & Transportation",
+      "sortOrder": 100
+    },
+    {
+      "industryCode": "hospitality-tourism",
+      "name": "住宿餐饮与文旅",
+      "nameEn": "Hospitality & Tourism",
+      "sortOrder": 110
+    },
+    {
+      "industryCode": "media-culture",
+      "name": "文化传媒",
+      "nameEn": "Media & Culture",
+      "sortOrder": 120
+    },
+    {
+      "industryCode": "energy-environment",
+      "name": "能源环保",
+      "nameEn": "Energy & Environment",
+      "sortOrder": 130
+    },
+    {
+      "industryCode": "agriculture-forestry-fishery",
+      "name": "农林牧渔",
+      "nameEn": "Agriculture, Forestry & Fishery",
+      "sortOrder": 140
+    },
+    {
+      "industryCode": "scientific-research",
+      "name": "科学研究",
+      "nameEn": "Scientific Research",
+      "sortOrder": 150
+    }
+  ],
+  "templates": [
+    {
+      "templateCode": "skills-general",
+      "industryCode": "general",
+      "industryName": "通用企业",
+      "industryNameEn": "General Enterprise",
+      "name": "通用企业技能行业数据模板",
+      "nameEn": "General Enterprise Skill Data Template",
+      "description": "按行业和已配置分类一键初始化通用企业的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize General Enterprise skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 0,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-general-office",
+        "skill-general-office-docs",
+        "skill-general-office-sheets",
+        "skill-general-engineering",
+        "skill-general-engineering-coding",
+        "skill-general-engineering-testing",
+        "skill-general-data",
+        "skill-general-data-analysis",
+        "skill-general-data-charts",
+        "skill-general-marketing",
+        "skill-general-marketing-content",
+        "skill-general-marketing-ads",
+        "skill-general-design",
+        "skill-general-design-graphics",
+        "skill-general-design-media"
+      ],
+      "itemCount": 15,
+      "items": [
+        {
+          "itemCode": "skill-general-office-starter",
+          "categoryCode": "skill-general-office",
+          "name": "办公与文档实操技能",
+          "nameEn": "Office & Documents Practical Skill",
+          "description": "面向通用企业的办公与文档场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Office & Documents skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-general-office-docs-starter",
+          "categoryCode": "skill-general-office-docs",
+          "name": "文档处理实操技能",
+          "nameEn": "Document Processing Practical Skill",
+          "description": "面向通用企业的文档处理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Document Processing skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-general-office-sheets-starter",
+          "categoryCode": "skill-general-office-sheets",
+          "name": "表格分析实操技能",
+          "nameEn": "Spreadsheet Analysis Practical Skill",
+          "description": "面向通用企业的表格分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Spreadsheet Analysis skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-general-engineering-starter",
+          "categoryCode": "skill-general-engineering",
+          "name": "研发与技术实操技能",
+          "nameEn": "Engineering & Technology Practical Skill",
+          "description": "面向通用企业的研发与技术场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Engineering & Technology skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-general-engineering-coding-starter",
+          "categoryCode": "skill-general-engineering-coding",
+          "name": "代码开发实操技能",
+          "nameEn": "Code Development Practical Skill",
+          "description": "面向通用企业的代码开发场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Code Development skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-general-engineering-testing-starter",
+          "categoryCode": "skill-general-engineering-testing",
+          "name": "测试运维实操技能",
+          "nameEn": "Testing & Operations Practical Skill",
+          "description": "面向通用企业的测试运维场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Testing & Operations skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-general-data-starter",
+          "categoryCode": "skill-general-data",
+          "name": "数据与洞察实操技能",
+          "nameEn": "Data & Insights Practical Skill",
+          "description": "面向通用企业的数据与洞察场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Data & Insights skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-general-data-analysis-starter",
+          "categoryCode": "skill-general-data-analysis",
+          "name": "数据分析实操技能",
+          "nameEn": "Data Analysis Practical Skill",
+          "description": "面向通用企业的数据分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Data Analysis skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-general-data-charts-starter",
+          "categoryCode": "skill-general-data-charts",
+          "name": "可视化报告实操技能",
+          "nameEn": "Visualization & Reports Practical Skill",
+          "description": "面向通用企业的可视化报告场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Visualization & Reports skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-general-marketing-starter",
+          "categoryCode": "skill-general-marketing",
+          "name": "市场与增长实操技能",
+          "nameEn": "Marketing & Growth Practical Skill",
+          "description": "面向通用企业的市场与增长场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Marketing & Growth skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-general-marketing-content-starter",
+          "categoryCode": "skill-general-marketing-content",
+          "name": "内容营销实操技能",
+          "nameEn": "Content Marketing Practical Skill",
+          "description": "面向通用企业的内容营销场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Content Marketing skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-general-marketing-ads-starter",
+          "categoryCode": "skill-general-marketing-ads",
+          "name": "投放分析实操技能",
+          "nameEn": "Campaign Analytics Practical Skill",
+          "description": "面向通用企业的投放分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Campaign Analytics skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 120
+        },
+        {
+          "itemCode": "skill-general-design-starter",
+          "categoryCode": "skill-general-design",
+          "name": "设计与创意实操技能",
+          "nameEn": "Design & Creative Practical Skill",
+          "description": "面向通用企业的设计与创意场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Design & Creative skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 130
+        },
+        {
+          "itemCode": "skill-general-design-graphics-starter",
+          "categoryCode": "skill-general-design-graphics",
+          "name": "平面设计实操技能",
+          "nameEn": "Graphic Design Practical Skill",
+          "description": "面向通用企业的平面设计场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Graphic Design skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 140
+        },
+        {
+          "itemCode": "skill-general-design-media-starter",
+          "categoryCode": "skill-general-design-media",
+          "name": "音视频创作实操技能",
+          "nameEn": "Audio & Video Creation Practical Skill",
+          "description": "面向通用企业的音视频创作场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Audio & Video Creation skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 150
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-general-quickstart",
+      "industryCode": "general",
+      "industryName": "通用企业",
+      "industryNameEn": "General Enterprise",
+      "name": "通用企业技能行业数据模板",
+      "nameEn": "General Enterprise Skill Data Template",
+      "description": "按行业和已配置分类一键初始化通用企业的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize General Enterprise skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 1,
+      "quickStart": true,
+      "requiredCategoryCodes": [
+        "skill-general-quick-docs",
+        "skill-general-quick-data",
+        "skill-general-quick-dev",
+        "skill-general-quick-marketing"
+      ],
+      "itemCount": 4,
+      "items": [
+        {
+          "itemCode": "skill-general-quick-docs-starter",
+          "categoryCode": "skill-general-quick-docs",
+          "name": "文档与写作实操技能",
+          "nameEn": "Documents & Writing Practical Skill",
+          "description": "面向通用企业的文档与写作场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Documents & Writing skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-general-quick-data-starter",
+          "categoryCode": "skill-general-quick-data",
+          "name": "数据分析实操技能",
+          "nameEn": "Data Analysis Practical Skill",
+          "description": "面向通用企业的数据分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Data Analysis skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-general-quick-dev-starter",
+          "categoryCode": "skill-general-quick-dev",
+          "name": "研发辅助实操技能",
+          "nameEn": "Developer Assistance Practical Skill",
+          "description": "面向通用企业的研发辅助场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Developer Assistance skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-general-quick-marketing-starter",
+          "categoryCode": "skill-general-quick-marketing",
+          "name": "营销增长实操技能",
+          "nameEn": "Marketing & Growth Practical Skill",
+          "description": "面向通用企业的营销增长场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Marketing & Growth skill for General Enterprise, automating common tasks with structured output.",
+          "tags": [
+            "general"
+          ],
+          "sortOrder": 40
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-internet-tech",
+      "industryCode": "internet-tech",
+      "industryName": "互联网科技",
+      "industryNameEn": "Internet & Technology",
+      "name": "互联网科技技能行业数据模板",
+      "nameEn": "Internet & Technology Skill Data Template",
+      "description": "按行业和已配置分类一键初始化互联网科技的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Internet & Technology skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 10,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-internet-tech-engineering",
+        "skill-internet-tech-engineering-coding",
+        "skill-internet-tech-engineering-quality",
+        "skill-internet-tech-product",
+        "skill-internet-tech-product-requirements",
+        "skill-internet-tech-product-ux",
+        "skill-internet-tech-data-ai",
+        "skill-internet-tech-data-ai-data-engineering",
+        "skill-internet-tech-data-ai-model-eval",
+        "skill-internet-tech-growth",
+        "skill-internet-tech-growth-user-growth",
+        "skill-internet-tech-growth-community"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-internet-tech-engineering-starter",
+          "categoryCode": "skill-internet-tech-engineering",
+          "name": "研发效能实操技能",
+          "nameEn": "Engineering Productivity Practical Skill",
+          "description": "面向互联网科技的研发效能场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Engineering Productivity skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-internet-tech-engineering-coding-starter",
+          "categoryCode": "skill-internet-tech-engineering-coding",
+          "name": "代码生成实操技能",
+          "nameEn": "Code Generation Practical Skill",
+          "description": "面向互联网科技的代码生成场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Code Generation skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-internet-tech-engineering-quality-starter",
+          "categoryCode": "skill-internet-tech-engineering-quality",
+          "name": "质量与运维实操技能",
+          "nameEn": "Quality & Operations Practical Skill",
+          "description": "面向互联网科技的质量与运维场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Quality & Operations skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-internet-tech-product-starter",
+          "categoryCode": "skill-internet-tech-product",
+          "name": "产品与体验实操技能",
+          "nameEn": "Product & Experience Practical Skill",
+          "description": "面向互联网科技的产品与体验场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Product & Experience skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-internet-tech-product-requirements-starter",
+          "categoryCode": "skill-internet-tech-product-requirements",
+          "name": "需求分析实操技能",
+          "nameEn": "Requirement Analysis Practical Skill",
+          "description": "面向互联网科技的需求分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Requirement Analysis skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-internet-tech-product-ux-starter",
+          "categoryCode": "skill-internet-tech-product-ux",
+          "name": "原型与设计实操技能",
+          "nameEn": "Prototyping & Design Practical Skill",
+          "description": "面向互联网科技的原型与设计场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Prototyping & Design skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-internet-tech-data-ai-starter",
+          "categoryCode": "skill-internet-tech-data-ai",
+          "name": "数据与智能实操技能",
+          "nameEn": "Data & AI Practical Skill",
+          "description": "面向互联网科技的数据与智能场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Data & AI skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-internet-tech-data-ai-data-engineering-starter",
+          "categoryCode": "skill-internet-tech-data-ai-data-engineering",
+          "name": "数据工程实操技能",
+          "nameEn": "Data Engineering Practical Skill",
+          "description": "面向互联网科技的数据工程场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Data Engineering skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-internet-tech-data-ai-model-eval-starter",
+          "categoryCode": "skill-internet-tech-data-ai-model-eval",
+          "name": "模型与评测实操技能",
+          "nameEn": "Models & Evaluation Practical Skill",
+          "description": "面向互联网科技的模型与评测场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Models & Evaluation skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-internet-tech-growth-starter",
+          "categoryCode": "skill-internet-tech-growth",
+          "name": "增长与运营实操技能",
+          "nameEn": "Growth & Operations Practical Skill",
+          "description": "面向互联网科技的增长与运营场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Growth & Operations skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-internet-tech-growth-user-growth-starter",
+          "categoryCode": "skill-internet-tech-growth-user-growth",
+          "name": "用户增长实操技能",
+          "nameEn": "User Growth Practical Skill",
+          "description": "面向互联网科技的用户增长场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical User Growth skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-internet-tech-growth-community-starter",
+          "categoryCode": "skill-internet-tech-growth-community",
+          "name": "内容社区实操技能",
+          "nameEn": "Content & Community Practical Skill",
+          "description": "面向互联网科技的内容社区场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Content & Community skill for Internet & Technology, automating common tasks with structured output.",
+          "tags": [
+            "internet-tech"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-manufacturing",
+      "industryCode": "manufacturing",
+      "industryName": "制造业",
+      "industryNameEn": "Manufacturing",
+      "name": "制造业技能行业数据模板",
+      "nameEn": "Manufacturing Skill Data Template",
+      "description": "按行业和已配置分类一键初始化制造业的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Manufacturing skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 20,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-manufacturing-production",
+        "skill-manufacturing-production-process",
+        "skill-manufacturing-production-scheduling",
+        "skill-manufacturing-quality",
+        "skill-manufacturing-quality-inspection",
+        "skill-manufacturing-quality-improvement",
+        "skill-manufacturing-equipment",
+        "skill-manufacturing-equipment-inspection",
+        "skill-manufacturing-equipment-diagnosis",
+        "skill-manufacturing-supply-chain",
+        "skill-manufacturing-supply-chain-inventory",
+        "skill-manufacturing-supply-chain-suppliers"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-manufacturing-production-starter",
+          "categoryCode": "skill-manufacturing-production",
+          "name": "生产制造实操技能",
+          "nameEn": "Production Practical Skill",
+          "description": "面向制造业的生产制造场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Production skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-manufacturing-production-process-starter",
+          "categoryCode": "skill-manufacturing-production-process",
+          "name": "工艺规划实操技能",
+          "nameEn": "Process Planning Practical Skill",
+          "description": "面向制造业的工艺规划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Process Planning skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-manufacturing-production-scheduling-starter",
+          "categoryCode": "skill-manufacturing-production-scheduling",
+          "name": "排产调度实操技能",
+          "nameEn": "Production Scheduling Practical Skill",
+          "description": "面向制造业的排产调度场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Production Scheduling skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-manufacturing-quality-starter",
+          "categoryCode": "skill-manufacturing-quality",
+          "name": "质量精益实操技能",
+          "nameEn": "Quality & Lean Practical Skill",
+          "description": "面向制造业的质量精益场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Quality & Lean skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-manufacturing-quality-inspection-starter",
+          "categoryCode": "skill-manufacturing-quality-inspection",
+          "name": "质量检验实操技能",
+          "nameEn": "Quality Inspection Practical Skill",
+          "description": "面向制造业的质量检验场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Quality Inspection skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-manufacturing-quality-improvement-starter",
+          "categoryCode": "skill-manufacturing-quality-improvement",
+          "name": "持续改进实操技能",
+          "nameEn": "Continuous Improvement Practical Skill",
+          "description": "面向制造业的持续改进场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Continuous Improvement skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-manufacturing-equipment-starter",
+          "categoryCode": "skill-manufacturing-equipment",
+          "name": "设备维护实操技能",
+          "nameEn": "Equipment Maintenance Practical Skill",
+          "description": "面向制造业的设备维护场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Equipment Maintenance skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-manufacturing-equipment-inspection-starter",
+          "categoryCode": "skill-manufacturing-equipment-inspection",
+          "name": "点检维保实操技能",
+          "nameEn": "Inspection & Maintenance Practical Skill",
+          "description": "面向制造业的点检维保场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Inspection & Maintenance skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-manufacturing-equipment-diagnosis-starter",
+          "categoryCode": "skill-manufacturing-equipment-diagnosis",
+          "name": "故障诊断实操技能",
+          "nameEn": "Fault Diagnosis Practical Skill",
+          "description": "面向制造业的故障诊断场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Fault Diagnosis skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-manufacturing-supply-chain-starter",
+          "categoryCode": "skill-manufacturing-supply-chain",
+          "name": "供应链采购实操技能",
+          "nameEn": "Supply Chain & Procurement Practical Skill",
+          "description": "面向制造业的供应链采购场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Supply Chain & Procurement skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-manufacturing-supply-chain-inventory-starter",
+          "categoryCode": "skill-manufacturing-supply-chain-inventory",
+          "name": "库存计划实操技能",
+          "nameEn": "Inventory Planning Practical Skill",
+          "description": "面向制造业的库存计划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Inventory Planning skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-manufacturing-supply-chain-suppliers-starter",
+          "categoryCode": "skill-manufacturing-supply-chain-suppliers",
+          "name": "供应商协同实操技能",
+          "nameEn": "Supplier Collaboration Practical Skill",
+          "description": "面向制造业的供应商协同场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Supplier Collaboration skill for Manufacturing, automating common tasks with structured output.",
+          "tags": [
+            "manufacturing"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-retail-ecommerce",
+      "industryCode": "retail-ecommerce",
+      "industryName": "零售电商",
+      "industryNameEn": "Retail & E-commerce",
+      "name": "零售电商技能行业数据模板",
+      "nameEn": "Retail & E-commerce Skill Data Template",
+      "description": "按行业和已配置分类一键初始化零售电商的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Retail & E-commerce skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 30,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-retail-ecommerce-merchandise",
+        "skill-retail-ecommerce-merchandise-selection",
+        "skill-retail-ecommerce-merchandise-content",
+        "skill-retail-ecommerce-marketing",
+        "skill-retail-ecommerce-marketing-campaign",
+        "skill-retail-ecommerce-marketing-ad-optimization",
+        "skill-retail-ecommerce-service",
+        "skill-retail-ecommerce-service-customer-service",
+        "skill-retail-ecommerce-service-after-sales",
+        "skill-retail-ecommerce-fulfillment",
+        "skill-retail-ecommerce-fulfillment-replenishment",
+        "skill-retail-ecommerce-fulfillment-business-analysis"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-retail-ecommerce-merchandise-starter",
+          "categoryCode": "skill-retail-ecommerce-merchandise",
+          "name": "商品运营实操技能",
+          "nameEn": "Merchandising Practical Skill",
+          "description": "面向零售电商的商品运营场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Merchandising skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-merchandise-selection-starter",
+          "categoryCode": "skill-retail-ecommerce-merchandise-selection",
+          "name": "选品分析实操技能",
+          "nameEn": "Product Selection Practical Skill",
+          "description": "面向零售电商的选品分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Product Selection skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-merchandise-content-starter",
+          "categoryCode": "skill-retail-ecommerce-merchandise-content",
+          "name": "商品内容实操技能",
+          "nameEn": "Product Content Practical Skill",
+          "description": "面向零售电商的商品内容场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Product Content skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-marketing-starter",
+          "categoryCode": "skill-retail-ecommerce-marketing",
+          "name": "营销投放实操技能",
+          "nameEn": "Marketing & Ads Practical Skill",
+          "description": "面向零售电商的营销投放场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Marketing & Ads skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-marketing-campaign-starter",
+          "categoryCode": "skill-retail-ecommerce-marketing-campaign",
+          "name": "活动策划实操技能",
+          "nameEn": "Campaign Planning Practical Skill",
+          "description": "面向零售电商的活动策划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Campaign Planning skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-marketing-ad-optimization-starter",
+          "categoryCode": "skill-retail-ecommerce-marketing-ad-optimization",
+          "name": "广告优化实操技能",
+          "nameEn": "Ad Optimization Practical Skill",
+          "description": "面向零售电商的广告优化场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Ad Optimization skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-service-starter",
+          "categoryCode": "skill-retail-ecommerce-service",
+          "name": "店铺服务实操技能",
+          "nameEn": "Store Service Practical Skill",
+          "description": "面向零售电商的店铺服务场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Store Service skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-service-customer-service-starter",
+          "categoryCode": "skill-retail-ecommerce-service-customer-service",
+          "name": "客服话术实操技能",
+          "nameEn": "Customer Service Scripts Practical Skill",
+          "description": "面向零售电商的客服话术场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Customer Service Scripts skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-service-after-sales-starter",
+          "categoryCode": "skill-retail-ecommerce-service-after-sales",
+          "name": "售后处理实操技能",
+          "nameEn": "After-sales Handling Practical Skill",
+          "description": "面向零售电商的售后处理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical After-sales Handling skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-fulfillment-starter",
+          "categoryCode": "skill-retail-ecommerce-fulfillment",
+          "name": "履约数据实操技能",
+          "nameEn": "Fulfillment & Data Practical Skill",
+          "description": "面向零售电商的履约数据场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Fulfillment & Data skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-fulfillment-replenishment-starter",
+          "categoryCode": "skill-retail-ecommerce-fulfillment-replenishment",
+          "name": "库存补货实操技能",
+          "nameEn": "Inventory Replenishment Practical Skill",
+          "description": "面向零售电商的库存补货场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Inventory Replenishment skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-retail-ecommerce-fulfillment-business-analysis-starter",
+          "categoryCode": "skill-retail-ecommerce-fulfillment-business-analysis",
+          "name": "经营分析实操技能",
+          "nameEn": "Business Analysis Practical Skill",
+          "description": "面向零售电商的经营分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Business Analysis skill for Retail & E-commerce, automating common tasks with structured output.",
+          "tags": [
+            "retail-ecommerce"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-healthcare",
+      "industryCode": "healthcare",
+      "industryName": "医疗健康",
+      "industryNameEn": "Healthcare",
+      "name": "医疗健康技能行业数据模板",
+      "nameEn": "Healthcare Skill Data Template",
+      "description": "按行业和已配置分类一键初始化医疗健康的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Healthcare skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 40,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-healthcare-clinical",
+        "skill-healthcare-clinical-records",
+        "skill-healthcare-clinical-guidelines",
+        "skill-healthcare-nursing",
+        "skill-healthcare-nursing-care-plan",
+        "skill-healthcare-nursing-rehab-guidance",
+        "skill-healthcare-medical-tech",
+        "skill-healthcare-medical-tech-imaging",
+        "skill-healthcare-medical-tech-medication",
+        "skill-healthcare-quality-research",
+        "skill-healthcare-quality-research-quality-control",
+        "skill-healthcare-quality-research-literature"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-healthcare-clinical-starter",
+          "categoryCode": "skill-healthcare-clinical",
+          "name": "临床辅助实操技能",
+          "nameEn": "Clinical Support Practical Skill",
+          "description": "面向医疗健康的临床辅助场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Clinical Support skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-healthcare-clinical-records-starter",
+          "categoryCode": "skill-healthcare-clinical-records",
+          "name": "病历整理实操技能",
+          "nameEn": "Medical Records Practical Skill",
+          "description": "面向医疗健康的病历整理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Medical Records skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-healthcare-clinical-guidelines-starter",
+          "categoryCode": "skill-healthcare-clinical-guidelines",
+          "name": "指南检索实操技能",
+          "nameEn": "Guideline Lookup Practical Skill",
+          "description": "面向医疗健康的指南检索场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Guideline Lookup skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-healthcare-nursing-starter",
+          "categoryCode": "skill-healthcare-nursing",
+          "name": "护理康复实操技能",
+          "nameEn": "Nursing & Rehabilitation Practical Skill",
+          "description": "面向医疗健康的护理康复场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Nursing & Rehabilitation skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-healthcare-nursing-care-plan-starter",
+          "categoryCode": "skill-healthcare-nursing-care-plan",
+          "name": "护理计划实操技能",
+          "nameEn": "Care Planning Practical Skill",
+          "description": "面向医疗健康的护理计划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Care Planning skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-healthcare-nursing-rehab-guidance-starter",
+          "categoryCode": "skill-healthcare-nursing-rehab-guidance",
+          "name": "康复指导实操技能",
+          "nameEn": "Rehabilitation Guidance Practical Skill",
+          "description": "面向医疗健康的康复指导场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Rehabilitation Guidance skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-healthcare-medical-tech-starter",
+          "categoryCode": "skill-healthcare-medical-tech",
+          "name": "医技药事实操技能",
+          "nameEn": "Medical Technology & Pharmacy Practical Skill",
+          "description": "面向医疗健康的医技药事场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Medical Technology & Pharmacy skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-healthcare-medical-tech-imaging-starter",
+          "categoryCode": "skill-healthcare-medical-tech-imaging",
+          "name": "影像辅助实操技能",
+          "nameEn": "Imaging Assistance Practical Skill",
+          "description": "面向医疗健康的影像辅助场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Imaging Assistance skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-healthcare-medical-tech-medication-starter",
+          "categoryCode": "skill-healthcare-medical-tech-medication",
+          "name": "用药核对实操技能",
+          "nameEn": "Medication Review Practical Skill",
+          "description": "面向医疗健康的用药核对场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Medication Review skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-healthcare-quality-research-starter",
+          "categoryCode": "skill-healthcare-quality-research",
+          "name": "质控科研实操技能",
+          "nameEn": "Quality Control & Research Practical Skill",
+          "description": "面向医疗健康的质控科研场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Quality Control & Research skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-healthcare-quality-research-quality-control-starter",
+          "categoryCode": "skill-healthcare-quality-research-quality-control",
+          "name": "质控检查实操技能",
+          "nameEn": "Quality Control Checks Practical Skill",
+          "description": "面向医疗健康的质控检查场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Quality Control Checks skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-healthcare-quality-research-literature-starter",
+          "categoryCode": "skill-healthcare-quality-research-literature",
+          "name": "文献研究实操技能",
+          "nameEn": "Literature Research Practical Skill",
+          "description": "面向医疗健康的文献研究场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Literature Research skill for Healthcare, automating common tasks with structured output.",
+          "tags": [
+            "healthcare"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-professional-services",
+      "industryCode": "professional-services",
+      "industryName": "专业服务",
+      "industryNameEn": "Professional Services",
+      "name": "专业服务技能行业数据模板",
+      "nameEn": "Professional Services Skill Data Template",
+      "description": "按行业和已配置分类一键初始化专业服务的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Professional Services skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 50,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-professional-services-consulting",
+        "skill-professional-services-consulting-research",
+        "skill-professional-services-consulting-proposals",
+        "skill-professional-services-legal",
+        "skill-professional-services-legal-contract-review",
+        "skill-professional-services-legal-regulation-search",
+        "skill-professional-services-finance-tax",
+        "skill-professional-services-finance-tax-financial-analysis",
+        "skill-professional-services-finance-tax-audit-workpapers",
+        "skill-professional-services-delivery",
+        "skill-professional-services-delivery-presentation",
+        "skill-professional-services-delivery-retrospective"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-professional-services-consulting-starter",
+          "categoryCode": "skill-professional-services-consulting",
+          "name": "咨询方案实操技能",
+          "nameEn": "Consulting & Solutions Practical Skill",
+          "description": "面向专业服务的咨询方案场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Consulting & Solutions skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-professional-services-consulting-research-starter",
+          "categoryCode": "skill-professional-services-consulting-research",
+          "name": "调研分析实操技能",
+          "nameEn": "Research & Analysis Practical Skill",
+          "description": "面向专业服务的调研分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Research & Analysis skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-professional-services-consulting-proposals-starter",
+          "categoryCode": "skill-professional-services-consulting-proposals",
+          "name": "方案撰写实操技能",
+          "nameEn": "Proposal Writing Practical Skill",
+          "description": "面向专业服务的方案撰写场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Proposal Writing skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-professional-services-legal-starter",
+          "categoryCode": "skill-professional-services-legal",
+          "name": "法务合规实操技能",
+          "nameEn": "Legal & Compliance Practical Skill",
+          "description": "面向专业服务的法务合规场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Legal & Compliance skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-professional-services-legal-contract-review-starter",
+          "categoryCode": "skill-professional-services-legal-contract-review",
+          "name": "合同审查实操技能",
+          "nameEn": "Contract Review Practical Skill",
+          "description": "面向专业服务的合同审查场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Contract Review skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-professional-services-legal-regulation-search-starter",
+          "categoryCode": "skill-professional-services-legal-regulation-search",
+          "name": "法规检索实操技能",
+          "nameEn": "Regulation Lookup Practical Skill",
+          "description": "面向专业服务的法规检索场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Regulation Lookup skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-professional-services-finance-tax-starter",
+          "categoryCode": "skill-professional-services-finance-tax",
+          "name": "财税审计实操技能",
+          "nameEn": "Finance, Tax & Audit Practical Skill",
+          "description": "面向专业服务的财税审计场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Finance, Tax & Audit skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-professional-services-finance-tax-financial-analysis-starter",
+          "categoryCode": "skill-professional-services-finance-tax-financial-analysis",
+          "name": "财务分析实操技能",
+          "nameEn": "Financial Analysis Practical Skill",
+          "description": "面向专业服务的财务分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Financial Analysis skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-professional-services-finance-tax-audit-workpapers-starter",
+          "categoryCode": "skill-professional-services-finance-tax-audit-workpapers",
+          "name": "审计底稿实操技能",
+          "nameEn": "Audit Workpapers Practical Skill",
+          "description": "面向专业服务的审计底稿场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Audit Workpapers skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-professional-services-delivery-starter",
+          "categoryCode": "skill-professional-services-delivery",
+          "name": "客户交付实操技能",
+          "nameEn": "Client Delivery Practical Skill",
+          "description": "面向专业服务的客户交付场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Client Delivery skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-professional-services-delivery-presentation-starter",
+          "categoryCode": "skill-professional-services-delivery-presentation",
+          "name": "提案汇报实操技能",
+          "nameEn": "Presentation & Pitching Practical Skill",
+          "description": "面向专业服务的提案汇报场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Presentation & Pitching skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-professional-services-delivery-retrospective-starter",
+          "categoryCode": "skill-professional-services-delivery-retrospective",
+          "name": "项目复盘实操技能",
+          "nameEn": "Project Retrospective Practical Skill",
+          "description": "面向专业服务的项目复盘场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Project Retrospective skill for Professional Services, automating common tasks with structured output.",
+          "tags": [
+            "professional-services"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-finance",
+      "industryCode": "finance",
+      "industryName": "金融",
+      "industryNameEn": "Finance",
+      "name": "金融技能行业数据模板",
+      "nameEn": "Finance Skill Data Template",
+      "description": "按行业和已配置分类一键初始化金融的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Finance skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 60,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-finance-credit-risk",
+        "skill-finance-credit-risk-credit-analysis",
+        "skill-finance-credit-risk-risk-alerts",
+        "skill-finance-investment",
+        "skill-finance-investment-industry-research",
+        "skill-finance-investment-earnings-analysis",
+        "skill-finance-compliance",
+        "skill-finance-compliance-aml",
+        "skill-finance-compliance-regulatory-reporting",
+        "skill-finance-client",
+        "skill-finance-client-wealth-advisory",
+        "skill-finance-client-client-service"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-finance-credit-risk-starter",
+          "categoryCode": "skill-finance-credit-risk",
+          "name": "信贷风险实操技能",
+          "nameEn": "Credit & Risk Practical Skill",
+          "description": "面向金融的信贷风险场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Credit & Risk skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-finance-credit-risk-credit-analysis-starter",
+          "categoryCode": "skill-finance-credit-risk-credit-analysis",
+          "name": "授信分析实操技能",
+          "nameEn": "Credit Analysis Practical Skill",
+          "description": "面向金融的授信分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Credit Analysis skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-finance-credit-risk-risk-alerts-starter",
+          "categoryCode": "skill-finance-credit-risk-risk-alerts",
+          "name": "风险预警实操技能",
+          "nameEn": "Risk Alerting Practical Skill",
+          "description": "面向金融的风险预警场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Risk Alerting skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-finance-investment-starter",
+          "categoryCode": "skill-finance-investment",
+          "name": "投资研究实操技能",
+          "nameEn": "Investment Research Practical Skill",
+          "description": "面向金融的投资研究场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Investment Research skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-finance-investment-industry-research-starter",
+          "categoryCode": "skill-finance-investment-industry-research",
+          "name": "行业研究实操技能",
+          "nameEn": "Industry Research Practical Skill",
+          "description": "面向金融的行业研究场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Industry Research skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-finance-investment-earnings-analysis-starter",
+          "categoryCode": "skill-finance-investment-earnings-analysis",
+          "name": "财报分析实操技能",
+          "nameEn": "Earnings Analysis Practical Skill",
+          "description": "面向金融的财报分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Earnings Analysis skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-finance-compliance-starter",
+          "categoryCode": "skill-finance-compliance",
+          "name": "合规运营实操技能",
+          "nameEn": "Compliance Operations Practical Skill",
+          "description": "面向金融的合规运营场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Compliance Operations skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-finance-compliance-aml-starter",
+          "categoryCode": "skill-finance-compliance-aml",
+          "name": "反洗钱实操技能",
+          "nameEn": "Anti-money Laundering Practical Skill",
+          "description": "面向金融的反洗钱场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Anti-money Laundering skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-finance-compliance-regulatory-reporting-starter",
+          "categoryCode": "skill-finance-compliance-regulatory-reporting",
+          "name": "监管报送实操技能",
+          "nameEn": "Regulatory Reporting Practical Skill",
+          "description": "面向金融的监管报送场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Regulatory Reporting skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-finance-client-starter",
+          "categoryCode": "skill-finance-client",
+          "name": "客户经营实操技能",
+          "nameEn": "Client Management Practical Skill",
+          "description": "面向金融的客户经营场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Client Management skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-finance-client-wealth-advisory-starter",
+          "categoryCode": "skill-finance-client-wealth-advisory",
+          "name": "理财顾问实操技能",
+          "nameEn": "Wealth Advisory Practical Skill",
+          "description": "面向金融的理财顾问场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Wealth Advisory skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-finance-client-client-service-starter",
+          "categoryCode": "skill-finance-client-client-service",
+          "name": "客服支持实操技能",
+          "nameEn": "Client Support Practical Skill",
+          "description": "面向金融的客服支持场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Client Support skill for Finance, automating common tasks with structured output.",
+          "tags": [
+            "finance"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-education",
+      "industryCode": "education",
+      "industryName": "教育",
+      "industryNameEn": "Education",
+      "name": "教育技能行业数据模板",
+      "nameEn": "Education Skill Data Template",
+      "description": "按行业和已配置分类一键初始化教育的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Education skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 70,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-education-lesson-prep",
+        "skill-education-lesson-prep-lesson-plan",
+        "skill-education-lesson-prep-courseware",
+        "skill-education-classroom",
+        "skill-education-classroom-interaction",
+        "skill-education-classroom-tutoring",
+        "skill-education-assessment",
+        "skill-education-assessment-question-gen",
+        "skill-education-assessment-grading",
+        "skill-education-school-home",
+        "skill-education-school-home-learning-analytics",
+        "skill-education-school-home-parent-communication"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-education-lesson-prep-starter",
+          "categoryCode": "skill-education-lesson-prep",
+          "name": "备课教研实操技能",
+          "nameEn": "Lesson Prep & Research Practical Skill",
+          "description": "面向教育的备课教研场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Lesson Prep & Research skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-education-lesson-prep-lesson-plan-starter",
+          "categoryCode": "skill-education-lesson-prep-lesson-plan",
+          "name": "教案设计实操技能",
+          "nameEn": "Lesson Planning Practical Skill",
+          "description": "面向教育的教案设计场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Lesson Planning skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-education-lesson-prep-courseware-starter",
+          "categoryCode": "skill-education-lesson-prep-courseware",
+          "name": "课件制作实操技能",
+          "nameEn": "Courseware Creation Practical Skill",
+          "description": "面向教育的课件制作场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Courseware Creation skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-education-classroom-starter",
+          "categoryCode": "skill-education-classroom",
+          "name": "课堂教学实操技能",
+          "nameEn": "Classroom Teaching Practical Skill",
+          "description": "面向教育的课堂教学场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Classroom Teaching skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-education-classroom-interaction-starter",
+          "categoryCode": "skill-education-classroom-interaction",
+          "name": "课堂互动实操技能",
+          "nameEn": "Classroom Interaction Practical Skill",
+          "description": "面向教育的课堂互动场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Classroom Interaction skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-education-classroom-tutoring-starter",
+          "categoryCode": "skill-education-classroom-tutoring",
+          "name": "答疑辅导实操技能",
+          "nameEn": "Tutoring & Q&A Practical Skill",
+          "description": "面向教育的答疑辅导场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Tutoring & Q&A skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-education-assessment-starter",
+          "categoryCode": "skill-education-assessment",
+          "name": "测评作业实操技能",
+          "nameEn": "Assessment & Homework Practical Skill",
+          "description": "面向教育的测评作业场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Assessment & Homework skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-education-assessment-question-gen-starter",
+          "categoryCode": "skill-education-assessment-question-gen",
+          "name": "题目生成实操技能",
+          "nameEn": "Question Generation Practical Skill",
+          "description": "面向教育的题目生成场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Question Generation skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-education-assessment-grading-starter",
+          "categoryCode": "skill-education-assessment-grading",
+          "name": "作业批改实操技能",
+          "nameEn": "Homework Grading Practical Skill",
+          "description": "面向教育的作业批改场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Homework Grading skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-education-school-home-starter",
+          "categoryCode": "skill-education-school-home",
+          "name": "家校管理实操技能",
+          "nameEn": "School & Family Practical Skill",
+          "description": "面向教育的家校管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical School & Family skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-education-school-home-learning-analytics-starter",
+          "categoryCode": "skill-education-school-home-learning-analytics",
+          "name": "学情分析实操技能",
+          "nameEn": "Learning Analytics Practical Skill",
+          "description": "面向教育的学情分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Learning Analytics skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-education-school-home-parent-communication-starter",
+          "categoryCode": "skill-education-school-home-parent-communication",
+          "name": "家校沟通实操技能",
+          "nameEn": "Parent Communication Practical Skill",
+          "description": "面向教育的家校沟通场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Parent Communication skill for Education, automating common tasks with structured output.",
+          "tags": [
+            "education"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-construction-real-estate",
+      "industryCode": "construction-real-estate",
+      "industryName": "建筑地产",
+      "industryNameEn": "Construction & Real Estate",
+      "name": "建筑地产技能行业数据模板",
+      "nameEn": "Construction & Real Estate Skill Data Template",
+      "description": "按行业和已配置分类一键初始化建筑地产的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Construction & Real Estate skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 80,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-construction-real-estate-design",
+        "skill-construction-real-estate-design-scheme-design",
+        "skill-construction-real-estate-design-drawing-review",
+        "skill-construction-real-estate-engineering",
+        "skill-construction-real-estate-engineering-schedule",
+        "skill-construction-real-estate-engineering-documentation",
+        "skill-construction-real-estate-cost-procurement",
+        "skill-construction-real-estate-cost-procurement-budgeting",
+        "skill-construction-real-estate-cost-procurement-tendering",
+        "skill-construction-real-estate-sales-property",
+        "skill-construction-real-estate-sales-property-site-sales",
+        "skill-construction-real-estate-sales-property-property-ops"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-construction-real-estate-design-starter",
+          "categoryCode": "skill-construction-real-estate-design",
+          "name": "设计制图实操技能",
+          "nameEn": "Design & Drafting Practical Skill",
+          "description": "面向建筑地产的设计制图场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Design & Drafting skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-construction-real-estate-design-scheme-design-starter",
+          "categoryCode": "skill-construction-real-estate-design-scheme-design",
+          "name": "方案设计实操技能",
+          "nameEn": "Scheme Design Practical Skill",
+          "description": "面向建筑地产的方案设计场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Scheme Design skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-construction-real-estate-design-drawing-review-starter",
+          "categoryCode": "skill-construction-real-estate-design-drawing-review",
+          "name": "图纸审查实操技能",
+          "nameEn": "Drawing Review Practical Skill",
+          "description": "面向建筑地产的图纸审查场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Drawing Review skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-construction-real-estate-engineering-starter",
+          "categoryCode": "skill-construction-real-estate-engineering",
+          "name": "工程管理实操技能",
+          "nameEn": "Engineering Management Practical Skill",
+          "description": "面向建筑地产的工程管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Engineering Management skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-construction-real-estate-engineering-schedule-starter",
+          "categoryCode": "skill-construction-real-estate-engineering-schedule",
+          "name": "进度计划实操技能",
+          "nameEn": "Schedule Planning Practical Skill",
+          "description": "面向建筑地产的进度计划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Schedule Planning skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-construction-real-estate-engineering-documentation-starter",
+          "categoryCode": "skill-construction-real-estate-engineering-documentation",
+          "name": "资料归档实操技能",
+          "nameEn": "Document Archiving Practical Skill",
+          "description": "面向建筑地产的资料归档场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Document Archiving skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-construction-real-estate-cost-procurement-starter",
+          "categoryCode": "skill-construction-real-estate-cost-procurement",
+          "name": "成本招采实操技能",
+          "nameEn": "Cost & Procurement Practical Skill",
+          "description": "面向建筑地产的成本招采场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Cost & Procurement skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-construction-real-estate-cost-procurement-budgeting-starter",
+          "categoryCode": "skill-construction-real-estate-cost-procurement-budgeting",
+          "name": "预算测算实操技能",
+          "nameEn": "Budget Estimation Practical Skill",
+          "description": "面向建筑地产的预算测算场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Budget Estimation skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-construction-real-estate-cost-procurement-tendering-starter",
+          "categoryCode": "skill-construction-real-estate-cost-procurement-tendering",
+          "name": "招标采购实操技能",
+          "nameEn": "Tendering & Procurement Practical Skill",
+          "description": "面向建筑地产的招标采购场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Tendering & Procurement skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-construction-real-estate-sales-property-starter",
+          "categoryCode": "skill-construction-real-estate-sales-property",
+          "name": "营销物业实操技能",
+          "nameEn": "Sales & Property Practical Skill",
+          "description": "面向建筑地产的营销物业场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Sales & Property skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-construction-real-estate-sales-property-site-sales-starter",
+          "categoryCode": "skill-construction-real-estate-sales-property-site-sales",
+          "name": "案场销售实操技能",
+          "nameEn": "On-site Sales Practical Skill",
+          "description": "面向建筑地产的案场销售场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical On-site Sales skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-construction-real-estate-sales-property-property-ops-starter",
+          "categoryCode": "skill-construction-real-estate-sales-property-property-ops",
+          "name": "物业运营实操技能",
+          "nameEn": "Property Operations Practical Skill",
+          "description": "面向建筑地产的物业运营场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Property Operations skill for Construction & Real Estate, automating common tasks with structured output.",
+          "tags": [
+            "construction-real-estate"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-logistics",
+      "industryCode": "logistics",
+      "industryName": "物流运输",
+      "industryNameEn": "Logistics & Transportation",
+      "name": "物流运输技能行业数据模板",
+      "nameEn": "Logistics & Transportation Skill Data Template",
+      "description": "按行业和已配置分类一键初始化物流运输的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Logistics & Transportation skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 90,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-logistics-dispatch",
+        "skill-logistics-dispatch-route-planning",
+        "skill-logistics-dispatch-fleet-dispatch",
+        "skill-logistics-warehouse",
+        "skill-logistics-warehouse-inbound",
+        "skill-logistics-warehouse-stocktake",
+        "skill-logistics-cross-border",
+        "skill-logistics-cross-border-customs-docs",
+        "skill-logistics-cross-border-trade-compliance",
+        "skill-logistics-customer",
+        "skill-logistics-customer-exception-handling",
+        "skill-logistics-customer-customer-comms"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-logistics-dispatch-starter",
+          "categoryCode": "skill-logistics-dispatch",
+          "name": "运输调度实操技能",
+          "nameEn": "Transportation Dispatch Practical Skill",
+          "description": "面向物流运输的运输调度场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Transportation Dispatch skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-logistics-dispatch-route-planning-starter",
+          "categoryCode": "skill-logistics-dispatch-route-planning",
+          "name": "线路规划实操技能",
+          "nameEn": "Route Planning Practical Skill",
+          "description": "面向物流运输的线路规划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Route Planning skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-logistics-dispatch-fleet-dispatch-starter",
+          "categoryCode": "skill-logistics-dispatch-fleet-dispatch",
+          "name": "运力调度实操技能",
+          "nameEn": "Fleet Dispatch Practical Skill",
+          "description": "面向物流运输的运力调度场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Fleet Dispatch skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-logistics-warehouse-starter",
+          "categoryCode": "skill-logistics-warehouse",
+          "name": "仓储管理实操技能",
+          "nameEn": "Warehouse Management Practical Skill",
+          "description": "面向物流运输的仓储管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Warehouse Management skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-logistics-warehouse-inbound-starter",
+          "categoryCode": "skill-logistics-warehouse-inbound",
+          "name": "入库上架实操技能",
+          "nameEn": "Inbound & Putaway Practical Skill",
+          "description": "面向物流运输的入库上架场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Inbound & Putaway skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-logistics-warehouse-stocktake-starter",
+          "categoryCode": "skill-logistics-warehouse-stocktake",
+          "name": "库存盘点实操技能",
+          "nameEn": "Inventory Counting Practical Skill",
+          "description": "面向物流运输的库存盘点场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Inventory Counting skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-logistics-cross-border-starter",
+          "categoryCode": "skill-logistics-cross-border",
+          "name": "跨境关务实操技能",
+          "nameEn": "Cross-border & Customs Practical Skill",
+          "description": "面向物流运输的跨境关务场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Cross-border & Customs skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-logistics-cross-border-customs-docs-starter",
+          "categoryCode": "skill-logistics-cross-border-customs-docs",
+          "name": "报关单证实操技能",
+          "nameEn": "Customs Documents Practical Skill",
+          "description": "面向物流运输的报关单证场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Customs Documents skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-logistics-cross-border-trade-compliance-starter",
+          "categoryCode": "skill-logistics-cross-border-trade-compliance",
+          "name": "贸易合规实操技能",
+          "nameEn": "Trade Compliance Practical Skill",
+          "description": "面向物流运输的贸易合规场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Trade Compliance skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-logistics-customer-starter",
+          "categoryCode": "skill-logistics-customer",
+          "name": "客户服务实操技能",
+          "nameEn": "Customer Service Practical Skill",
+          "description": "面向物流运输的客户服务场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Customer Service skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-logistics-customer-exception-handling-starter",
+          "categoryCode": "skill-logistics-customer-exception-handling",
+          "name": "异常处理实操技能",
+          "nameEn": "Exception Handling Practical Skill",
+          "description": "面向物流运输的异常处理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Exception Handling skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-logistics-customer-customer-comms-starter",
+          "categoryCode": "skill-logistics-customer-customer-comms",
+          "name": "客户沟通实操技能",
+          "nameEn": "Customer Communication Practical Skill",
+          "description": "面向物流运输的客户沟通场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Customer Communication skill for Logistics & Transportation, automating common tasks with structured output.",
+          "tags": [
+            "logistics"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-hospitality-tourism",
+      "industryCode": "hospitality-tourism",
+      "industryName": "住宿餐饮与文旅",
+      "industryNameEn": "Hospitality & Tourism",
+      "name": "住宿餐饮与文旅技能行业数据模板",
+      "nameEn": "Hospitality & Tourism Skill Data Template",
+      "description": "按行业和已配置分类一键初始化住宿餐饮与文旅的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Hospitality & Tourism skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 100,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-hospitality-tourism-front-office",
+        "skill-hospitality-tourism-front-office-check-in",
+        "skill-hospitality-tourism-front-office-complaints",
+        "skill-hospitality-tourism-dining",
+        "skill-hospitality-tourism-dining-menu-design",
+        "skill-hospitality-tourism-dining-kitchen-ops",
+        "skill-hospitality-tourism-travel",
+        "skill-hospitality-tourism-travel-itinerary",
+        "skill-hospitality-tourism-travel-booking-service",
+        "skill-hospitality-tourism-marketing",
+        "skill-hospitality-tourism-marketing-content-seeding",
+        "skill-hospitality-tourism-marketing-member-ops"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-hospitality-tourism-front-office-starter",
+          "categoryCode": "skill-hospitality-tourism-front-office",
+          "name": "前厅服务实操技能",
+          "nameEn": "Front Office Practical Skill",
+          "description": "面向住宿餐饮与文旅的前厅服务场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Front Office skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-front-office-check-in-starter",
+          "categoryCode": "skill-hospitality-tourism-front-office-check-in",
+          "name": "入住接待实操技能",
+          "nameEn": "Check-in & Reception Practical Skill",
+          "description": "面向住宿餐饮与文旅的入住接待场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Check-in & Reception skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-front-office-complaints-starter",
+          "categoryCode": "skill-hospitality-tourism-front-office-complaints",
+          "name": "客诉处理实操技能",
+          "nameEn": "Complaint Handling Practical Skill",
+          "description": "面向住宿餐饮与文旅的客诉处理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Complaint Handling skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-dining-starter",
+          "categoryCode": "skill-hospitality-tourism-dining",
+          "name": "餐饮出品实操技能",
+          "nameEn": "Dining & Kitchen Practical Skill",
+          "description": "面向住宿餐饮与文旅的餐饮出品场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Dining & Kitchen skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-dining-menu-design-starter",
+          "categoryCode": "skill-hospitality-tourism-dining-menu-design",
+          "name": "菜单设计实操技能",
+          "nameEn": "Menu Design Practical Skill",
+          "description": "面向住宿餐饮与文旅的菜单设计场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Menu Design skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-dining-kitchen-ops-starter",
+          "categoryCode": "skill-hospitality-tourism-dining-kitchen-ops",
+          "name": "出品管理实操技能",
+          "nameEn": "Kitchen Operations Practical Skill",
+          "description": "面向住宿餐饮与文旅的出品管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Kitchen Operations skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-travel-starter",
+          "categoryCode": "skill-hospitality-tourism-travel",
+          "name": "行程预订实操技能",
+          "nameEn": "Itinerary & Booking Practical Skill",
+          "description": "面向住宿餐饮与文旅的行程预订场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Itinerary & Booking skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-travel-itinerary-starter",
+          "categoryCode": "skill-hospitality-tourism-travel-itinerary",
+          "name": "线路策划实操技能",
+          "nameEn": "Itinerary Planning Practical Skill",
+          "description": "面向住宿餐饮与文旅的线路策划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Itinerary Planning skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-travel-booking-service-starter",
+          "categoryCode": "skill-hospitality-tourism-travel-booking-service",
+          "name": "预订服务实操技能",
+          "nameEn": "Booking Service Practical Skill",
+          "description": "面向住宿餐饮与文旅的预订服务场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Booking Service skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-marketing-starter",
+          "categoryCode": "skill-hospitality-tourism-marketing",
+          "name": "营销会员实操技能",
+          "nameEn": "Marketing & Membership Practical Skill",
+          "description": "面向住宿餐饮与文旅的营销会员场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Marketing & Membership skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-marketing-content-seeding-starter",
+          "categoryCode": "skill-hospitality-tourism-marketing-content-seeding",
+          "name": "内容种草实操技能",
+          "nameEn": "Content Seeding Practical Skill",
+          "description": "面向住宿餐饮与文旅的内容种草场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Content Seeding skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-hospitality-tourism-marketing-member-ops-starter",
+          "categoryCode": "skill-hospitality-tourism-marketing-member-ops",
+          "name": "会员运营实操技能",
+          "nameEn": "Member Operations Practical Skill",
+          "description": "面向住宿餐饮与文旅的会员运营场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Member Operations skill for Hospitality & Tourism, automating common tasks with structured output.",
+          "tags": [
+            "hospitality-tourism"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-media-culture",
+      "industryCode": "media-culture",
+      "industryName": "文化传媒",
+      "industryNameEn": "Media & Culture",
+      "name": "文化传媒技能行业数据模板",
+      "nameEn": "Media & Culture Skill Data Template",
+      "description": "按行业和已配置分类一键初始化文化传媒的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Media & Culture skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 110,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-media-culture-planning",
+        "skill-media-culture-planning-topic-planning",
+        "skill-media-culture-planning-scriptwriting",
+        "skill-media-culture-editorial",
+        "skill-media-culture-editorial-interview-notes",
+        "skill-media-culture-editorial-news-writing",
+        "skill-media-culture-visual",
+        "skill-media-culture-visual-poster-design",
+        "skill-media-culture-visual-video-editing",
+        "skill-media-culture-rights-review",
+        "skill-media-culture-rights-review-copyright-check",
+        "skill-media-culture-rights-review-content-review"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-media-culture-planning-starter",
+          "categoryCode": "skill-media-culture-planning",
+          "name": "内容策划实操技能",
+          "nameEn": "Content Planning Practical Skill",
+          "description": "面向文化传媒的内容策划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Content Planning skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-media-culture-planning-topic-planning-starter",
+          "categoryCode": "skill-media-culture-planning-topic-planning",
+          "name": "选题策划实操技能",
+          "nameEn": "Topic Planning Practical Skill",
+          "description": "面向文化传媒的选题策划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Topic Planning skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-media-culture-planning-scriptwriting-starter",
+          "categoryCode": "skill-media-culture-planning-scriptwriting",
+          "name": "脚本撰写实操技能",
+          "nameEn": "Scriptwriting Practical Skill",
+          "description": "面向文化传媒的脚本撰写场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Scriptwriting skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-media-culture-editorial-starter",
+          "categoryCode": "skill-media-culture-editorial",
+          "name": "采编写作实操技能",
+          "nameEn": "Editorial & Writing Practical Skill",
+          "description": "面向文化传媒的采编写作场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Editorial & Writing skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-media-culture-editorial-interview-notes-starter",
+          "categoryCode": "skill-media-culture-editorial-interview-notes",
+          "name": "采访整理实操技能",
+          "nameEn": "Interview Notes Practical Skill",
+          "description": "面向文化传媒的采访整理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Interview Notes skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-media-culture-editorial-news-writing-starter",
+          "categoryCode": "skill-media-culture-editorial-news-writing",
+          "name": "新闻写作实操技能",
+          "nameEn": "News Writing Practical Skill",
+          "description": "面向文化传媒的新闻写作场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical News Writing skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-media-culture-visual-starter",
+          "categoryCode": "skill-media-culture-visual",
+          "name": "视觉创意实操技能",
+          "nameEn": "Visual Creative Practical Skill",
+          "description": "面向文化传媒的视觉创意场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Visual Creative skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-media-culture-visual-poster-design-starter",
+          "categoryCode": "skill-media-culture-visual-poster-design",
+          "name": "海报设计实操技能",
+          "nameEn": "Poster Design Practical Skill",
+          "description": "面向文化传媒的海报设计场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Poster Design skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-media-culture-visual-video-editing-starter",
+          "categoryCode": "skill-media-culture-visual-video-editing",
+          "name": "视频剪辑实操技能",
+          "nameEn": "Video Editing Practical Skill",
+          "description": "面向文化传媒的视频剪辑场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Video Editing skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-media-culture-rights-review-starter",
+          "categoryCode": "skill-media-culture-rights-review",
+          "name": "版权审核实操技能",
+          "nameEn": "Rights & Review Practical Skill",
+          "description": "面向文化传媒的版权审核场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Rights & Review skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-media-culture-rights-review-copyright-check-starter",
+          "categoryCode": "skill-media-culture-rights-review-copyright-check",
+          "name": "版权核查实操技能",
+          "nameEn": "Copyright Check Practical Skill",
+          "description": "面向文化传媒的版权核查场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Copyright Check skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-media-culture-rights-review-content-review-starter",
+          "categoryCode": "skill-media-culture-rights-review-content-review",
+          "name": "内容审核实操技能",
+          "nameEn": "Content Review Practical Skill",
+          "description": "面向文化传媒的内容审核场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Content Review skill for Media & Culture, automating common tasks with structured output.",
+          "tags": [
+            "media-culture"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-energy-environment",
+      "industryCode": "energy-environment",
+      "industryName": "能源环保",
+      "industryNameEn": "Energy & Environment",
+      "name": "能源环保技能行业数据模板",
+      "nameEn": "Energy & Environment Skill Data Template",
+      "description": "按行业和已配置分类一键初始化能源环保的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Energy & Environment skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 120,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-energy-environment-energy-management",
+        "skill-energy-environment-energy-management-consumption-analysis",
+        "skill-energy-environment-energy-management-energy-diagnosis",
+        "skill-energy-environment-environmental-monitoring",
+        "skill-energy-environment-environmental-monitoring-emission-monitoring",
+        "skill-energy-environment-environmental-monitoring-pollution-tracing",
+        "skill-energy-environment-carbon-assets",
+        "skill-energy-environment-carbon-assets-carbon-accounting",
+        "skill-energy-environment-carbon-assets-reduction-plan",
+        "skill-energy-environment-safety-ops",
+        "skill-energy-environment-safety-ops-safety-inspection",
+        "skill-energy-environment-safety-ops-emergency-response"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-energy-environment-energy-management-starter",
+          "categoryCode": "skill-energy-environment-energy-management",
+          "name": "能源管理实操技能",
+          "nameEn": "Energy Management Practical Skill",
+          "description": "面向能源环保的能源管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Energy Management skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-energy-environment-energy-management-consumption-analysis-starter",
+          "categoryCode": "skill-energy-environment-energy-management-consumption-analysis",
+          "name": "能耗分析实操技能",
+          "nameEn": "Consumption Analysis Practical Skill",
+          "description": "面向能源环保的能耗分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Consumption Analysis skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-energy-environment-energy-management-energy-diagnosis-starter",
+          "categoryCode": "skill-energy-environment-energy-management-energy-diagnosis",
+          "name": "节能诊断实操技能",
+          "nameEn": "Energy-saving Diagnosis Practical Skill",
+          "description": "面向能源环保的节能诊断场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Energy-saving Diagnosis skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-energy-environment-environmental-monitoring-starter",
+          "categoryCode": "skill-energy-environment-environmental-monitoring",
+          "name": "环保监测实操技能",
+          "nameEn": "Environmental Monitoring Practical Skill",
+          "description": "面向能源环保的环保监测场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Environmental Monitoring skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-energy-environment-environmental-monitoring-emission-monitoring-starter",
+          "categoryCode": "skill-energy-environment-environmental-monitoring-emission-monitoring",
+          "name": "排放监测实操技能",
+          "nameEn": "Emission Monitoring Practical Skill",
+          "description": "面向能源环保的排放监测场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Emission Monitoring skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-energy-environment-environmental-monitoring-pollution-tracing-starter",
+          "categoryCode": "skill-energy-environment-environmental-monitoring-pollution-tracing",
+          "name": "污染溯源实操技能",
+          "nameEn": "Pollution Tracing Practical Skill",
+          "description": "面向能源环保的污染溯源场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Pollution Tracing skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-energy-environment-carbon-assets-starter",
+          "categoryCode": "skill-energy-environment-carbon-assets",
+          "name": "碳资产管理实操技能",
+          "nameEn": "Carbon Assets Practical Skill",
+          "description": "面向能源环保的碳资产管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Carbon Assets skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-energy-environment-carbon-assets-carbon-accounting-starter",
+          "categoryCode": "skill-energy-environment-carbon-assets-carbon-accounting",
+          "name": "碳核算实操技能",
+          "nameEn": "Carbon Accounting Practical Skill",
+          "description": "面向能源环保的碳核算场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Carbon Accounting skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-energy-environment-carbon-assets-reduction-plan-starter",
+          "categoryCode": "skill-energy-environment-carbon-assets-reduction-plan",
+          "name": "减排方案实操技能",
+          "nameEn": "Reduction Planning Practical Skill",
+          "description": "面向能源环保的减排方案场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Reduction Planning skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-energy-environment-safety-ops-starter",
+          "categoryCode": "skill-energy-environment-safety-ops",
+          "name": "安全运维实操技能",
+          "nameEn": "Safety Operations Practical Skill",
+          "description": "面向能源环保的安全运维场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Safety Operations skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-energy-environment-safety-ops-safety-inspection-starter",
+          "categoryCode": "skill-energy-environment-safety-ops-safety-inspection",
+          "name": "安全巡检实操技能",
+          "nameEn": "Safety Inspection Practical Skill",
+          "description": "面向能源环保的安全巡检场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Safety Inspection skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-energy-environment-safety-ops-emergency-response-starter",
+          "categoryCode": "skill-energy-environment-safety-ops-emergency-response",
+          "name": "应急处置实操技能",
+          "nameEn": "Emergency Response Practical Skill",
+          "description": "面向能源环保的应急处置场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Emergency Response skill for Energy & Environment, automating common tasks with structured output.",
+          "tags": [
+            "energy-environment"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-agriculture-forestry-fishery",
+      "industryCode": "agriculture-forestry-fishery",
+      "industryName": "农林牧渔",
+      "industryNameEn": "Agriculture, Forestry & Fishery",
+      "name": "农林牧渔技能行业数据模板",
+      "nameEn": "Agriculture, Forestry & Fishery Skill Data Template",
+      "description": "按行业和已配置分类一键初始化农林牧渔的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Agriculture, Forestry & Fishery skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 130,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-agriculture-forestry-fishery-planting",
+        "skill-agriculture-forestry-fishery-planting-farming-plan",
+        "skill-agriculture-forestry-fishery-planting-pest-identification",
+        "skill-agriculture-forestry-fishery-breeding",
+        "skill-agriculture-forestry-fishery-breeding-feeding",
+        "skill-agriculture-forestry-fishery-breeding-disease-control",
+        "skill-agriculture-forestry-fishery-agri-marketing",
+        "skill-agriculture-forestry-fishery-agri-marketing-brand-packaging",
+        "skill-agriculture-forestry-fishery-agri-marketing-ecommerce-ops",
+        "skill-agriculture-forestry-fishery-forestry-ecology",
+        "skill-agriculture-forestry-fishery-forestry-ecology-forest-patrol",
+        "skill-agriculture-forestry-fishery-forestry-ecology-eco-monitoring"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-planting-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-planting",
+          "name": "种植管理实操技能",
+          "nameEn": "Crop Management Practical Skill",
+          "description": "面向农林牧渔的种植管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Crop Management skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-planting-farming-plan-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-planting-farming-plan",
+          "name": "农事计划实操技能",
+          "nameEn": "Farming Calendar Practical Skill",
+          "description": "面向农林牧渔的农事计划场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Farming Calendar skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-planting-pest-identification-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-planting-pest-identification",
+          "name": "病虫害识别实操技能",
+          "nameEn": "Pest & Disease Identification Practical Skill",
+          "description": "面向农林牧渔的病虫害识别场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Pest & Disease Identification skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-breeding-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-breeding",
+          "name": "养殖管理实操技能",
+          "nameEn": "Breeding & Aquaculture Practical Skill",
+          "description": "面向农林牧渔的养殖管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Breeding & Aquaculture skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-breeding-feeding-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-breeding-feeding",
+          "name": "饲喂管理实操技能",
+          "nameEn": "Feeding Management Practical Skill",
+          "description": "面向农林牧渔的饲喂管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Feeding Management skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-breeding-disease-control-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-breeding-disease-control",
+          "name": "疫病防控实操技能",
+          "nameEn": "Disease Control Practical Skill",
+          "description": "面向农林牧渔的疫病防控场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Disease Control skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-agri-marketing-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-agri-marketing",
+          "name": "农产品营销实操技能",
+          "nameEn": "Agricultural Marketing Practical Skill",
+          "description": "面向农林牧渔的农产品营销场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Agricultural Marketing skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-agri-marketing-brand-packaging-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-agri-marketing-brand-packaging",
+          "name": "品牌包装实操技能",
+          "nameEn": "Brand & Packaging Practical Skill",
+          "description": "面向农林牧渔的品牌包装场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Brand & Packaging skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-agri-marketing-ecommerce-ops-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-agri-marketing-ecommerce-ops",
+          "name": "电商运营实操技能",
+          "nameEn": "E-commerce Operations Practical Skill",
+          "description": "面向农林牧渔的电商运营场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical E-commerce Operations skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-forestry-ecology-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-forestry-ecology",
+          "name": "林业生态实操技能",
+          "nameEn": "Forestry & Ecology Practical Skill",
+          "description": "面向农林牧渔的林业生态场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Forestry & Ecology skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-forestry-ecology-forest-patrol-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-forestry-ecology-forest-patrol",
+          "name": "林场巡检实操技能",
+          "nameEn": "Forest Patrol Practical Skill",
+          "description": "面向农林牧渔的林场巡检场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Forest Patrol skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-agriculture-forestry-fishery-forestry-ecology-eco-monitoring-starter",
+          "categoryCode": "skill-agriculture-forestry-fishery-forestry-ecology-eco-monitoring",
+          "name": "生态监测实操技能",
+          "nameEn": "Ecological Monitoring Practical Skill",
+          "description": "面向农林牧渔的生态监测场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Ecological Monitoring skill for Agriculture, Forestry & Fishery, automating common tasks with structured output.",
+          "tags": [
+            "agriculture-forestry-fishery"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    },
+    {
+      "templateCode": "skills-scientific-research",
+      "industryCode": "scientific-research",
+      "industryName": "科学研究",
+      "industryNameEn": "Scientific Research",
+      "name": "科学研究技能行业数据模板",
+      "nameEn": "Scientific Research Skill Data Template",
+      "description": "按行业和已配置分类一键初始化科学研究的技能模板数据；初始化前需先完成对应行业分类初始化。",
+      "descriptionEn": "Initialize Scientific Research skill data template data for the configured categories in one step; initialize the matching industry categories first.",
+      "version": "1.0.0",
+      "sortOrder": 140,
+      "quickStart": false,
+      "requiredCategoryCodes": [
+        "skill-scientific-research-literature",
+        "skill-scientific-research-literature-literature-search",
+        "skill-scientific-research-literature-review-synthesis",
+        "skill-scientific-research-experiment",
+        "skill-scientific-research-experiment-protocol-design",
+        "skill-scientific-research-experiment-lab-notes",
+        "skill-scientific-research-data-analysis",
+        "skill-scientific-research-data-analysis-statistical-modeling",
+        "skill-scientific-research-data-analysis-result-visualization",
+        "skill-scientific-research-publication",
+        "skill-scientific-research-publication-paper-writing",
+        "skill-scientific-research-publication-submission"
+      ],
+      "itemCount": 12,
+      "items": [
+        {
+          "itemCode": "skill-scientific-research-literature-starter",
+          "categoryCode": "skill-scientific-research-literature",
+          "name": "文献调研实操技能",
+          "nameEn": "Literature Review Practical Skill",
+          "description": "面向科学研究的文献调研场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Literature Review skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 10
+        },
+        {
+          "itemCode": "skill-scientific-research-literature-literature-search-starter",
+          "categoryCode": "skill-scientific-research-literature-literature-search",
+          "name": "文献检索实操技能",
+          "nameEn": "Literature Search Practical Skill",
+          "description": "面向科学研究的文献检索场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Literature Search skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 20
+        },
+        {
+          "itemCode": "skill-scientific-research-literature-review-synthesis-starter",
+          "categoryCode": "skill-scientific-research-literature-review-synthesis",
+          "name": "综述整理实操技能",
+          "nameEn": "Review Synthesis Practical Skill",
+          "description": "面向科学研究的综述整理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Review Synthesis skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 30
+        },
+        {
+          "itemCode": "skill-scientific-research-experiment-starter",
+          "categoryCode": "skill-scientific-research-experiment",
+          "name": "实验研究实操技能",
+          "nameEn": "Experimental Research Practical Skill",
+          "description": "面向科学研究的实验研究场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Experimental Research skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 40
+        },
+        {
+          "itemCode": "skill-scientific-research-experiment-protocol-design-starter",
+          "categoryCode": "skill-scientific-research-experiment-protocol-design",
+          "name": "方案设计实操技能",
+          "nameEn": "Protocol Design Practical Skill",
+          "description": "面向科学研究的方案设计场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Protocol Design skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 50
+        },
+        {
+          "itemCode": "skill-scientific-research-experiment-lab-notes-starter",
+          "categoryCode": "skill-scientific-research-experiment-lab-notes",
+          "name": "实验记录实操技能",
+          "nameEn": "Lab Notes Practical Skill",
+          "description": "面向科学研究的实验记录场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Lab Notes skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 60
+        },
+        {
+          "itemCode": "skill-scientific-research-data-analysis-starter",
+          "categoryCode": "skill-scientific-research-data-analysis",
+          "name": "数据分析实操技能",
+          "nameEn": "Data Analysis Practical Skill",
+          "description": "面向科学研究的数据分析场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Data Analysis skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 70
+        },
+        {
+          "itemCode": "skill-scientific-research-data-analysis-statistical-modeling-starter",
+          "categoryCode": "skill-scientific-research-data-analysis-statistical-modeling",
+          "name": "统计建模实操技能",
+          "nameEn": "Statistical Modeling Practical Skill",
+          "description": "面向科学研究的统计建模场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Statistical Modeling skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 80
+        },
+        {
+          "itemCode": "skill-scientific-research-data-analysis-result-visualization-starter",
+          "categoryCode": "skill-scientific-research-data-analysis-result-visualization",
+          "name": "结果可视化实操技能",
+          "nameEn": "Result Visualization Practical Skill",
+          "description": "面向科学研究的结果可视化场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Result Visualization skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 90
+        },
+        {
+          "itemCode": "skill-scientific-research-publication-starter",
+          "categoryCode": "skill-scientific-research-publication",
+          "name": "论文成果实操技能",
+          "nameEn": "Publications Practical Skill",
+          "description": "面向科学研究的论文成果场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Publications skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 100
+        },
+        {
+          "itemCode": "skill-scientific-research-publication-paper-writing-starter",
+          "categoryCode": "skill-scientific-research-publication-paper-writing",
+          "name": "论文写作实操技能",
+          "nameEn": "Paper Writing Practical Skill",
+          "description": "面向科学研究的论文写作场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Paper Writing skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 110
+        },
+        {
+          "itemCode": "skill-scientific-research-publication-submission-starter",
+          "categoryCode": "skill-scientific-research-publication-submission",
+          "name": "投稿管理实操技能",
+          "nameEn": "Submission Management Practical Skill",
+          "description": "面向科学研究的投稿管理场景，一键完成常见任务并输出结构化结果。",
+          "descriptionEn": "Practical Submission Management skill for Scientific Research, automating common tasks with structured output.",
+          "tags": [
+            "scientific-research"
+          ],
+          "sortOrder": 120
+        }
+      ]
+    }
+  ]
+}

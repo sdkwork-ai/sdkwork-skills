@@ -12,8 +12,9 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillPackageRecord, SkillPackageSummary, SkillRecord, SkillVisibility, VisibilityPolicyRecord,
+    PublicMarketPublicationRecord, SkillArtifactRecord, SkillCapabilityRecord,
+    SkillCategoryRecord, SkillInstallationRecord, SkillPackageRecord, SkillPackageSummary,
+    SkillRecord, SkillVisibility, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
@@ -43,6 +44,8 @@ struct InMemoryState {
     artifacts: Vec<SkillArtifactRecord>,
     /// Catalog skill rows seeded for public-market list tests.
     skills: Vec<SkillRecord>,
+    /// Active public-market publications keyed by exact source scope and id.
+    public_market_publications: HashMap<(u64, u64, u64), PublicMarketPublicationRecord>,
     next_id: u64,
 }
 
@@ -439,6 +442,220 @@ impl SkillsRepository for InMemorySkillsRepository {
         state.artifacts.extend(cloned_artifacts);
         state.packages.push(created.clone());
         Ok(created)
+    }
+
+    async fn publish_public_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        operator_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<PublicMarketPublicationRecord> {
+        let mut state = self.state.lock().expect("in-memory skills store poisoned");
+        let source = state
+            .packages
+            .iter()
+            .find(|package| {
+                package.tenant_id == tenant_id
+                    && package.organization_id == organization_id
+                    && package.id == package_id
+                    && package.deleted_at.is_none()
+            })
+            .cloned()
+            .ok_or_else(|| SkillsServiceError::NotFound(format!("skill package {package_id}")))?;
+        if source.status != sdkwork_skills_contract::SkillLifecycleStatus::Active {
+            return Err(SkillsServiceError::InvalidArgument(
+                "only an active skill package can be published to the public market".to_string(),
+            ));
+        }
+        if state
+            .public_market_publications
+            .contains_key(&(tenant_id, organization_id, package_id))
+        {
+            return Err(SkillsServiceError::Conflict(
+                "skill package is already published to the public market".to_string(),
+            ));
+        }
+        let source_artifacts: Vec<SkillArtifactRecord> = state
+            .artifacts
+            .iter()
+            .filter(|artifact| {
+                artifact.tenant_id == tenant_id
+                    && artifact.package_id == package_id
+                    && artifact.status
+                        != sdkwork_skills_contract::SkillArtifactStatus::Yanked
+            })
+            .cloned()
+            .collect();
+        if source_artifacts.is_empty()
+            || !source_artifacts.iter().any(|artifact| {
+                artifact.status == sdkwork_skills_contract::SkillArtifactStatus::Published
+            })
+        {
+            return Err(SkillsServiceError::InvalidArgument(
+                "an active package requires a published artifact".to_string(),
+            ));
+        }
+        let public_package_conflict = state.packages.iter().any(|package| {
+            package.tenant_id == tenant_id
+                && package.organization_id == 0
+                && package.deleted_at.is_none()
+                && (package.skill_key == source.skill_key
+                    || package.package_key == source.package_key
+                    || package.code == source.code)
+        });
+        let public_definition_conflict = state.skills.iter().any(|skill| {
+            skill.tenant_id == tenant_id
+                && skill.organization_id == 0
+                && skill.deleted_at.is_none()
+                && skill.skill_key == source.skill_key
+        });
+        if public_package_conflict || public_definition_conflict {
+            return Err(SkillsServiceError::Conflict(format!(
+                "a public-market skill package already exists for this tenant: {}",
+                source.package_key
+            )));
+        }
+
+        state.next_id = state.next_id.saturating_add(1);
+        let public_id = state.next_id;
+        let timestamp = "2026-12-25T00:00:00Z".to_string();
+        let mut clone = source.clone();
+        clone.id = public_id;
+        clone.uuid = format!("in-memory-public-package-{public_id}");
+        clone.tenant_id = tenant_id;
+        clone.organization_id = 0;
+        clone.owner_user_id = operator_id;
+        clone.status = sdkwork_skills_contract::SkillLifecycleStatus::Active;
+        clone.visibility = SkillVisibility::Public;
+        clone.featured = false;
+        clone.sort_weight = 0;
+        clone.version = 1;
+        clone.created_at = timestamp.clone();
+        clone.updated_at = timestamp.clone();
+        clone.deleted_at = None;
+
+        for mut artifact in source_artifacts {
+            state.next_id = state.next_id.saturating_add(1);
+            artifact.id = state.next_id;
+            artifact.uuid = format!("in-memory-public-artifact-{}", state.next_id);
+            artifact.tenant_id = tenant_id;
+            artifact.package_id = public_id;
+            state.artifacts.push(artifact);
+        }
+        state.next_id = state.next_id.saturating_add(1);
+        let skill_id = state.next_id;
+        state.skills.push(SkillRecord {
+            id: skill_id,
+            uuid: format!("in-memory-public-skill-{skill_id}"),
+            tenant_id,
+            organization_id: 0,
+            skill_key: clone.skill_key.clone(),
+            package_id: public_id,
+            name: clone.display_name.clone(),
+            summary: clone.summary.clone(),
+            description: clone.description.clone(),
+            market_status: "published".to_string(),
+            visibility: SkillVisibility::Public,
+            review_status: "approved".to_string(),
+            categories: clone.categories.clone(),
+            enabled: true,
+            featured: false,
+            install_count: 0,
+            tags: clone.tags.clone(),
+            allowed_role_codes: clone.allowed_role_codes.clone(),
+            version: 1,
+            created_at: timestamp.clone(),
+            updated_at: timestamp,
+            deleted_at: None,
+        });
+        state.packages.push(clone);
+        let published = PublicMarketPublicationRecord {
+            source_id: package_id,
+            source_key: source.package_key,
+            public_id,
+        };
+        state.public_market_publications.insert(
+            (tenant_id, organization_id, package_id),
+            published.clone(),
+        );
+        Ok(published)
+    }
+
+    async fn unpublish_public_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<()> {
+        let mut state = self.state.lock().expect("in-memory skills store poisoned");
+        let source_exists = state.packages.iter().any(|package| {
+            package.tenant_id == tenant_id
+                && package.organization_id == organization_id
+                && package.id == package_id
+                && package.deleted_at.is_none()
+        });
+        if !source_exists {
+            return Err(SkillsServiceError::NotFound(format!(
+                "skill package {package_id}"
+            )));
+        }
+        let Some(published) = state
+            .public_market_publications
+            .remove(&(tenant_id, organization_id, package_id))
+        else {
+            return Err(SkillsServiceError::NotFound(format!(
+                "skill package {package_id} is not published to the public market"
+            )));
+        };
+        let public_id = published.public_id;
+        state.packages.retain(|package| {
+            !(package.tenant_id == tenant_id
+                && package.organization_id == 0
+                && package.id == public_id
+                && package.deleted_at.is_none())
+        });
+        state.artifacts.retain(|artifact| {
+            !(artifact.tenant_id == tenant_id && artifact.package_id == public_id)
+        });
+        state.skills.retain(|skill| {
+            !(skill.tenant_id == tenant_id
+                && skill.organization_id == 0
+                && skill.package_id == public_id)
+        });
+        Ok(())
+    }
+
+    async fn list_public_skill_publications(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+    ) -> SkillsResult<Vec<PublicMarketPublicationRecord>> {
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        let mut items: Vec<PublicMarketPublicationRecord> = state
+            .packages
+            .iter()
+            .filter(|package| {
+                package.tenant_id == tenant_id
+                    && package.organization_id == organization_id
+                    && package.deleted_at.is_none()
+                    && state
+                        .public_market_publications
+                        .contains_key(&(tenant_id, organization_id, package.id))
+            })
+            .filter_map(|package| {
+                state
+                    .public_market_publications
+                    .get(&(tenant_id, organization_id, package.id))
+                    .cloned()
+            })
+            .collect();
+        items.sort_by(|left, right| {
+            left.source_key
+                .cmp(&right.source_key)
+                .then_with(|| left.source_id.cmp(&right.source_id))
+        });
+        Ok(items)
     }
 
     async fn get_visibility_policy(

@@ -1,15 +1,18 @@
 use sdkwork_skills_contract::{
-    OP_CREATE_ARTIFACT, OP_CREATE_CAPABILITY, OP_CREATE_CATEGORY, OP_CREATE_SKILL_PACKAGE,
-    OP_DELETE_CATEGORY, OP_DELETE_FEATURED_SHELF, OP_DELETE_SKILL_PACKAGE, OP_GET_CAPABILITY,
-    OP_GET_CATEGORY, OP_GET_SKILL_PACKAGE, OP_GET_VISIBILITY_POLICY, OP_IMPORT_PUBLIC_CATEGORY,
-    OP_IMPORT_PUBLIC_FEATURED_SHELF, OP_IMPORT_PUBLIC_SKILL, OP_LIST_ARTIFACTS,
-    OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES, OP_LIST_FEATURED_SHELVES, OP_LIST_PUBLIC_CATEGORIES,
-    OP_LIST_PUBLIC_FEATURED_SHELVES, OP_LIST_PUBLIC_SKILLS, OP_LIST_SKILLS, OP_LIST_SKILL_PACKAGES,
-    OP_MOVE_CATEGORY, OP_RETRIEVE_SKILL_PACKAGES_SUMMARY, OP_SET_SKILL_CATEGORIES_STATUS,
-    OP_SET_SKILL_PACKAGES_STATUS, OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY,
-    OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY, OP_UPLOAD_SKILL_ARCHIVE,
-    OP_UPSERT_FEATURED_SHELF, PERM_ARTIFACTS_MANAGE, PERM_CAPABILITIES_MANAGE,
-    PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ, PERM_PACKAGES_MANAGE,
+    OP_APPLY_CATEGORY_TEMPLATE, OP_APPLY_DATA_TEMPLATE, OP_CREATE_ARTIFACT, OP_CREATE_CAPABILITY,
+    OP_CREATE_CATEGORY,
+    OP_CREATE_SKILL_PACKAGE, OP_DELETE_CATEGORY, OP_DELETE_FEATURED_SHELF, OP_DELETE_SKILL_PACKAGE,
+    OP_GET_CAPABILITY, OP_GET_CATEGORY, OP_GET_SKILL_PACKAGE, OP_GET_VISIBILITY_POLICY,
+    OP_IMPORT_PUBLIC_CATEGORY, OP_IMPORT_PUBLIC_FEATURED_SHELF, OP_IMPORT_PUBLIC_SKILL,
+    OP_LIST_ARTIFACTS, OP_LIST_CAPABILITIES, OP_LIST_CATEGORIES, OP_RETRIEVE_CATEGORY_TEMPLATES,
+    OP_LIST_FEATURED_SHELVES, OP_LIST_PUBLIC_CATEGORIES, OP_LIST_PUBLIC_FEATURED_SHELVES,
+    OP_LIST_PUBLIC_SKILL_PUBLICATIONS, OP_LIST_PUBLIC_SKILLS, OP_LIST_SKILLS, OP_LIST_SKILL_PACKAGES,
+    OP_MOVE_CATEGORY, OP_PUBLISH_PUBLIC_SKILL, OP_RETRIEVE_DATA_TEMPLATES,
+    OP_RETRIEVE_SKILL_PACKAGES_SUMMARY,
+    OP_SET_SKILL_CATEGORIES_STATUS, OP_SET_SKILL_PACKAGES_STATUS, OP_UNPUBLISH_PUBLIC_SKILL,
+    OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY, OP_UPDATE_SKILL_PACKAGE, OP_UPDATE_VISIBILITY_POLICY,
+    OP_UPLOAD_SKILL_ARCHIVE, OP_UPSERT_FEATURED_SHELF, PERM_ARTIFACTS_MANAGE,
+    PERM_CAPABILITIES_MANAGE, PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ, PERM_PACKAGES_MANAGE,
 };
 use sdkwork_web_core::{HttpMethod, HttpRoute, HttpRouteManifest, RateLimitTier};
 
@@ -49,6 +52,24 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         HttpMethod::Post,
         "/backend/v3/api/skills/public/{packageId}/import",
         OP_IMPORT_PUBLIC_SKILL,
+        PERM_PACKAGES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skills/public/{packageId}/publish",
+        OP_PUBLISH_PUBLIC_SKILL,
+        PERM_PACKAGES_MANAGE,
+    ),
+    sensitive_skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skills/public/{packageId}/unpublish",
+        OP_UNPUBLISH_PUBLIC_SKILL,
+        PERM_PACKAGES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Get,
+        "/backend/v3/api/skills/public/publications",
+        OP_LIST_PUBLIC_SKILL_PUBLICATIONS,
         PERM_PACKAGES_MANAGE,
     ),
     skills_admin_route(
@@ -164,6 +185,30 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         "/backend/v3/api/skill_categories/public/{categoryId}/import",
         OP_IMPORT_PUBLIC_CATEGORY,
         PERM_CATEGORIES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Get,
+        "/backend/v3/api/skill_categories/templates",
+        OP_RETRIEVE_CATEGORY_TEMPLATES,
+        PERM_CATEGORIES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skill_categories/templates/{templateCode}/apply",
+        OP_APPLY_CATEGORY_TEMPLATE,
+        PERM_CATEGORIES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Get,
+        "/backend/v3/api/skill_packages/templates",
+        OP_RETRIEVE_DATA_TEMPLATES,
+        PERM_PACKAGES_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Post,
+        "/backend/v3/api/skill_packages/templates/{templateCode}/apply",
+        OP_APPLY_DATA_TEMPLATE,
+        PERM_PACKAGES_MANAGE,
     ),
     skills_admin_route(
         HttpMethod::Post,
@@ -355,6 +400,49 @@ mod tests {
         assert_eq!(
             "/backend/v3/api/skills/public/{packageId}/import",
             crate::paths::PUBLIC_SKILL_IMPORT
+        );
+
+        for (method, path, operation_id, permission) in [
+            (
+                "POST",
+                "/backend/v3/api/skills/public/123/publish",
+                OP_PUBLISH_PUBLIC_SKILL,
+                PERM_PACKAGES_MANAGE,
+            ),
+            (
+                "POST",
+                "/backend/v3/api/skills/public/123/unpublish",
+                OP_UNPUBLISH_PUBLIC_SKILL,
+                PERM_PACKAGES_MANAGE,
+            ),
+            (
+                "GET",
+                "/backend/v3/api/skills/public/publications",
+                OP_LIST_PUBLIC_SKILL_PUBLICATIONS,
+                PERM_PACKAGES_MANAGE,
+            ),
+        ] {
+            let route = manifest
+                .match_route(method, path)
+                .unwrap_or_else(|| panic!("{method} {path} must be registered"));
+            assert_eq!(operation_id, route.operation_id, "{method} {path}");
+            assert_eq!(
+                Some(permission),
+                route.required_permission,
+                "{method} {path}"
+            );
+        }
+        assert_eq!(
+            "/backend/v3/api/skills/public/{packageId}/publish",
+            crate::paths::PUBLIC_SKILL_PUBLISH
+        );
+        assert_eq!(
+            "/backend/v3/api/skills/public/{packageId}/unpublish",
+            crate::paths::PUBLIC_SKILL_UNPUBLISH
+        );
+        assert_eq!(
+            "/backend/v3/api/skills/public/publications",
+            crate::paths::PUBLIC_SKILL_PUBLICATIONS
         );
 
         for (method, path, operation_id, permission) in [

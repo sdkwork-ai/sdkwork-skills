@@ -17,9 +17,10 @@ use sdkwork_routes_skills_common::{
     import_public_featured_shelf as import_public_featured_shelf_op, import_public_skill_package,
     list_artifacts, list_capabilities, list_categories, list_featured_shelves_admin,
     list_hub_skills_admin, list_public_categories, list_public_featured_shelves,
-    list_public_skills, list_skill_packages, move_category, parse_resource_id,
-    prepare_stored_archive, set_skill_categories_status, set_skill_packages_status,
-    summarize_skill_packages, update_capability, update_category, update_skill_package,
+    list_public_skill_publications, list_public_skills, list_skill_packages, move_category,
+    ok_json, parse_resource_id, prepare_stored_archive, publish_public_skill_package,
+    set_skill_categories_status, set_skill_packages_status, summarize_skill_packages,
+    unpublish_public_skill_package, update_capability, update_category, update_skill_package,
     upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem, CreateSkillArtifactCommand,
     CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand,
     FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery,
@@ -143,6 +144,80 @@ where
             )
             .await
         }
+        .await,
+    )
+}
+
+pub(crate) async fn publish_public_skill<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path(package_id): Path<String>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let package_id = parse_resource_id(&package_id, "packageId")?;
+            publish_public_skill_package(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                context.operator_id,
+                package_id,
+            )
+            .await
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn unpublish_public_skill<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path(package_id): Path<String>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let package_id = parse_resource_id(&package_id, "packageId")?;
+            ok_json(
+                unpublish_public_skill_package(
+                    state.service.as_ref(),
+                    context.tenant_id,
+                    context.organization_id,
+                    package_id,
+                )
+                .await?,
+            )
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn list_public_market_skill_publications<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Query(query): Query<SdkWorkListQuery>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        list_public_skill_publications(
+            state.service.as_ref(),
+            context.tenant_id,
+            context.organization_id,
+            &query,
+        )
         .await,
     )
 }

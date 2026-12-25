@@ -4,9 +4,9 @@ use sdkwork_intelligence_skills_service::{
     UpsertFeaturedShelfCommand,
 };
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillLifecycleStatus, SkillPackageRecord, SkillPackageSummary, SkillRecord,
-    VisibilityPolicyRecord,
+    PublicMarketPublicationRecord, SkillArtifactRecord, SkillCapabilityRecord,
+    SkillCategoryRecord, SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord,
+    SkillPackageSummary, SkillRecord, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::{VisibilityFilter, VisibilityPolicy, VisibilityViewer};
 use sdkwork_utils_rust::{
@@ -167,6 +167,59 @@ pub async fn import_public_skill_package<R: SkillsRepository>(
             .import_public_skill_package(tenant_id, organization_id, operator_id, package_id)
             .await?,
     ))
+}
+
+/// Publishes one organization-owned package into the verified tenant's shared
+/// public-market bucket (`marketplace.public.publish`); a `TENANT` login is
+/// rejected by the service with the organization-scope problem (`40304`).
+pub async fn publish_public_skill_package<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    operator_id: u64,
+    package_id: u64,
+) -> ApiResult<SdkWorkResourceData<PublicMarketPublicationRecord>> {
+    Ok(item_data(
+        service
+            .publish_public_skill_package(tenant_id, organization_id, operator_id, package_id)
+            .await?,
+    ))
+}
+
+/// Withdraws one organization package's public-market clone
+/// (`marketplace.public.unpublish`); a `TENANT` login is rejected with `40304`.
+pub async fn unpublish_public_skill_package<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    package_id: u64,
+) -> ApiResult<SdkWorkCommandData> {
+    service
+        .unpublish_public_skill_package(tenant_id, organization_id, package_id)
+        .await?;
+    Ok(SdkWorkCommandData::accepted())
+}
+
+/// Lists the caller organization's active public-market publications
+/// (`marketplace.public.publications`) in the standard offset page envelope.
+/// The repository read returns the exact organization scope, and the shared
+/// list query supplies the page window and total.
+pub async fn list_public_skill_publications<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    query: &SdkWorkListQuery,
+) -> ApiResult<SdkWorkPageData<PublicMarketPublicationRecord>> {
+    query.validate()?;
+    let params = query.offset_params()?;
+    let records = service
+        .list_public_skill_publications(tenant_id, organization_id)
+        .await?;
+    let total = i64::try_from(records.len()).unwrap_or(i64::MAX);
+    let offset = usize::try_from(params.offset).unwrap_or(usize::MAX);
+    let page_size = usize::try_from(params.page_size).unwrap_or(usize::MAX);
+    let items = records.into_iter().skip(offset).take(page_size).collect();
+    Ok(offset_list_page_data(items, total, params))
 }
 
 pub async fn get_skill<R: SkillsRepository>(

@@ -85,6 +85,12 @@
       "owner": "skills-platform",
       "compliance_level": "L2",
       "lifecycle_status": "active"
+    },
+    {
+      "table_name": "skills_catalog_read_state",
+      "owner": "skills-platform",
+      "compliance_level": "L2",
+      "lifecycle_status": "active"
     }
   ]
 }

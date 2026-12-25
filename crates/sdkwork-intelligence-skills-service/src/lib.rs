@@ -12,10 +12,15 @@ mod validation_tests;
 use async_trait::async_trait;
 use sdkwork_featured_contract::FeaturedShelfRecord;
 use sdkwork_skills_contract::{
-    SkillArtifactRecord, SkillArtifactStatus, SkillCapabilityRecord, SkillCategoryRecord,
-    SkillInstallationRecord, SkillInstallationStatus, SkillLifecycleStatus, SkillPackageRecord,
-    SkillPackageSummary, SkillRecord, SkillVisibility, VisibilityPolicyRecord,
+    category_template_catalog, data_template_catalog, find_category_template, find_data_template,
+    resolve_category_package_permission, CategoryTemplateApplyResult, CategoryTemplateCatalog,
+    DataTemplateApplyResult, DataTemplateCatalog, PublicMarketPublicationRecord,
+    SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus, SkillCapabilityRecord,
+    SkillCategoryRecord, SkillCategoryType, SkillInstallationRecord, SkillInstallationStatus,
+    SkillInvocationKind, SkillLifecycleStatus, SkillPackageRecord, SkillPackageSummary,
+    SkillRecord, SkillVisibility, VisibilityPolicyRecord,
 };
+use std::collections::{BTreeMap, HashMap, HashSet};
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};
 use thiserror::Error;
@@ -44,6 +49,16 @@ pub enum SkillsServiceError {
 }
 
 pub type SkillsResult<T> = Result<T, SkillsServiceError>;
+
+fn parse_category_template_locale(locale: Option<&str>) -> SkillsResult<bool> {
+    match locale.map(str::trim).filter(|value| !value.is_empty()) {
+        None | Some("zh-CN") => Ok(false),
+        Some("en-US") => Ok(true),
+        Some(other) => Err(SkillsServiceError::InvalidArgument(format!(
+            "locale must be zh-CN or en-US: {other}"
+        ))),
+    }
+}
 
 #[async_trait]
 pub trait SkillsRepository: Send + Sync {
@@ -208,6 +223,36 @@ pub trait SkillsRepository: Send + Sync {
         source_tenant_id: u64,
         source_package_id: u64,
     ) -> SkillsResult<SkillPackageRecord>;
+
+    /// Publishes one organization-owned package into the verified tenant's
+    /// shared public-market bucket (`organization_id = 0`) as a new public
+    /// clone, copying its non-yanked artifacts and capability bindings verbatim
+    /// and returning the source-to-clone publication record.
+    async fn publish_public_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        operator_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<PublicMarketPublicationRecord>;
+
+    /// Hard-deletes one organization package's derived public-market clone
+    /// (matched by tenant, public bucket, clone id and source markers) and
+    /// clears the source package's publication marker.
+    async fn unpublish_public_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<()>;
+
+    /// Lists the active public-market publications of one exact source
+    /// `(tenant_id, organization_id)` organization scope.
+    async fn list_public_skill_publications(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+    ) -> SkillsResult<Vec<PublicMarketPublicationRecord>>;
 
     /// The tenant's role-restriction policy for this catalog.
     async fn get_visibility_policy(
@@ -594,6 +639,90 @@ impl<R: SkillsRepository> SkillsService<R> {
             .await
     }
 
+    /// Publishes one organization-owned skill package into the verified
+    /// tenant's shared public-market bucket (`organization_id = 0`).
+    ///
+    /// This is an explicit publication write bound to a non-zero organization:
+    /// a `TENANT` login (organization sentinel `0`) is rejected with
+    /// `OrganizationScopeRequired` (`40304`) instead of publishing a
+    /// tenant-global package into itself. The repository transaction clones the
+    /// source package, its non-yanked artifacts, capability bindings and role
+    /// grants into a new public package, and records the clone id on the source
+    /// row. An already-published source or a tenant-global key conflict is a
+    /// `Conflict` (`409`); a non-active source or one without a published
+    /// artifact is an `InvalidArgument` (`400`).
+    pub async fn publish_public_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        operator_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<PublicMarketPublicationRecord> {
+        if organization_id == 0 {
+            return Err(SkillsServiceError::OrganizationScopeRequired(
+                "publishing a skill package to the public market requires an ORGANIZATION login"
+                    .to_string(),
+            ));
+        }
+        if package_id == 0 {
+            return Err(SkillsServiceError::InvalidArgument(
+                "package_id must be a positive Snowflake id".to_string(),
+            ));
+        }
+        self.repository
+            .publish_public_skill_package(tenant_id, organization_id, operator_id, package_id)
+            .await
+    }
+
+    /// Withdraws one organization package's public-market clone from the
+    /// verified tenant's shared public-market bucket.
+    ///
+    /// Only an `ORGANIZATION` login can withdraw its own publication
+    /// (`40304` for a `TENANT` login). The repository deletes the derived
+    /// public clone matched by its source markers and clears the source
+    /// package's publication marker; the source package itself is untouched.
+    pub async fn unpublish_public_skill_package(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        package_id: u64,
+    ) -> SkillsResult<()> {
+        if organization_id == 0 {
+            return Err(SkillsServiceError::OrganizationScopeRequired(
+                "unpublishing a skill package from the public market requires an ORGANIZATION login"
+                    .to_string(),
+            ));
+        }
+        if package_id == 0 {
+            return Err(SkillsServiceError::InvalidArgument(
+                "package_id must be a positive Snowflake id".to_string(),
+            ));
+        }
+        self.repository
+            .unpublish_public_skill_package(tenant_id, organization_id, package_id)
+            .await
+    }
+
+    /// Lists the active public-market publications of one exact source
+    /// organization scope. The read is exact-scope (no tenant-global fallback)
+    /// and returns source id, source package key and public clone id. A `TENANT`
+    /// login has no organization source scope and is rejected with `40304`.
+    pub async fn list_public_skill_publications(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+    ) -> SkillsResult<Vec<PublicMarketPublicationRecord>> {
+        if organization_id == 0 {
+            return Err(SkillsServiceError::OrganizationScopeRequired(
+                "listing public-market skill publications requires an ORGANIZATION login"
+                    .to_string(),
+            ));
+        }
+        self.repository
+            .list_public_skill_publications(tenant_id, organization_id)
+            .await
+    }
+
     pub async fn list_skill_packages_page(
         &self,
         tenant_id: u64,
@@ -903,6 +1032,240 @@ impl<R: SkillsRepository> SkillsService<R> {
                 status,
             )
             .await
+    }
+
+    /// Backend-maintained industry category template catalog. The catalog
+    /// lives in `sdkwork-skills-contract` and ships with this backend release.
+    pub fn list_category_templates(&self) -> CategoryTemplateCatalog {
+        category_template_catalog()
+    }
+
+    /// Backend-maintained industry data template catalog for one-step
+    /// initialization of skill packages under already configured categories.
+    pub fn list_data_templates(&self) -> DataTemplateCatalog {
+        data_template_catalog()
+    }
+
+    /// Initializes one industry data template in the caller's exact login
+    /// scope. Categories for the matching industry must already exist; every
+    /// missing prerequisite category fails before any package is created.
+    /// Existing package keys are reused untouched, making repeated applies
+    /// idempotent.
+    pub async fn apply_data_template(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        operator_id: u64,
+        template_code: &str,
+        locale: Option<&str>,
+    ) -> SkillsResult<DataTemplateApplyResult> {
+        let english = parse_category_template_locale(locale)?;
+        let template_code = template_code.trim();
+        let template = find_data_template(template_code).ok_or_else(|| {
+            SkillsServiceError::NotFound(format!("skill data template {template_code}"))
+        })?;
+        let category_type = SkillCategoryType::SkillMarket.as_str();
+        let categories: HashSet<String> = self
+            .categories_for_type(tenant_id, organization_id, category_type)
+            .await?
+            .into_iter()
+            .map(|record| record.code)
+            .collect();
+        let missing: Vec<&str> = template
+            .required_category_codes
+            .iter()
+            .map(String::as_str)
+            .filter(|code| !categories.contains(*code))
+            .collect();
+        if !missing.is_empty() {
+            return Err(SkillsServiceError::InvalidArgument(format!(
+                "initialize the matching industry category template first; missing category codes: {}",
+                missing.join(", ")
+            )));
+        }
+        let mut created_count = 0_u32;
+        let mut reused_count = 0_u32;
+        for item in &template.items {
+            let existing = self
+                .repository
+                .get_organization_skill_package_by_key(tenant_id, organization_id, &item.item_code)
+                .await?;
+            if existing.is_some() {
+                reused_count = reused_count.saturating_add(1);
+                continue;
+            }
+            let name = if english {
+                item.name_en.trim()
+            } else {
+                item.name.trim()
+            };
+            let description = if english {
+                item.description_en.trim()
+            } else {
+                item.description.trim()
+            };
+            let suffix = item
+                .item_code
+                .strip_prefix("skill-")
+                .unwrap_or(item.item_code.as_str());
+            let package = SkillPackageRecord {
+                id: 0,
+                uuid: String::new(),
+                tenant_id,
+                organization_id,
+                owner_user_id: operator_id,
+                skill_key: format!("skill.{suffix}"),
+                package_key: item.item_code.clone(),
+                code: item.item_code.clone(),
+                display_name: name.to_string(),
+                summary: Some(description.to_string()),
+                description: Some(description.to_string()),
+                categories: vec![item.category_code.clone()],
+                tags: item.tags.clone(),
+                allowed_role_codes: Vec::new(),
+                cover_ref: String::new(),
+                screenshot_refs: Vec::new(),
+                status: SkillLifecycleStatus::Active,
+                visibility: SkillVisibility::Organization,
+                featured: false,
+                sort_weight: item.sort_order,
+                version: 0,
+                created_at: String::new(),
+                updated_at: String::new(),
+                deleted_at: None,
+            };
+            let initial_artifact = SkillArtifactRecord {
+                id: 0,
+                uuid: String::new(),
+                tenant_id,
+                package_id: 0,
+                version_label: "1.0.0".to_string(),
+                source: SkillArtifactSource::Git {
+                    repository_url: "https://github.com/sdkwork/skills-templates".to_string(),
+                    repository_path: format!("skills/{}", item.item_code),
+                    git_ref: Some("main".to_string()),
+                },
+                invocation_kind: SkillInvocationKind::LocalWorkflow,
+                entrypoint: "SKILL.md".to_string(),
+                input_schema: serde_json::json!({}),
+                output_schema: serde_json::json!({}),
+                config_schema: serde_json::json!({}),
+                default_config: serde_json::json!({}),
+                security_profile_id: None,
+                status: SkillArtifactStatus::Published,
+                capability_keys: Vec::new(),
+                published_at: Some("2026-12-25T00:00:00Z".to_string()),
+                yanked_at: None,
+                created_at: "2026-12-25T00:00:00Z".to_string(),
+            };
+            self.create_skill_package(package, initial_artifact).await?;
+            created_count = created_count.saturating_add(1);
+        }
+        Ok(DataTemplateApplyResult {
+            template_code: template.template_code,
+            template_version: template.version,
+            industry_code: template.industry_code,
+            created_count,
+            reused_count,
+            total_count: u32::try_from(template.items.len()).unwrap_or(u32::MAX),
+        })
+    }
+
+    /// Initializes one industry category template in the caller's exact login
+    /// scope (tenant-global `organization_id = 0` for a TENANT login, the
+    /// caller organization for an ORGANIZATION login). Nodes are applied
+    /// parent-first in catalog order; a category code that already exists in
+    /// the scope is reused untouched, so re-applying a template is idempotent
+    /// and never overwrites operator customizations.
+    pub async fn apply_category_template(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        template_code: &str,
+        locale: Option<&str>,
+    ) -> SkillsResult<CategoryTemplateApplyResult> {
+        let english = parse_category_template_locale(locale)?;
+        let template_code = template_code.trim();
+        let template = find_category_template(template_code).ok_or_else(|| {
+            SkillsServiceError::NotFound(format!("skill category template {template_code}"))
+        })?;
+        let category_type = SkillCategoryType::SkillMarket.as_str();
+        let mut existing: HashMap<String, SkillCategoryRecord> = self
+            .categories_for_type(tenant_id, organization_id, category_type)
+            .await?
+            .into_iter()
+            .map(|record| (record.code.clone(), record))
+            .collect();
+        let mut items = Vec::with_capacity(template.nodes.len());
+        let mut created_count = 0_u32;
+        let mut reused_count = 0_u32;
+        for node in &template.nodes {
+            if let Some(found) = existing.get(&node.code) {
+                reused_count = reused_count.saturating_add(1);
+                items.push(found.clone());
+                continue;
+            }
+            let parent_id = match node.parent_code.as_deref() {
+                None => None,
+                Some(parent_code) => Some(
+                    existing
+                        .get(parent_code)
+                        .map(|record| record.id)
+                        .ok_or_else(|| {
+                            SkillsServiceError::InvalidArgument(format!(
+                                "category template node {} references missing parent {parent_code}",
+                                node.code
+                            ))
+                        })?,
+                ),
+            };
+            let name = if english {
+                node.name_en.trim()
+            } else {
+                node.name.trim()
+            };
+            let description = if english {
+                node.description_en.as_deref().map(str::trim)
+            } else {
+                node.description.as_deref().map(str::trim)
+            }
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+            let record = SkillCategoryRecord {
+                id: 0,
+                uuid: String::new(),
+                tenant_id,
+                organization_id,
+                category_type: category_type.to_string(),
+                code: node.code.clone(),
+                name: name.to_string(),
+                description,
+                parent_id,
+                sort_weight: node.sort_order,
+                icon_ref: node.icon_ref.clone(),
+                tags: node.tags.clone(),
+                attributes: BTreeMap::new(),
+                permission_code: resolve_category_package_permission(&node.code, None),
+                visible: true,
+                status: 1,
+                version: 0,
+                created_at: String::new(),
+                updated_at: String::new(),
+            };
+            let stored = self.create_category(record).await?;
+            existing.insert(node.code.clone(), stored.clone());
+            created_count = created_count.saturating_add(1);
+            items.push(stored);
+        }
+        Ok(CategoryTemplateApplyResult {
+            template_code: template.template_code,
+            template_version: template.version,
+            industry_code: template.industry_code,
+            created_count,
+            reused_count,
+            total_count: u32::try_from(items.len()).unwrap_or(u32::MAX),
+            items,
+        })
     }
 
     /// Public-market skill category page for the admin import picker. Like the

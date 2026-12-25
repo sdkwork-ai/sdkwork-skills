@@ -36,8 +36,9 @@ pub use service_ops::{
     list_featured_shelves, list_featured_shelves_admin, list_hub_skills, list_hub_skills_admin,
     list_installable_artifacts, list_installations, list_marketplace_skill_packages,
     list_owned_skill_packages, list_public_categories, list_public_featured_shelves,
-    list_public_skills, list_skill_packages, move_category, parse_resource_id,
-    set_skill_categories_status, set_skill_packages_status, summarize_skill_packages,
+    list_public_skill_publications, list_public_skills, list_skill_packages, move_category,
+    parse_resource_id, publish_public_skill_package, set_skill_categories_status,
+    set_skill_packages_status, summarize_skill_packages, unpublish_public_skill_package,
     update_capability, update_category, update_installation, update_skill_package,
     update_visibility_policy, upsert_featured_shelf, BulkSetStatusResult,
 };

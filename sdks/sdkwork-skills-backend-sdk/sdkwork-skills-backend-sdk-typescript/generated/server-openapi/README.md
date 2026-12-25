@@ -27,7 +27,7 @@ client.setAuthToken('your-auth-token');
 client.setAccessToken('your-access-token');
 
 // Use the SDK
-const result = await client.skills.visibilityPolicy.retrieve();
+const result = await client.skills.skillCategories.templates.retrieve();
 ```
 
 ## Authentication
@@ -61,8 +61,8 @@ const client = new SdkworkBackendClient({
 ### skills
 
 ```typescript
-// visibilityPolicy.retrieve
-const result = await client.skills.visibilityPolicy.retrieve();
+// skillCategories.templates.retrieve
+const result = await client.skills.skillCategories.templates.retrieve();
 ```
 
 ## Error Handling
@@ -71,7 +71,7 @@ const result = await client.skills.visibilityPolicy.retrieve();
 import { SdkworkBackendClient, NetworkError, TimeoutError, AuthenticationError } from 'sdkwork-skills-backend-sdk-generated-typescript';
 
 try {
-  const result = await client.skills.visibilityPolicy.retrieve();
+  const result = await client.skills.skillCategories.templates.retrieve();
 } catch (error) {
   if (error instanceof AuthenticationError) {
     console.error('Authentication failed:', error.message);
