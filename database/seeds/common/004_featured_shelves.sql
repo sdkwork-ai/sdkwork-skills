@@ -30,7 +30,7 @@ VALUES
         '{"zh-CN":"高频闪切、节奏明确的快消品短视频分镜。","en-US":"Fast-cut, tightly paced storyboards for consumer ads."}'::jsonb,
         20, 'public', '[]'::jsonb, '{"surface":"marketplace"}'::jsonb, 1
     )
-ON CONFLICT (tenant_id, scope, shelf_code) DO NOTHING;
+ON CONFLICT (tenant_id, organization_id, scope, shelf_code) DO NOTHING;
 
 INSERT INTO skills_featured_shelf_item (
     id, uuid, tenant_id, featured_id, item_key, sort_order, install_with_collection,
