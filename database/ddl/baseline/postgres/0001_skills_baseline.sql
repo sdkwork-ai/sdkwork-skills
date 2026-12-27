@@ -936,6 +936,25 @@ BEGIN
     END IF;
 END $$;
 
+-- Additional trigram coverage for keyword/identifier searches and catalog sync
+-- tag matching (the initial trigram indexes covered only display_name/summary/
+-- skill_key, while list filters also match package_key/code, category name/code,
+-- capability key/name, and the synced package tags text).
+CREATE INDEX IF NOT EXISTS idx_skills_package_key_trgm
+    ON skills_package USING GIN (package_key gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_skills_package_code_trgm
+    ON skills_package USING GIN (code gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_skills_package_tags_trgm
+    ON skills_package USING GIN (tags_json gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_skills_category_name_trgm
+    ON skills_category USING GIN (name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_skills_category_code_trgm
+    ON skills_category USING GIN (code gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_skills_capability_key_trgm
+    ON skills_capability USING GIN (capability_key gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_skills_capability_name_trgm
+    ON skills_capability USING GIN (display_name gin_trgm_ops);
+
 -- Visibility branches of the list predicate address `owner_user_id`, which had
 -- no access path, so the planner paid a full package scan per tenant.
 CREATE INDEX IF NOT EXISTS idx_skills_package_owner_visibility
