@@ -31,6 +31,7 @@ export type { SkillArtifactRecord } from './skill-artifact-record';
 export type { SkillCategoryRecord } from './skill-category-record';
 export type { SkillCapabilityRecord } from './skill-capability-record';
 export type { CreateSkillArtifactCommand } from './create-skill-artifact-command';
+export type { UpdateSkillArtifactCommand } from './update-skill-artifact-command';
 export type { CreateSkillPackageCommand } from './create-skill-package-command';
 export type { UpdateSkillPackageCommand } from './update-skill-package-command';
 export type { CreateSkillCategoryCommand } from './create-skill-category-command';

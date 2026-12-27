@@ -98,6 +98,8 @@ pub fn find_data_template(template_code: &str) -> Option<DataTemplateRecord> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::category_templates::category_template_catalog;
 

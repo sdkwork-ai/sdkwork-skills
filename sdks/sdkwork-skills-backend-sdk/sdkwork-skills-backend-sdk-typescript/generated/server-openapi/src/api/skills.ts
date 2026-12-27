@@ -1,7 +1,7 @@
 import { backendApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { ApplyCategoryTemplateCommand, ApplyDataTemplateCommand, CategoryTemplateApplyResult, CategoryTemplateCatalog, CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, DataTemplateApplyResult, DataTemplateCatalog, FeaturedShelfAdminRecord, FeaturedShelvesPageData, MoveSkillCategoryCommand, PublicMarketPublicationRecord, PublicMarketPublicationsPageData, SdkWorkCommandData, SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillBulkSetStatusResult, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillPackageSummary, SkillsPageData, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadedSkillArchive, UploadSkillArchiveCommand, UpsertFeaturedShelfCommand, VisibilityPolicyRecord } from '../types';
+import type { ApplyCategoryTemplateCommand, ApplyDataTemplateCommand, CategoryTemplateApplyResult, CategoryTemplateCatalog, CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand, DataTemplateApplyResult, DataTemplateCatalog, FeaturedShelfAdminRecord, FeaturedShelvesPageData, MoveSkillCategoryCommand, PublicMarketPublicationRecord, PublicMarketPublicationsPageData, SdkWorkCommandData, SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillBulkSetStatusResult, SkillCapabilitiesPageData, SkillCapabilityRecord, SkillCategoriesPageData, SkillCategoryRecord, SkillPackageRecord, SkillPackagesPageData, SkillPackageSummary, SkillsPageData, UpdateSkillArtifactCommand, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand, UploadedSkillArchive, UploadSkillArchiveCommand, UpsertFeaturedShelfCommand, VisibilityPolicyRecord } from '../types';
 
 
 export interface SkillsFeaturedShelvesPublicListParams {
@@ -308,6 +308,11 @@ export class SkillsSkillPackagesArtifactsApi {
 /** skillPackages.artifacts.create */
   async create(packageId: string, body: CreateSkillArtifactCommand, requestOptions?: ApiRequestOptions): Promise<SkillArtifactRecord> {
     return this.client.request<SkillArtifactRecord>(backendApiPath(`/skill_packages/${serializePathParameter(packageId, { name: 'packageId', style: 'simple', explode: false })}/artifacts`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+
+/** skillPackages.artifacts.update */
+  async update(packageId: string, artifactId: string, body: UpdateSkillArtifactCommand, requestOptions?: ApiRequestOptions): Promise<SkillArtifactRecord> {
+    return this.client.request<SkillArtifactRecord>(backendApiPath(`/skill_packages/${serializePathParameter(packageId, { name: 'packageId', style: 'simple', explode: false })}/artifacts/${serializePathParameter(artifactId, { name: 'artifactId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'PATCH' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
   }
 }
 

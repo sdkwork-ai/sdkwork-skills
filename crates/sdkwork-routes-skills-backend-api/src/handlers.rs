@@ -20,19 +20,16 @@ use sdkwork_routes_skills_common::{
     list_public_skill_publications, list_public_skills, list_skill_packages, move_category,
     ok_json, parse_resource_id, prepare_stored_archive, publish_public_skill_package,
     set_skill_categories_status, set_skill_packages_status, summarize_skill_packages,
-    unpublish_public_skill_package, update_capability, update_category, update_skill_package,
-    upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem, CreateSkillArtifactCommand,
-    CreateSkillCapabilityCommand, CreateSkillCategoryCommand, CreateSkillPackageCommand,
-    FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery,
+    unpublish_public_skill_package, update_capability, update_category, update_skill_artifact,
+    update_skill_package, upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem,
+    CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
+    CreateSkillPackageCommand, FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery,
     SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArchiveStore,
-    SkillCategoryListQuery, SkillPackageSummaryQuery, UpdateSkillCapabilityCommand,
-    UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand,
-    UploadSkillArchiveCommand, UploadedSkillArchive,
+    SkillCategoryListQuery, SkillPackageSummaryQuery, UpdateSkillArtifactCommand,
+    UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand,
+    UpdateVisibilityPolicyCommand, UploadSkillArchiveCommand, UploadedSkillArchive,
 };
-use sdkwork_routes_skills_common::{
-    get_visibility_policy as get_visibility_policy_op,
-    update_visibility_policy as update_visibility_policy_op,
-};
+use sdkwork_routes_skills_common::{get_visibility_policy as get_visibility_policy_op, mapper::apply_artifact_update, update_visibility_policy as update_visibility_policy_op};
 use sdkwork_skills_contract::{normalize_allowed_role_codes, SkillCategoryType};
 use sdkwork_web_core::WebRequestContext;
 
@@ -597,6 +594,53 @@ where
                 context.tenant_id,
                 context.organization_id,
                 artifact_record(context.tenant_id, package_id, body),
+            )
+            .await
+        }
+        .await,
+    )
+}
+
+pub(crate) async fn update_package_artifact<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path((package_id, artifact_id)): Path<(String, String)>,
+    Json(body): Json<UpdateSkillArtifactCommand>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let package_id = parse_resource_id(&package_id, "packageId")?;
+            let artifact_id = parse_resource_id(&artifact_id, "artifactId")?;
+            let package = state
+                .service
+                .get_skill_package(context.tenant_id, context.organization_id, package_id)
+                .await
+                .map_err(ApiProblem::from)?;
+            ensure_package_scope(&context, package.organization_id)?;
+            let mut artifact = state
+                .service
+                .get_artifact(
+                    context.tenant_id,
+                    context.organization_id,
+                    package_id,
+                    artifact_id,
+                )
+                .await
+                .map_err(ApiProblem::from)?;
+            if let Some(source) = body.source.as_ref() {
+                ensure_uploaded_archive_stored(state.archive_store.as_ref(), source)?;
+            }
+            apply_artifact_update(&mut artifact, body);
+            update_skill_artifact(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                artifact,
             )
             .await
         }

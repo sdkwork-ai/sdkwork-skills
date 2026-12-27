@@ -15,6 +15,10 @@ export type { SkillArtifactDriveDirectorySource } from './skill-artifact-drive-d
 export type { SkillArtifactGitSource } from './skill-artifact-git-source';
 export type { SkillArtifactUploadSource } from './skill-artifact-upload-source';
 export type { SkillArtifactSource } from './skill-artifact-source';
+export type { FeaturedShelfItemRecord } from './featured-shelf-item-record';
+export type { FeaturedShelfRecord } from './featured-shelf-record';
+export type { FeaturedShelvesPageData } from './featured-shelves-page-data';
+export type { FeaturedShelvesListResponse } from './featured-shelves-list-response';
 export type { SkillRecord } from './skill-record';
 export type { SkillPackageRecord } from './skill-package-record';
 export type { SkillArtifactRecord } from './skill-artifact-record';

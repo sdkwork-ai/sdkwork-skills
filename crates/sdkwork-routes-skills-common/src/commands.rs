@@ -138,6 +138,35 @@ pub struct CreateSkillArtifactCommand {
     pub capability_keys: Vec<String>,
 }
 
+/// Backend-api partial artifact update. Ownership ids are immutable; omitted
+/// fields keep their stored value and `status` advances the artifact lifecycle.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateSkillArtifactCommand {
+    #[serde(default)]
+    pub version_label: Option<String>,
+    #[serde(default)]
+    pub source: Option<SkillArtifactSource>,
+    #[serde(default)]
+    pub invocation_kind: Option<SkillInvocationKind>,
+    #[serde(default)]
+    pub entrypoint: Option<String>,
+    #[serde(default)]
+    pub input_schema: Option<Value>,
+    #[serde(default)]
+    pub output_schema: Option<Value>,
+    #[serde(default)]
+    pub config_schema: Option<Value>,
+    #[serde(default)]
+    pub default_config: Option<Value>,
+    #[serde(default)]
+    pub security_profile_id: NullablePatch<String>,
+    #[serde(default)]
+    pub status: Option<SkillArtifactStatus>,
+    #[serde(default)]
+    pub capability_keys: Option<Vec<String>>,
+}
+
 /// Backend-api archive upload command (`skillPackages.uploadArchive`).
 ///
 /// Stores one ZIP archive and returns its verified descriptor; it creates no

@@ -921,6 +921,19 @@ pub async fn create_artifact<R: SkillsRepository>(
     ))
 }
 
+pub async fn update_skill_artifact<R: SkillsRepository>(
+    service: &SkillsService<R>,
+    tenant_id: u64,
+    organization_id: u64,
+    artifact: SkillArtifactRecord,
+) -> ApiResult<SdkWorkResourceData<SkillArtifactRecord>> {
+    Ok(item_data(
+        service
+            .update_artifact(tenant_id, organization_id, artifact)
+            .await?,
+    ))
+}
+
 pub async fn install_skill<R: SkillsRepository>(
     service: &SkillsService<R>,
     record: SkillInstallationRecord,

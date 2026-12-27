@@ -15,9 +15,9 @@ pub use commands::{
     CreateSkillInstallationCommand, CreateSkillPackageCommand, MoveSkillCategoryCommand,
     NullablePatch, NullableSnowflakeIdPatch, SetSkillCategoriesStatusCommand,
     SetSkillPackagesStatusCommand, SkillCategoryMoveDirection, SkillInstallationTargetCommand,
-    UpdateOwnSkillPackageCommand, UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand,
-    UpdateSkillInstallationCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand,
-    UploadSkillArchiveCommand,
+    UpdateOwnSkillPackageCommand, UpdateSkillArtifactCommand, UpdateSkillCapabilityCommand,
+    UpdateSkillCategoryCommand, UpdateSkillInstallationCommand, UpdateSkillPackageCommand,
+    UpdateVisibilityPolicyCommand, UploadSkillArchiveCommand,
 };
 pub use list_query::{
     FeaturedShelfListQuery, SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
@@ -39,6 +39,6 @@ pub use service_ops::{
     list_public_skill_publications, list_public_skills, list_skill_packages, move_category,
     parse_resource_id, publish_public_skill_package, set_skill_categories_status,
     set_skill_packages_status, summarize_skill_packages, unpublish_public_skill_package,
-    update_capability, update_category, update_installation, update_skill_package,
-    update_visibility_policy, upsert_featured_shelf, BulkSetStatusResult,
+    update_capability, update_category, update_installation, update_skill_artifact,
+    update_skill_package, update_visibility_policy, upsert_featured_shelf, BulkSetStatusResult,
 };

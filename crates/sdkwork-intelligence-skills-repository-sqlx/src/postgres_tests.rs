@@ -2720,6 +2720,119 @@ async fn postgres_package_activation_artifact_guard() {
     context.cleanup().await;
 }
 
+/// Artifact editing updates metadata, source, capability bindings, and the
+/// published/yanked lifecycle while refusing to strand an active package.
+async fn verify_artifact_update_lifecycle(service: &SkillsService<SqlxSkillsRepository>) {
+    let tenant_id = 75;
+    service
+        .create_category(category(tenant_id))
+        .await
+        .expect("create the category for artifact update");
+    service
+        .create_capability(capability(tenant_id))
+        .await
+        .expect("create the capability for artifact update");
+    let mut draft_package = package(tenant_id, "artifact-update");
+    draft_package.status = SkillLifecycleStatus::Draft;
+    let mut draft_artifact = artifact(tenant_id, 0, "1.0.0");
+    draft_artifact.status = SkillArtifactStatus::Draft;
+    draft_artifact.published_at = None;
+    let created = service
+        .create_skill_package(draft_package, draft_artifact)
+        .await
+        .expect("create a draft package with a draft artifact");
+    let (artifacts, _) = service
+        .list_artifacts_page(tenant_id, 17, created.id, page(1, 10))
+        .await
+        .expect("list package artifact");
+    let original = artifacts[0].clone();
+
+    let mut unpublished = original.clone();
+    unpublished.version_label = "1.1.0".to_string();
+    unpublished.status = SkillArtifactStatus::Yanked;
+    let rejected = service
+        .update_artifact(tenant_id, 17, unpublished)
+        .await
+        .expect_err("a draft artifact cannot be yanked directly");
+    assert!(matches!(rejected, SkillsServiceError::InvalidArgument(_)));
+
+    let mut published = original.clone();
+    published.version_label = "1.1.0".to_string();
+    published.invocation_kind = SkillInvocationKind::ProcessAdapter;
+    published.entrypoint = "SKILL.md".to_string();
+    published.source = SkillArtifactSource::DriveDirectory {
+        drive_uri: "drive://spaces/skills/nodes/artifact-updated".to_string(),
+    };
+    published.status = SkillArtifactStatus::Published;
+    let updated = service
+        .update_artifact(tenant_id, 17, published)
+        .await
+        .expect("publish the draft artifact with edited metadata");
+    assert_eq!(updated.version_label, "1.1.0");
+    assert_eq!(updated.entrypoint, "SKILL.md");
+    assert_eq!(updated.invocation_kind, SkillInvocationKind::ProcessAdapter);
+    assert_eq!(updated.status, SkillArtifactStatus::Published);
+    assert!(updated.published_at.is_some());
+    assert!(updated.yanked_at.is_none());
+    assert!(matches!(
+        updated.source,
+        SkillArtifactSource::DriveDirectory { .. }
+    ));
+
+    let mut active = created.clone();
+    active.status = SkillLifecycleStatus::Active;
+    let active = service
+        .update_skill_package(active)
+        .await
+        .expect("enable the package now that its artifact is published");
+
+    let mut strand = updated.clone();
+    strand.status = SkillArtifactStatus::Yanked;
+    let blocked = service
+        .update_artifact(tenant_id, 17, strand)
+        .await
+        .expect_err("an active package cannot lose its only published artifact");
+    assert!(matches!(
+        blocked,
+        SkillsServiceError::InvalidArgument(message)
+            if message == "an active package requires a published artifact"
+    ));
+
+    let second = service
+        .create_artifact(tenant_id, 17, artifact(tenant_id, active.id, "2.0.0"))
+        .await
+        .expect("add a second published artifact");
+    let mut yank_first = updated.clone();
+    yank_first.status = SkillArtifactStatus::Yanked;
+    let yanked = service
+        .update_artifact(tenant_id, 17, yank_first)
+        .await
+        .expect("yank the first artifact while another published artifact remains");
+    assert_eq!(yanked.status, SkillArtifactStatus::Yanked);
+    assert!(yanked.yanked_at.is_some());
+    assert_eq!(second.status, SkillArtifactStatus::Published);
+
+    let mut restore = yanked.clone();
+    restore.status = SkillArtifactStatus::Published;
+    let restored = service
+        .update_artifact(tenant_id, 17, restore)
+        .await
+        .expect("a yanked artifact can be republished");
+    assert_eq!(restored.status, SkillArtifactStatus::Published);
+    assert!(restored.yanked_at.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_artifact_update_lifecycle() {
+    let Some(context) = PostgresTestContext::from_env().await else {
+        return;
+    };
+
+    verify_artifact_update_lifecycle(&context.service).await;
+
+    context.cleanup().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_package_summary_aggregates_filters_and_scope() {
     let Some(context) = PostgresTestContext::from_env().await else {

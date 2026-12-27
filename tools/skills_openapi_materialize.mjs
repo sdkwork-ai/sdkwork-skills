@@ -193,7 +193,7 @@ const artifactSourceSchemas = {
 const domainSchemas = {
   SkillRecord: strictObject(
     [
-      "id", "uuid", "tenantId", "organizationId", "skillKey", "packageId", "name",
+      "id", "uuid", "tenantId", "organizationId", "skillKey", "packageKey", "packageId", "name",
       "marketStatus", "visibility", "reviewStatus", "categories", "enabled", "featured",
       "installCount", "tags", "allowedRoleCodes", "version", "createdAt", "updatedAt",
     ],
@@ -203,6 +203,7 @@ const domainSchemas = {
       tenantId: uint64StringProperty(),
       organizationId: uint64StringProperty(),
       skillKey: { type: "string", pattern: "^skill\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*$" },
+      packageKey: { type: "string", minLength: 1, maxLength: 128 },
       packageId: uint64StringProperty(),
       name: { type: "string" },
       summary: nullable({ type: "string" }),
@@ -382,6 +383,19 @@ const domainSchemas = {
     artifactId: uint64StringProperty(),
     config: jsonObject,
     target: { $ref: "#/components/schemas/SkillInstallationTargetCommand" },
+  }),
+  UpdateSkillArtifactCommand: strictObject([], {
+    versionLabel: { type: "string", minLength: 1, maxLength: 128 },
+    source: { $ref: "#/components/schemas/SkillArtifactSource" },
+    invocationKind: { type: "string", enum: invocationKind },
+    entrypoint: { type: "string", minLength: 1, maxLength: 255 },
+    inputSchema: jsonObject,
+    outputSchema: jsonObject,
+    configSchema: jsonObject,
+    defaultConfig: jsonObject,
+    securityProfileId: nullable({ type: "string" }),
+    status: { type: "string", enum: artifactStatus },
+    capabilityKeys: stringArray,
   }),
   CreateSkillArtifactCommand: strictObject(
     ["versionLabel", "source", "invocationKind", "entrypoint"],
@@ -982,6 +996,9 @@ const envelopeSchemas = structuredClone(sdkWorkEnvelopeComponentSchemas);
 const appSchemas = {
   ...envelopeSchemas,
   ...artifactSourceSchemas,
+  FeaturedShelfItemRecord: featuredSchemas.FeaturedShelfItemRecord,
+  FeaturedShelfRecord: featuredSchemas.FeaturedShelfRecord,
+  ...registerListSchemas("FeaturedShelves", "FeaturedShelfRecord"),
   SkillRecord: domainSchemas.SkillRecord,
   SkillPackageRecord: domainSchemas.SkillPackageRecord,
   SkillArtifactRecord: domainSchemas.SkillArtifactRecord,
@@ -1073,6 +1090,7 @@ const backendSchemas = {
   SkillCategoryRecord: domainSchemas.SkillCategoryRecord,
   SkillCapabilityRecord: domainSchemas.SkillCapabilityRecord,
   CreateSkillArtifactCommand: domainSchemas.CreateSkillArtifactCommand,
+  UpdateSkillArtifactCommand: domainSchemas.UpdateSkillArtifactCommand,
   CreateSkillPackageCommand: domainSchemas.CreateSkillPackageCommand,
   UpdateSkillPackageCommand: domainSchemas.UpdateSkillPackageCommand,
   CreateSkillCategoryCommand: domainSchemas.CreateSkillCategoryCommand,
@@ -1292,6 +1310,28 @@ const CATALOG_REFERENCE_READ_DESCRIPTION =
 const appRoutes = [
   route("get", "/app/v3/api/skills", "marketplace.list", listResponse("Skills"), catalogListParameters(), null, "skills.marketplace.read", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/app/v3/api/skills/{skillKey}", "marketplace.retrieve", resourceResponse("Skill"), [pathParam("skillKey")], null, "skills.marketplace.read"),
+  route(
+    "get",
+    "/app/v3/api/skills/featured_shelves",
+    "featuredShelves.list",
+    listResponse("FeaturedShelves"),
+    [
+      {
+        name: "scope",
+        in: "query",
+        required: false,
+        description: "Catalog scope of the shelves. This service owns the Skill store, so the value is fixed to skill.",
+        schema: { type: "string", enum: ["skill"], default: "skill" },
+      },
+      ...listQueryParameters(),
+    ],
+    null,
+    "skills.marketplace.read",
+    {
+      description:
+        "Curated Skill shelves for the authenticated consumer. The server resolves the caller's login scope from the verified credential: an ORGANIZATION login reads only its own organization's shelves and a TENANT login reads the tenant-global organization_id = 0 tier. Shelf audience and role grants apply, and members are filtered to catalogue-visible Skill packages resolved against the same scope; a shelf with no visible members is omitted.",
+    },
+  ),
   route("get", "/app/v3/api/skill_packages", "skillPackages.list", listResponse("SkillPackages"), catalogListParameters(), null, "skills.marketplace.read"),
   route("post", "/app/v3/api/skill_packages", "skillPackages.create", resourceResponse("SkillPackage"), [], "CreateSkillPackageCommand", "skills.packages.create", { successStatus: 201 }),
   route("post", "/app/v3/api/skill_packages/upload", "skillPackages.upload", { $ref: "#/components/schemas/SkillPackageUploadResponse" }, [], "UploadSkillPackageCommand", "skills.packages.create"),
@@ -1325,6 +1365,7 @@ const backendRoutes = [
   route("delete", "/backend/v3/api/skill_packages/{packageId}", "skillPackages.delete", null, [pathParam("packageId", uint64StringProperty())], null, "skills.packages.manage", { successStatus: 204, rateLimitTier: "auth_critical", description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.list", listResponse("SkillArtifacts"), [pathParam("packageId", uint64StringProperty()), ...listQueryParameters()], null, "skills.artifacts.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_packages/{packageId}/artifacts", "skillPackages.artifacts.create", resourceResponse("SkillArtifact"), [pathParam("packageId", uint64StringProperty())], "CreateSkillArtifactCommand", "skills.artifacts.manage", { successStatus: 201, description: RESOLVED_SCOPE_DESCRIPTION }),
+  route("patch", "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}", "skillPackages.artifacts.update", resourceResponse("SkillArtifact"), [pathParam("packageId", uint64StringProperty()), pathParam("artifactId", uint64StringProperty())], "UpdateSkillArtifactCommand", "skills.artifacts.manage", { description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_capabilities", "skillCapabilities.list", listResponse("SkillCapabilities"), listQueryParameters(), null, "skills.capabilities.manage", { description: CATALOG_REFERENCE_READ_DESCRIPTION }),
   route("post", "/backend/v3/api/skill_capabilities", "skillCapabilities.create", resourceResponse("SkillCapability"), [], "CreateSkillCapabilityCommand", "skills.capabilities.manage", { successStatus: 201, description: RESOLVED_SCOPE_DESCRIPTION }),
   route("get", "/backend/v3/api/skill_capabilities/{capabilityId}", "skillCapabilities.retrieve", resourceResponse("SkillCapability"), [pathParam("capabilityId", uint64StringProperty())], null, "skills.capabilities.manage", { description: CATALOG_REFERENCE_READ_DESCRIPTION }),

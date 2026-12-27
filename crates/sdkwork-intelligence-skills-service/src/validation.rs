@@ -215,6 +215,16 @@ pub fn validate_artifact_record(record: &SkillArtifactRecord) -> SkillsResult<()
             "a new artifact must be draft or published; yanked is a post-publication lifecycle state",
         ));
     }
+    validate_artifact_fields(record)
+}
+
+/// Validates an existing artifact update. Unlike creation, a published
+/// artifact may advance to the yanked lifecycle state.
+pub fn validate_artifact_update_record(record: &SkillArtifactRecord) -> SkillsResult<()> {
+    validate_artifact_fields(record)
+}
+
+fn validate_artifact_fields(record: &SkillArtifactRecord) -> SkillsResult<()> {
     if trim(&record.version_label).is_empty() || record.version_label.len() > 128 {
         return Err(invalid("version_label must contain 1 to 128 characters"));
     }
@@ -237,6 +247,25 @@ pub fn validate_artifact_record(record: &SkillArtifactRecord) -> SkillsResult<()
         }
     }
     Ok(())
+}
+
+/// Validates an artifact lifecycle transition. A draft can be published, a
+/// published artifact can be yanked or stay published, and a yanked artifact
+/// can be republished; a published row never returns to draft.
+pub fn validate_artifact_status_transition(
+    current: SkillArtifactStatus,
+    target: SkillArtifactStatus,
+) -> SkillsResult<()> {
+    match (current, target) {
+        (SkillArtifactStatus::Draft, SkillArtifactStatus::Yanked) => Err(invalid(
+            "only a published artifact can be yanked",
+        )),
+        (
+            SkillArtifactStatus::Published | SkillArtifactStatus::Yanked,
+            SkillArtifactStatus::Draft,
+        ) => Err(invalid("a published artifact cannot return to draft")),
+        _ => Ok(()),
+    }
 }
 
 pub fn validate_skill_package_record(record: &SkillPackageRecord) -> SkillsResult<()> {

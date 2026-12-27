@@ -24,7 +24,7 @@ catalogs, and what lets a catalog list a member it cannot install.
   (`database/migrations/postgres/0002_skills_featured_curation.up.sql`), the same
   columns and semantics as the plugins catalog's `ai_featured_shelf`. Each
   service owns its tables; the contract is the shared thing, not the store.
-- **API** — `GET /app/v3/api/featured_shelves?scope=skill` returns the shelves of
+- **API** — `GET /app/v3/api/skills/featured_shelves?scope=skill` returns the shelves of
   one scope with their member keys and copy. It never returns catalog records.
 - **Client** — `FeaturedShelfView` and `shelvesFromPayload` from
   `@sdkwork/plugins-pc-marketplace`, which know nothing about skills: the page

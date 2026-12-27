@@ -11,6 +11,8 @@ pub const SKILL_PACKAGES_UPLOAD_ARCHIVE: &str = "/backend/v3/api/skill_packages/
 pub const SKILL_CATEGORIES_BULK_STATUS: &str = "/backend/v3/api/skill_categories/bulk_status";
 pub const SKILL_PACKAGE: &str = "/backend/v3/api/skill_packages/{packageId}";
 pub const PACKAGE_ARTIFACTS: &str = "/backend/v3/api/skill_packages/{packageId}/artifacts";
+pub const PACKAGE_ARTIFACT: &str =
+    "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}";
 pub const SKILL_CAPABILITIES: &str = "/backend/v3/api/skill_capabilities";
 pub const SKILL_CAPABILITY: &str = "/backend/v3/api/skill_capabilities/{capabilityId}";
 pub const SKILL_CATEGORIES: &str = "/backend/v3/api/skill_categories";

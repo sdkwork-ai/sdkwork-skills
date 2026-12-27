@@ -3,7 +3,9 @@ use sdkwork_skills_contract::{
     SkillPackageRecord, SkillVisibility,
 };
 
-use crate::commands::{CreateSkillArtifactCommand, CreateSkillPackageCommand};
+use crate::commands::{
+    CreateSkillArtifactCommand, CreateSkillPackageCommand, UpdateSkillArtifactCommand,
+};
 
 pub fn artifact_record(
     tenant_id: u64,
@@ -29,6 +31,45 @@ pub fn artifact_record(
         published_at: None,
         yanked_at: None,
         created_at: String::new(),
+    }
+}
+
+/// Applies a partial artifact update to the loaded artifact row. Ownership
+/// (tenant, package, artifact id) and creation metadata stay untouched.
+pub fn apply_artifact_update(
+    record: &mut SkillArtifactRecord,
+    command: UpdateSkillArtifactCommand,
+) {
+    if let Some(value) = command.version_label {
+        record.version_label = value;
+    }
+    if let Some(value) = command.source {
+        record.source = value;
+    }
+    if let Some(value) = command.invocation_kind {
+        record.invocation_kind = value;
+    }
+    if let Some(value) = command.entrypoint {
+        record.entrypoint = value;
+    }
+    if let Some(value) = command.input_schema {
+        record.input_schema = value;
+    }
+    if let Some(value) = command.output_schema {
+        record.output_schema = value;
+    }
+    if let Some(value) = command.config_schema {
+        record.config_schema = value;
+    }
+    if let Some(value) = command.default_config {
+        record.default_config = value;
+    }
+    command.security_profile_id.apply_to(&mut record.security_profile_id);
+    if let Some(value) = command.status {
+        record.status = value;
+    }
+    if let Some(value) = command.capability_keys {
+        record.capability_keys = value;
     }
 }
 

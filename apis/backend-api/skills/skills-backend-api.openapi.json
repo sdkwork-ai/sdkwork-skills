@@ -2213,6 +2213,150 @@
         "x-sdkwork-permission": "skills.artifacts.manage"
       }
     },
+    "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}": {
+      "patch": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "skillPackages.artifacts.update",
+        "operationId": "skillPackages.artifacts.update",
+        "description": "Tenant and organization are resolved server-side from the verified credential; the request never carries a tenant or organization selector. An ORGANIZATION login binds its own positive organization_id inside the verified tenant; a TENANT login binds the tenant-global sentinel organization_id = 0. A row outside the resolved scope is rejected, never widened.",
+        "parameters": [
+          {
+            "name": "packageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "int64",
+              "pattern": "^[0-9]+$",
+              "minLength": 1,
+              "x-sdkwork-int64-string": true,
+              "x-sdkwork-rust-type": "u64"
+            }
+          },
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "int64",
+              "pattern": "^[0-9]+$",
+              "minLength": 1,
+              "x-sdkwork-int64-string": true,
+              "x-sdkwork-rust-type": "u64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSkillArtifactCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillArtifactResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Resource state conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AuthToken": [],
+            "AccessToken": []
+          }
+        ],
+        "x-sdkwork-owner": "sdkwork-skills",
+        "x-sdkwork-api-authority": "sdkwork-skills-backend-api",
+        "x-sdkwork-domain": "skills",
+        "x-sdkwork-resource": "skillPackages",
+        "x-sdkwork-public": false,
+        "x-sdkwork-api-surface": "backend-api",
+        "x-sdkwork-request-context": "WebRequestContext",
+        "x-sdkwork-permission": "skills.artifacts.manage"
+      }
+    },
     "/backend/v3/api/skill_capabilities": {
       "get": {
         "tags": [
@@ -6197,6 +6341,7 @@
           "tenantId",
           "organizationId",
           "skillKey",
+          "packageKey",
           "packageId",
           "name",
           "marketStatus",
@@ -6243,6 +6388,11 @@
           "skillKey": {
             "type": "string",
             "pattern": "^skill\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*$"
+          },
+          "packageKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           },
           "packageId": {
             "type": "string",
@@ -7019,6 +7169,70 @@
               "yanked"
             ],
             "default": "draft"
+          },
+          "capabilityKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          }
+        }
+      },
+      "UpdateSkillArtifactCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "versionLabel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "source": {
+            "$ref": "#/components/schemas/SkillArtifactSource"
+          },
+          "invocationKind": {
+            "type": "string",
+            "enum": [
+              "local-workflow",
+              "process-adapter",
+              "mcp-tool",
+              "kernel-provider"
+            ]
+          },
+          "entrypoint": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "outputSchema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "configSchema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "defaultConfig": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "securityProfileId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published",
+              "yanked"
+            ]
           },
           "capabilityKeys": {
             "type": "array",

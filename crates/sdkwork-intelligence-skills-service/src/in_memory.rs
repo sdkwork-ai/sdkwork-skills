@@ -551,6 +551,7 @@ impl SkillsRepository for InMemorySkillsRepository {
             tenant_id,
             organization_id: 0,
             skill_key: clone.skill_key.clone(),
+            package_key: clone.package_key.clone(),
             package_id: public_id,
             name: clone.display_name.clone(),
             summary: clone.summary.clone(),
@@ -1060,6 +1061,15 @@ impl SkillsRepository for InMemorySkillsRepository {
         _artifact: SkillArtifactRecord,
     ) -> SkillsResult<SkillArtifactRecord> {
         unsupported("create_artifact")
+    }
+
+    async fn update_artifact(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+        _artifact: SkillArtifactRecord,
+    ) -> SkillsResult<SkillArtifactRecord> {
+        unsupported("update_artifact")
     }
 
     async fn install_skill(

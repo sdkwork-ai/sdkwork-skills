@@ -28,6 +28,7 @@ pub const OP_DELETE_CATEGORY: &str = "skillCategories.delete";
 pub const OP_MOVE_CATEGORY: &str = "skillCategories.move";
 pub const OP_LIST_ARTIFACTS: &str = "skillPackages.artifacts.list";
 pub const OP_CREATE_ARTIFACT: &str = "skillPackages.artifacts.create";
+pub const OP_UPDATE_ARTIFACT: &str = "skillPackages.artifacts.update";
 /// One-shot upload of a skill package ZIP archive.
 pub const OP_UPLOAD_SKILL_PACKAGE: &str = "skillPackages.upload";
 /// Store-only ZIP archive upload for the Backend API admin form; the returned

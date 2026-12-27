@@ -342,6 +342,7 @@ mod tests {
             tenant_id: 100_001,
             organization_id: 0,
             skill_key: key.to_string(),
+            package_key: format!("pkg-{key}"),
             package_id: 1,
             name: key.to_string(),
             summary: None,
@@ -569,9 +570,11 @@ mod tests {
         // The snapshot pins the head of the ranking instead of the whole view:
         // hundreds of thousands of cards would cost a hundred-odd megabytes per
         // tenant, and a page past the head is one indexed range read anyway.
-        assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("FROM skill_catalog_card"));
-        assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("ORDER BY catalog_rank"));
-        assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("catalog_rank <= $2"));
+        assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("FROM skill_catalog_card c"));
+        assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("JOIN skills_package p ON p.id = c.package_id"));
+        assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("p.package_key AS package_key"));
+        assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("ORDER BY c.catalog_rank"));
+        assert!(CATALOG_CARD_SNAPSHOT_SQL.contains("c.catalog_rank <= $2"));
         assert!(!CATALOG_CARD_SNAPSHOT_SQL.contains("LIMIT"));
         assert!(!CATALOG_CARD_SNAPSHOT_SQL.contains("OFFSET"));
         assert_eq!(DEFAULT_SNAPSHOT_WINDOW_ROWS, 4_096);

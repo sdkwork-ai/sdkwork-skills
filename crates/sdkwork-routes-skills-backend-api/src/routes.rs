@@ -17,8 +17,9 @@ use crate::handlers::{
     list_public_market_skills, list_skill_capabilities, list_skill_categories, list_skills,
     move_skill_category, publish_public_skill, retrieve_capability, retrieve_category,
     retrieve_package, set_category_status_bulk, set_package_status_bulk, summarize_packages,
-    unpublish_public_skill, update_package, update_skill_capability, update_skill_category,
-    update_visibility_policy, upload_package_archive, upsert_featured_shelf, BackendState,
+    unpublish_public_skill, update_package, update_package_artifact,
+    update_skill_capability, update_skill_category, update_visibility_policy,
+    upload_package_archive, upsert_featured_shelf, BackendState,
 };
 use crate::category_templates::{apply_category_template, list_category_templates};
 use crate::data_templates::{apply_data_template, list_data_templates};
@@ -69,6 +70,10 @@ where
         .route(
             paths::PACKAGE_ARTIFACTS,
             get(list_package_artifacts::<R>).post(create_package_artifact::<R>),
+        )
+        .route(
+            paths::PACKAGE_ARTIFACT,
+            axum::routing::patch(update_package_artifact::<R>),
         )
         .route(
             paths::SKILL_CAPABILITIES,

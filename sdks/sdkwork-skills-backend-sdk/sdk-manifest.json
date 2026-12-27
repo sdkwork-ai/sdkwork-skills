@@ -20,7 +20,7 @@
   "baseUrl": "http://127.0.0.1:18092",
   "standardProfile": "sdkwork-v3",
   "fixedSdkVersion": "0.1.0",
-  "ownerOnlyOperationCount": 40,
+  "ownerOnlyOperationCount": 41,
   "operations": [
     {
       "method": "DELETE",
@@ -161,6 +161,11 @@
       "method": "GET",
       "operationId": "skillPackages.artifacts.list",
       "path": "/backend/v3/api/skill_packages/{packageId}/artifacts"
+    },
+    {
+      "method": "PATCH",
+      "operationId": "skillPackages.artifacts.update",
+      "path": "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}"
     },
     {
       "method": "POST",

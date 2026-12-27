@@ -47,6 +47,9 @@ mod route_ownership_tests {
         let manifest = app_route_manifest();
         assert!(manifest.match_route("GET", "/app/v3/api/skills").is_some());
         assert!(manifest
+            .match_route("GET", "/app/v3/api/skills/featured_shelves")
+            .is_some());
+        assert!(manifest
             .match_route("GET", "/app/v3/api/featured_shelves")
             .is_none());
     }

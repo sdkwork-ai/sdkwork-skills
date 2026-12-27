@@ -10,12 +10,13 @@ use sdkwork_routes_skills_common::mapper::{artifact_record, self_service_package
 use sdkwork_routes_skills_common::{
     create_artifact, create_skill_package, delete_skill_package, ensure_app_package_visible,
     ensure_uploaded_archive_stored, finish_api_json, finish_created_api_json, finish_no_content,
-    get_marketplace_skill_package, get_skill, install_skill, list_categories, list_hub_skills,
+    get_marketplace_skill_package, get_skill, install_skill, list_categories,
+    list_featured_shelves as list_featured_shelves_op, list_hub_skills,
     list_installable_artifacts, list_installations, list_marketplace_skill_packages,
     list_owned_skill_packages, ok_json, parse_resource_id,
     update_installation as update_skill_installation, update_skill_package, ApiProblem,
     CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand,
-    SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
+    FeaturedShelfListQuery, SdkWorkListQuery, SkillCategoryListQuery, SkillInstallationListQuery,
     UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand,
 };
 use sdkwork_skills_contract::{
@@ -363,6 +364,52 @@ where
     )
 }
 
+pub(crate) async fn list_skill_featured_shelves<R>(
+    ctx: WebRequestContext,
+    State(state): State<AppState<R>>,
+    Extension(context): Extension<SkillsAppRequestContext>,
+    Query(query): Query<FeaturedShelfListQuery>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    finish_api_json(
+        &ctx,
+        async {
+            let scope = featured_skill_scope(query.scope.as_deref())?;
+            list_featured_shelves_op(
+                state.service.as_ref(),
+                context.tenant_id,
+                context.organization_id,
+                context.actor_id,
+                scope,
+                &query.pagination,
+                &context.viewer_role_codes,
+            )
+            .await
+        }
+        .await,
+    )
+}
+
+/// The only catalog scope this App surface exposes: skill curation.
+const FEATURED_SKILL_SCOPE: &str = "skill";
+
+/// Resolve the requested featured scope to this catalog's scope.
+///
+/// The consumer route is namespaced under `skills` and carries `scope` so this
+/// service owns the Skill store only; another catalog's scope is a caller
+/// mistake rather than an empty shelf.
+fn featured_skill_scope(scope: Option<&str>) -> Result<&'static str, ApiProblem> {
+    match scope.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(FEATURED_SKILL_SCOPE),
+        Some(value) if value == FEATURED_SKILL_SCOPE => Ok(FEATURED_SKILL_SCOPE),
+        Some(value) => Err(ApiProblem::bad_request(format!(
+            "unsupported featured scope for the Skill catalog: {value}; expected {FEATURED_SKILL_SCOPE}"
+        ))),
+    }
+}
+
 pub(crate) async fn list_skill_categories<R>(
     ctx: WebRequestContext,
     State(state): State<AppState<R>>,
@@ -437,6 +484,23 @@ async fn authorize_target(
         ));
     }
     Ok((subject_kind, subject_id))
+}
+
+#[cfg(test)]
+mod featured_scope_tests {
+    use super::*;
+
+    #[test]
+    fn skill_featured_scope_accepts_only_the_skill_catalog() {
+        assert_eq!("skill", featured_skill_scope(None).expect("default scope"));
+        assert_eq!(
+            "skill",
+            featured_skill_scope(Some(" skill ")).expect("named skill scope")
+        );
+        let error = featured_skill_scope(Some("plugin")).expect_err("another catalog is rejected");
+        assert!(format!("{error:?}")
+            .contains("unsupported featured scope for the Skill catalog: plugin; expected skill"));
+    }
 }
 
 #[cfg(test)]
@@ -1219,6 +1283,15 @@ mod package_visibility_tests {
         }
 
         async fn create_artifact(
+            &self,
+            _tenant_id: u64,
+            _organization_id: u64,
+            _artifact: SkillArtifactRecord,
+        ) -> SkillsResult<SkillArtifactRecord> {
+            unused()
+        }
+
+        async fn update_artifact(
             &self,
             _tenant_id: u64,
             _organization_id: u64,

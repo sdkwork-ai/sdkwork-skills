@@ -723,6 +723,22 @@ impl SkillsRepository for SqlxSkillsRepository {
         .await
     }
 
+    async fn update_artifact(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        artifact: SkillArtifactRecord,
+    ) -> SkillsResult<SkillArtifactRecord> {
+        postgres::update_artifact(
+            &self.pool,
+            &self.id_generator,
+            tenant_id,
+            organization_id,
+            artifact,
+        )
+        .await
+    }
+
     async fn install_skill(
         &self,
         record: SkillInstallationRecord,

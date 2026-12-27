@@ -183,6 +183,7 @@ pub struct SkillRecord {
     #[serde(with = "sdkwork_utils_rust::serde_uint64")]
     pub organization_id: u64,
     pub skill_key: String,
+    pub package_key: String,
     #[serde(with = "sdkwork_utils_rust::serde_uint64")]
     pub package_id: u64,
     pub name: String,

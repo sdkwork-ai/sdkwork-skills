@@ -6,8 +6,8 @@ use sdkwork_skills_contract::{
 
 use super::validation::{
     descendant_category_ids, normalize_category_attributes, normalize_category_tags,
-    validate_artifact_record, validate_category_placement, validate_installation_subject,
-    validate_skill_package_record, MAX_CATEGORY_DEPTH,
+    validate_artifact_record, validate_artifact_status_transition, validate_category_placement,
+    validate_installation_subject, validate_skill_package_record, MAX_CATEGORY_DEPTH,
 };
 
 const SHA256: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -100,8 +100,7 @@ fn accepts_drive_file_artifact_with_sha256() {
 }
 
 #[test]
-fn rejects_drive_file_with_non_drive_uri_or_invalid_checksum() {
-    assert!(validate_artifact_record(&drive_file("https://example.com/demo.zip", SHA256)).is_err());
+fn rejects_drive_file_with_non_drive_uri_or_invalid_checksum() {    assert!(validate_artifact_record(&drive_file("https://example.com/demo.zip", SHA256)).is_err());
     assert!(
         validate_artifact_record(&drive_file("drive://spaces/skills-dev/nodes/demo", "bad"))
             .is_err()
@@ -310,6 +309,20 @@ fn validates_package_cover_and_screenshot_references() {
 
     record.screenshot_refs = vec![format!("https://cdn.example.com/{}", "a".repeat(512))];
     assert!(validate_skill_package_record(&record).is_err());
+}
+
+#[test]
+fn artifact_status_transition_is_monotonic() {
+    use SkillArtifactStatus::{Draft, Published, Yanked};
+    assert!(validate_artifact_status_transition(Draft, Draft).is_ok());
+    assert!(validate_artifact_status_transition(Draft, Published).is_ok());
+    assert!(validate_artifact_status_transition(Draft, Yanked).is_err());
+    assert!(validate_artifact_status_transition(Published, Published).is_ok());
+    assert!(validate_artifact_status_transition(Published, Yanked).is_ok());
+    assert!(validate_artifact_status_transition(Published, Draft).is_err());
+    assert!(validate_artifact_status_transition(Yanked, Published).is_ok());
+    assert!(validate_artifact_status_transition(Yanked, Yanked).is_ok());
+    assert!(validate_artifact_status_transition(Yanked, Draft).is_err());
 }
 
 fn category(id: u64, parent_id: Option<u64>) -> SkillCategoryRecord {

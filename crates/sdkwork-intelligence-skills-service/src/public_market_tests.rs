@@ -230,6 +230,7 @@ fn skill(tenant_id: u64, organization_id: u64, id: u64, name: &str) -> SkillReco
         tenant_id,
         organization_id,
         skill_key: format!("skill.demo.{name}"),
+        package_key: format!("demo-{name}"),
         package_id: id + 1000,
         name: name.to_string(),
         summary: Some(format!("{name} summary")),

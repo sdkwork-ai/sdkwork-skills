@@ -550,6 +550,15 @@ impl SkillsRepository for StubSkillsRepository {
         unused()
     }
 
+    async fn update_artifact(
+        &self,
+        _tenant_id: u64,
+        _organization_id: u64,
+        _artifact: SkillArtifactRecord,
+    ) -> SkillsResult<SkillArtifactRecord> {
+        unused()
+    }
+
     async fn install_skill(
         &self,
         _record: SkillInstallationRecord,

@@ -5,9 +5,9 @@ use sdkwork_intelligence_skills_service::{
 };
 use sdkwork_skills_contract::{
     normalize_allowed_role_codes, PublicMarketPublicationRecord, SkillArtifactRecord,
-    SkillArtifactSource, SkillCapabilityRecord, SkillCategoryRecord, SkillInstallationRecord,
-    SkillLifecycleStatus, SkillPackageRecord, SkillPackageSummary, SkillRecord, SkillVisibility,
-    VisibilityPolicyRecord,
+    SkillArtifactSource, SkillArtifactStatus, SkillCapabilityRecord, SkillCategoryRecord,
+    SkillInstallationRecord, SkillLifecycleStatus, SkillPackageRecord, SkillPackageSummary,
+    SkillRecord, SkillVisibility, VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::{role_restricted_predicate, VisibilityFilter};
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams, LIST_TOTAL_SQL_COLUMN};
@@ -89,6 +89,7 @@ pub(crate) fn row_to_skill(row: &sqlx::postgres::PgRow) -> SkillsResult<SkillRec
             "organization_id",
         )?,
         skill_key: row.try_get("skill_key").map_err(map_sqlx)?,
+        package_key: row.try_get("package_key").map_err(map_sqlx)?,
         package_id: int64_to_uint64(row.try_get("package_id").map_err(map_sqlx)?, "package_id")?,
         name: row.try_get("display_name").map_err(map_sqlx)?,
         summary: row.try_get("summary").map_err(map_sqlx)?,
@@ -300,7 +301,7 @@ const PACKAGE_SELECT: &str = r#"
 
 const SKILL_SELECT: &str = r#"
     SELECT s.id, s.uuid, s.tenant_id, s.organization_id, s.skill_key, s.package_id,
-           p.display_name, p.summary, p.description, s.market_status, p.visibility,
+           p.package_key, p.display_name, p.summary, p.description, s.market_status, p.visibility,
            s.review_status,
            COALESCE((
                SELECT jsonb_agg(c.code ORDER BY c.code)::text
@@ -1686,28 +1687,29 @@ fn public_skills_total_sql(role_restriction_enabled: bool) -> String {
 /// snapshot statement decode every row through the same aliases.
 macro_rules! catalog_card_columns {
     () => {
-        "skill_id AS id,
-                uuid,
-                tenant_id,
-                definition_organization_id AS organization_id,
-                skill_key,
-                package_id,
-                display_name,
-                summary,
-                description,
+        "c.skill_id AS id,
+                c.uuid,
+                c.tenant_id,
+                c.definition_organization_id AS organization_id,
+                c.skill_key,
+                p.package_key AS package_key,
+                c.package_id,
+                c.display_name,
+                c.summary,
+                c.description,
                 1::smallint AS enabled,
-                featured,
-                install_count,
-                tags_json,
-                version,
-                created_at,
-                updated_at,
+                c.featured,
+                c.install_count,
+                c.tags_json,
+                c.version,
+                c.created_at,
+                c.updated_at,
                 NULL::timestamptz AS deleted_at,
                 'published'::text AS market_status,
-                visibility,
+                c.visibility,
                 'approved'::text AS review_status,
-                category_codes::text AS category_codes_json,
-                allowed_role_codes::text AS allowed_role_codes_json"
+                c.category_codes::text AS category_codes_json,
+                c.allowed_role_codes::text AS allowed_role_codes_json"
     };
 }
 
@@ -1715,9 +1717,10 @@ const CATALOG_CARD_PAGE_SQL: &str = concat!(
     "SELECT ",
     catalog_card_columns!(),
     "
-    FROM skill_catalog_card
-    WHERE tenant_id = $1 AND catalog_rank > $2 AND catalog_rank <= $3
-    ORDER BY catalog_rank"
+    FROM skill_catalog_card c
+    JOIN skills_package p ON p.id = c.package_id
+    WHERE c.tenant_id = $1 AND c.catalog_rank > $2 AND c.catalog_rank <= $3
+    ORDER BY c.catalog_rank"
 );
 
 /// Whole-tenant card read for the process snapshot: the same projection in the
@@ -1726,9 +1729,10 @@ pub(crate) const CATALOG_CARD_SNAPSHOT_SQL: &str = concat!(
     "SELECT ",
     catalog_card_columns!(),
     "
-FROM skill_catalog_card
-WHERE tenant_id = $1 AND catalog_rank <= $2
-ORDER BY catalog_rank"
+FROM skill_catalog_card c
+JOIN skills_package p ON p.id = c.package_id
+WHERE c.tenant_id = $1 AND c.catalog_rank <= $2
+ORDER BY c.catalog_rank"
 );
 
 pub(crate) const CATALOG_CARD_COUNT_SQL: &str =
@@ -2813,6 +2817,179 @@ pub async fn create_artifact(
         int64_to_uint64(artifact_id, "artifact_id")?,
     )
     .await
+}
+
+/// Updates one existing artifact version within the owning package scope.
+/// Status columns advance monotonically (published_at/yanked_at), capability
+/// bindings are replaced as a set, and an update that would leave an active
+/// package without any published artifact is rejected inside the transaction.
+pub async fn update_artifact(
+    pool: &PgPool,
+    id_generator: &SnowflakeIdGenerator,
+    tenant_id: u64,
+    organization_id: u64,
+    artifact: SkillArtifactRecord,
+) -> SkillsResult<SkillArtifactRecord> {
+    let mut tx = pool.begin().await.map_err(map_sqlx)?;
+    let tenant = uint64_to_int64(tenant_id, "tenant_id")?;
+    let organization = uint64_to_int64(organization_id, "organization_id")?;
+    let package_id = uint64_to_int64(artifact.package_id, "package_id")?;
+    let artifact_id = uint64_to_int64(artifact.id, "artifact_id")?;
+    let owns_package = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM skills_package
+         WHERE id=$1 AND tenant_id=$2 AND organization_id=$3 AND deleted_at IS NULL)",
+    )
+    .bind(package_id)
+    .bind(tenant)
+    .bind(organization)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if !owns_package {
+        return Err(SkillsServiceError::NotFound(format!(
+            "skill package {}",
+            artifact.package_id
+        )));
+    }
+    let current_status = sqlx::query_scalar::<_, String>(
+        "SELECT status FROM skills_artifact
+         WHERE id=$1 AND tenant_id=$2 AND package_id=$3 FOR UPDATE",
+    )
+    .bind(artifact_id)
+    .bind(tenant)
+    .bind(package_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_sqlx)?
+    .ok_or_else(|| {
+        SkillsServiceError::NotFound(format!("skill artifact {}", artifact.id))
+    })?;
+    if current_status != artifact.status.as_str()
+        && crate::support::artifact_status(&current_status)? != SkillArtifactStatus::Draft
+        && artifact.status == SkillArtifactStatus::Draft
+    {
+        return Err(SkillsServiceError::InvalidArgument(
+            "a published artifact cannot return to draft".to_string(),
+        ));
+    }
+    let source_json = serde_json::to_string(&artifact.source).map_err(|error| {
+        SkillsServiceError::Repository(format!("encode artifact source json failed: {error}"))
+    })?;
+    let input_schema_json = json_value_to_text(&artifact.input_schema, "input_schema")?;
+    let output_schema_json = json_value_to_text(&artifact.output_schema, "output_schema")?;
+    let config_schema_json = json_value_to_text(&artifact.config_schema, "config_schema")?;
+    let default_config_json = json_value_to_text(&artifact.default_config, "default_config")?;
+    let (artifact_ref, checksum_sha256, size_bytes) = artifact_source_columns(&artifact.source);
+    let status = artifact.status.as_str();
+    let updated = sqlx::query(
+        "UPDATE skills_artifact SET
+             version_label=$4, source_json=$5, artifact_ref=$6, checksum_sha256=$7,
+             size_bytes=$8, invocation_kind=$9, entrypoint=$10,
+             input_schema_json=$11, output_schema_json=$12, config_schema_json=$13,
+             default_config_json=$14, security_profile_id=$15, status=$16,
+             published_at = CASE
+                 WHEN $16 = 'draft' THEN NULL
+                 ELSE COALESCE(published_at, CURRENT_TIMESTAMP)
+             END,
+             yanked_at = CASE
+                 WHEN $16 = 'published' THEN NULL
+                 WHEN $16 = 'yanked' THEN CURRENT_TIMESTAMP
+                 ELSE NULL
+             END
+         WHERE id=$1 AND tenant_id=$2 AND package_id=$3",
+    )
+    .bind(artifact_id)
+    .bind(tenant)
+    .bind(package_id)
+    .bind(&artifact.version_label)
+    .bind(source_json)
+    .bind(artifact_ref)
+    .bind(checksum_sha256)
+    .bind(size_bytes)
+    .bind(artifact.invocation_kind.as_str())
+    .bind(&artifact.entrypoint)
+    .bind(input_schema_json)
+    .bind(output_schema_json)
+    .bind(config_schema_json)
+    .bind(default_config_json)
+    .bind(&artifact.security_profile_id)
+    .bind(status)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+    if updated.rows_affected() != 1 {
+        return Err(SkillsServiceError::NotFound(format!(
+            "skill artifact {}",
+            artifact.id
+        )));
+    }
+    sqlx::query("DELETE FROM skills_artifact_capability WHERE artifact_id=$1 AND tenant_id=$2")
+        .bind(artifact_id)
+        .bind(tenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+    for key in &artifact.capability_keys {
+        let capability_id = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM skills_capability
+             WHERE capability_key=$1 AND status=1 AND deleted_at IS NULL
+               AND ((tenant_id=$2 AND organization_id=$3)
+                    OR (tenant_id=$2 AND organization_id=0)
+                    OR (tenant_id=0 AND organization_id=0))
+             ORDER BY CASE
+                 WHEN tenant_id=$2 AND organization_id=$3 THEN 0
+                 WHEN tenant_id=$2 AND organization_id=0 THEN 1
+                 ELSE 2
+             END, id ASC
+             LIMIT 1",
+        )
+        .bind(key)
+        .bind(tenant)
+        .bind(organization)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_sqlx)?
+        .ok_or_else(|| SkillsServiceError::InvalidArgument(format!("unknown capability: {key}")))?;
+        sqlx::query(
+            "INSERT INTO skills_artifact_capability
+             (id, tenant_id, artifact_id, capability_id, required) VALUES ($1,$2,$3,$4,1)",
+        )
+        .bind(next_id(id_generator)?)
+        .bind(tenant)
+        .bind(artifact_id)
+        .bind(capability_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+    }
+    if artifact.status != SkillArtifactStatus::Published {
+        let leaves_active_without_published = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(
+                 SELECT 1 FROM skills_package p
+                 WHERE p.id=$1 AND p.tenant_id=$2 AND p.organization_id=$3
+                   AND p.status=1 AND p.deleted_at IS NULL
+                   AND NOT EXISTS (
+                       SELECT 1 FROM skills_artifact a
+                       WHERE a.tenant_id=p.tenant_id AND a.package_id=p.id
+                         AND a.status='published'
+                   )
+             )",
+        )
+        .bind(package_id)
+        .bind(tenant)
+        .bind(organization)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        if leaves_active_without_published {
+            return Err(SkillsServiceError::InvalidArgument(
+                "an active package requires a published artifact".to_string(),
+            ));
+        }
+    }
+    bump_catalog_read_revision(&mut tx, tenant_id, true).await?;
+    tx.commit().await.map_err(map_sqlx)?;
+    get_artifact(pool, tenant_id, organization_id, artifact.id).await
 }
 
 async fn get_artifact(
@@ -4062,6 +4239,38 @@ async fn ensure_package(
     Ok(())
 }
 
+fn artifact_source_columns(
+    source: &SkillArtifactSource,
+) -> (Option<String>, Option<String>, Option<i64>) {
+    // Legacy columns mirror the archive-backed source fields so operational
+    // queries (and the 0013 integrity constraints) can see checksum/size
+    // without parsing source_json. Directory and Git sources carry no
+    // checksum, so their columns stay NULL exactly as seeded rows do.
+    match source {
+        SkillArtifactSource::Upload {
+            storage_key,
+            checksum_sha256,
+            size_bytes,
+        } => (
+            Some(storage_key.clone()),
+            Some(checksum_sha256.clone()),
+            i64::try_from(*size_bytes).ok(),
+        ),
+        SkillArtifactSource::DriveFile {
+            drive_uri: _,
+            checksum_sha256,
+            size_bytes,
+        } => (
+            None,
+            Some(checksum_sha256.clone()),
+            size_bytes.and_then(|size| i64::try_from(size).ok()),
+        ),
+        SkillArtifactSource::DriveDirectory { drive_uri: _ } | SkillArtifactSource::Git { .. } => {
+            (None, None, None)
+        }
+    }
+}
+
 async fn insert_artifact(
     tx: &mut Transaction<'_, Postgres>,
     id_generator: &SnowflakeIdGenerator,
@@ -4076,33 +4285,7 @@ async fn insert_artifact(
     let output_schema_json = json_value_to_text(&artifact.output_schema, "output_schema")?;
     let config_schema_json = json_value_to_text(&artifact.config_schema, "config_schema")?;
     let default_config_json = json_value_to_text(&artifact.default_config, "default_config")?;
-    // Legacy columns mirror the archive-backed source fields so operational
-    // queries (and the 0013 integrity constraints) can see checksum/size
-    // without parsing source_json. Directory and Git sources carry no
-    // checksum, so their columns stay NULL exactly as seeded rows do.
-    let (artifact_ref, checksum_sha256, size_bytes): (Option<String>, Option<String>, Option<i64>) =
-        match &artifact.source {
-            SkillArtifactSource::Upload {
-                storage_key,
-                checksum_sha256,
-                size_bytes,
-            } => (
-                Some(storage_key.clone()),
-                Some(checksum_sha256.clone()),
-                i64::try_from(*size_bytes).ok(),
-            ),
-            SkillArtifactSource::DriveFile {
-                drive_uri: _,
-                checksum_sha256,
-                size_bytes,
-            } => (
-                None,
-                Some(checksum_sha256.clone()),
-                size_bytes.and_then(|size| i64::try_from(size).ok()),
-            ),
-            SkillArtifactSource::DriveDirectory { drive_uri: _ }
-            | SkillArtifactSource::Git { .. } => (None, None, None),
-        };
+    let (artifact_ref, checksum_sha256, size_bytes) = artifact_source_columns(&artifact.source);
     sqlx::query(
         "INSERT INTO skills_artifact (
              id, uuid, tenant_id, package_id, version_label, source_json,
@@ -4825,9 +5008,11 @@ mod page_tests {
             SkillsPageSource::Live
         );
 
-        assert!(CATALOG_CARD_PAGE_SQL.contains("FROM skill_catalog_card"));
-        assert!(CATALOG_CARD_PAGE_SQL.contains("catalog_rank > $2 AND catalog_rank <= $3"));
-        assert!(CATALOG_CARD_PAGE_SQL.contains("ORDER BY catalog_rank"));
+        assert!(CATALOG_CARD_PAGE_SQL.contains("FROM skill_catalog_card c"));
+        assert!(CATALOG_CARD_PAGE_SQL.contains("JOIN skills_package p ON p.id = c.package_id"));
+        assert!(CATALOG_CARD_PAGE_SQL.contains("p.package_key AS package_key"));
+        assert!(CATALOG_CARD_PAGE_SQL.contains("c.catalog_rank > $2 AND c.catalog_rank <= $3"));
+        assert!(CATALOG_CARD_PAGE_SQL.contains("ORDER BY c.catalog_rank"));
         assert!(skills_page_sql(false).contains("FROM skills_definition s"));
     }
 

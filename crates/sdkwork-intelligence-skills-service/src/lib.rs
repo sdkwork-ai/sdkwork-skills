@@ -473,6 +473,12 @@ pub trait SkillsRepository: Send + Sync {
         organization_id: u64,
         artifact: SkillArtifactRecord,
     ) -> SkillsResult<SkillArtifactRecord>;
+    async fn update_artifact(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        artifact: SkillArtifactRecord,
+    ) -> SkillsResult<SkillArtifactRecord>;
 
     async fn install_skill(
         &self,
@@ -1871,6 +1877,38 @@ impl<R: SkillsRepository> SkillsService<R> {
         }
         self.repository
             .create_artifact(tenant_id, organization_id, artifact)
+            .await
+    }
+
+    /// Updates one existing artifact version within the caller's resolved
+    /// scope. Status transitions keep the artifact lifecycle monotonic:
+    /// draft -> draft|published, published -> published|yanked,
+    /// yanked -> published|yanked. The store additionally refuses to leave an
+    /// active package without any published artifact.
+    pub async fn update_artifact(
+        &self,
+        tenant_id: u64,
+        organization_id: u64,
+        artifact: SkillArtifactRecord,
+    ) -> SkillsResult<SkillArtifactRecord> {
+        validation::validate_artifact_update_record(&artifact)?;
+        if artifact.id == 0 || artifact.package_id == 0 {
+            return Err(SkillsServiceError::InvalidArgument(
+                "existing artifact id and package_id are required".to_string(),
+            ));
+        }
+        if artifact.tenant_id != tenant_id {
+            return Err(SkillsServiceError::InvalidArgument(
+                "artifact tenant_id must match the caller tenant".to_string(),
+            ));
+        }
+        let current = self
+            .repository
+            .get_artifact(tenant_id, organization_id, artifact.package_id, artifact.id)
+            .await?;
+        validation::validate_artifact_status_transition(current.status, artifact.status)?;
+        self.repository
+            .update_artifact(tenant_id, organization_id, artifact)
             .await
     }
 

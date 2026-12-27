@@ -1,7 +1,7 @@
 import { appApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand, SkillArtifactRecord, SkillArtifactsPageData, SkillCategoriesPageData, SkillInstallationRecord, SkillInstallationsPageData, SkillPackageRecord, SkillPackagesPageData, SkillPackageUploadData, SkillRecord, SkillsPageData, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand, UploadSkillPackageCommand } from '../types';
+import type { CreateSkillArtifactCommand, CreateSkillInstallationCommand, CreateSkillPackageCommand, FeaturedShelvesPageData, SkillArtifactRecord, SkillArtifactsPageData, SkillCategoriesPageData, SkillInstallationRecord, SkillInstallationsPageData, SkillPackageRecord, SkillPackagesPageData, SkillPackageUploadData, SkillRecord, SkillsPageData, UpdateOwnSkillPackageCommand, UpdateSkillInstallationCommand, UploadSkillPackageCommand } from '../types';
 
 
 export interface SkillsSkillInstallationsListParams {
@@ -218,6 +218,35 @@ export class SkillsSkillPackagesApi {
   }
 }
 
+export interface SkillsFeaturedShelvesListParams {
+  scope?: 'skill';
+  page?: number;
+  pageSize?: number;
+  cursor?: string;
+  q?: string;
+}
+
+export class SkillsFeaturedShelvesApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** featuredShelves.list */
+  async list(params?: SkillsFeaturedShelvesListParams, requestOptions?: ApiRequestOptions): Promise<FeaturedShelvesPageData> {
+    const query = buildQueryString([
+      { name: 'scope', value: params?.scope, style: 'form', explode: true, allowReserved: false },
+      { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
+      { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
+      { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<FeaturedShelvesPageData>(appendQueryString(appApiPath(`/skills/featured_shelves`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+  }
+}
+
 export interface SkillsMarketplaceListParams {
   page?: number;
   pageSize?: number;
@@ -256,6 +285,7 @@ export class SkillsMarketplaceApi {
 
 export class SkillsApi {
   public readonly marketplace: SkillsMarketplaceApi;
+  public readonly featuredShelves: SkillsFeaturedShelvesApi;
   public readonly skillPackages: SkillsSkillPackagesApi;
   public readonly skillArtifactContent: SkillsSkillArtifactContentApi;
   public readonly skillCategories: SkillsSkillCategoriesApi;
@@ -263,6 +293,7 @@ export class SkillsApi {
 
   constructor(client: HttpClient) {
     this.marketplace = new SkillsMarketplaceApi(client);
+    this.featuredShelves = new SkillsFeaturedShelvesApi(client);
     this.skillPackages = new SkillsSkillPackagesApi(client);
     this.skillArtifactContent = new SkillsSkillArtifactContentApi(client);
     this.skillCategories = new SkillsSkillCategoriesApi(client);

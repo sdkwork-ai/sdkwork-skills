@@ -4,6 +4,7 @@ export interface SkillRecord {
   tenantId: string;
   organizationId: string;
   skillKey: string;
+  packageKey: string;
   packageId: string;
   name: string;
   summary?: string | null;
