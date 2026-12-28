@@ -279,6 +279,20 @@ export class SkillsSkillPackagesTemplatesApi {
   }
 }
 
+export class SkillsSkillPackagesArtifactContentApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** skillPackages.artifactContent.retrieve */
+  async retrieve(packageId: string, artifactId: string, requestOptions?: ApiRequestOptions): Promise<Blob> {
+    return this.client.request<Blob>(backendApiPath(`/skill_packages/${serializePathParameter(packageId, { name: 'packageId', style: 'simple', explode: false })}/artifacts/${serializePathParameter(artifactId, { name: 'artifactId', style: 'simple', explode: false })}/download`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'data', binaryResponse: true });
+  }
+}
+
 export interface SkillsSkillPackagesArtifactsListParams {
   page?: number;
   pageSize?: number;
@@ -357,12 +371,14 @@ export class SkillsSkillPackagesApi {
   private client: HttpClient;
   public readonly summary: SkillsSkillPackagesSummaryApi;
   public readonly artifacts: SkillsSkillPackagesArtifactsApi;
+  public readonly artifactContent: SkillsSkillPackagesArtifactContentApi;
   public readonly templates: SkillsSkillPackagesTemplatesApi;
 
   constructor(client: HttpClient) {
     this.client = client;
     this.summary = new SkillsSkillPackagesSummaryApi(client);
     this.artifacts = new SkillsSkillPackagesArtifactsApi(client);
+    this.artifactContent = new SkillsSkillPackagesArtifactContentApi(client);
     this.templates = new SkillsSkillPackagesTemplatesApi(client);
   }
 

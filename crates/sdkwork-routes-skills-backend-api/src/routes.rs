@@ -10,16 +10,16 @@ use sdkwork_routes_skills_common::SkillArchiveStore;
 
 use crate::handlers::{
     create_package, create_package_artifact, create_skill_capability, create_skill_category,
-    delete_featured_shelf, delete_package, delete_skill_category, get_visibility_policy,
-    import_public_category, import_public_featured_shelf, import_public_skill,
-    list_featured_shelves, list_package_artifacts, list_packages, list_public_market_categories,
-    list_public_market_featured_shelves, list_public_market_skill_publications,
-    list_public_market_skills, list_skill_capabilities, list_skill_categories, list_skills,
-    move_skill_category, publish_public_skill, retrieve_capability, retrieve_category,
-    retrieve_package, set_category_status_bulk, set_package_status_bulk, summarize_packages,
-    unpublish_public_skill, update_package, update_package_artifact,
-    update_skill_capability, update_skill_category, update_visibility_policy,
-    upload_package_archive, upsert_featured_shelf, BackendState,
+    delete_featured_shelf, delete_package, delete_skill_category, download_package_artifact,
+    get_visibility_policy, import_public_category, import_public_featured_shelf,
+    import_public_skill, list_featured_shelves, list_package_artifacts, list_packages,
+    list_public_market_categories, list_public_market_featured_shelves,
+    list_public_market_skill_publications, list_public_market_skills, list_skill_capabilities,
+    list_skill_categories, list_skills, move_skill_category, publish_public_skill,
+    retrieve_capability, retrieve_category, retrieve_package, set_category_status_bulk,
+    set_package_status_bulk, summarize_packages, unpublish_public_skill, update_package,
+    update_package_artifact, update_skill_capability, update_skill_category,
+    update_visibility_policy, upload_package_archive, upsert_featured_shelf, BackendState,
 };
 use crate::category_templates::{apply_category_template, list_category_templates};
 use crate::data_templates::{apply_data_template, list_data_templates};
@@ -74,6 +74,10 @@ where
         .route(
             paths::PACKAGE_ARTIFACT,
             axum::routing::patch(update_package_artifact::<R>),
+        )
+        .route(
+            paths::PACKAGE_ARTIFACT_DOWNLOAD,
+            get(download_package_artifact::<R>),
         )
         .route(
             paths::SKILL_CAPABILITIES,

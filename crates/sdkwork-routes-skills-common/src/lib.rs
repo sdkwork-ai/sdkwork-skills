@@ -7,8 +7,8 @@ mod service_ops;
 
 pub use archive::{
     archive_file_stem, decode_skill_archive, ensure_uploaded_archive_stored, inspect_skill_archive,
-    prepare_stored_archive, sha256_hex, SkillArchiveError, SkillArchiveMetadata, SkillArchiveStore,
-    StoredSkillArchive, UploadedSkillArchive,
+    prepare_stored_archive, read_uploaded_artifact_archive, sha256_hex, SkillArchiveError,
+    SkillArchiveMetadata, SkillArchiveStore, StoredSkillArchive, UploadedSkillArchive,
 };
 pub use commands::{
     CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
@@ -24,8 +24,8 @@ pub use list_query::{
     SkillPackageSummaryQuery,
 };
 pub use response::{
-    attach_trace_header, finish_api_json, finish_created_api_json, finish_no_content, item_data,
-    ok_json, ApiProblem, ApiResult,
+    archive_download_response, attach_trace_header, finish_api_json, finish_created_api_json,
+    finish_no_content, item_data, ok_json, ApiProblem, ApiResult,
 };
 pub use service_ops::{
     create_artifact, create_capability, create_category, create_skill_package, delete_category,

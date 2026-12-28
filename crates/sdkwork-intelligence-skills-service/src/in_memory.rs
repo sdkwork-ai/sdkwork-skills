@@ -179,11 +179,24 @@ impl SkillsRepository for InMemorySkillsRepository {
 
     async fn get_skill_package(
         &self,
-        _tenant_id: u64,
-        _organization_id: u64,
-        _package_id: u64,
+        tenant_id: u64,
+        organization_id: u64,
+        package_id: u64,
     ) -> SkillsResult<SkillPackageRecord> {
-        unsupported("get_skill_package")
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        state
+            .packages
+            .iter()
+            .find(|package| {
+                package.tenant_id == tenant_id
+                    && package.organization_id == organization_id
+                    && package.id == package_id
+                    && package.deleted_at.is_none()
+            })
+            .cloned()
+            .ok_or_else(|| {
+                SkillsServiceError::NotFound(format!("skill package {package_id}"))
+            })
     }
 
     async fn list_marketplace_skill_packages_page(
@@ -1035,12 +1048,33 @@ impl SkillsRepository for InMemorySkillsRepository {
 
     async fn get_artifact(
         &self,
-        _tenant_id: u64,
-        _organization_id: u64,
-        _package_id: u64,
-        _artifact_id: u64,
+        tenant_id: u64,
+        organization_id: u64,
+        package_id: u64,
+        artifact_id: u64,
     ) -> SkillsResult<SkillArtifactRecord> {
-        unsupported("get_artifact")
+        let state = self.state.lock().expect("in-memory skills store poisoned");
+        let package_in_scope = state.packages.iter().any(|package| {
+            package.tenant_id == tenant_id
+                && package.organization_id == organization_id
+                && package.id == package_id
+                && package.deleted_at.is_none()
+        });
+        if !package_in_scope {
+            return Err(SkillsServiceError::NotFound(format!(
+                "skill artifact {artifact_id}"
+            )));
+        }
+        state
+            .artifacts
+            .iter()
+            .find(|artifact| {
+                artifact.tenant_id == tenant_id
+                    && artifact.package_id == package_id
+                    && artifact.id == artifact_id
+            })
+            .cloned()
+            .ok_or_else(|| SkillsServiceError::NotFound(format!("skill artifact {artifact_id}")))
     }
 
     async fn list_installable_artifacts_page(

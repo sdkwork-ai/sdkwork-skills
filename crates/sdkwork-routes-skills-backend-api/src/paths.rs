@@ -13,6 +13,8 @@ pub const SKILL_PACKAGE: &str = "/backend/v3/api/skill_packages/{packageId}";
 pub const PACKAGE_ARTIFACTS: &str = "/backend/v3/api/skill_packages/{packageId}/artifacts";
 pub const PACKAGE_ARTIFACT: &str =
     "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}";
+pub const PACKAGE_ARTIFACT_DOWNLOAD: &str =
+    "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}/download";
 pub const SKILL_CAPABILITIES: &str = "/backend/v3/api/skill_capabilities";
 pub const SKILL_CAPABILITY: &str = "/backend/v3/api/skill_capabilities/{capabilityId}";
 pub const SKILL_CATEGORIES: &str = "/backend/v3/api/skill_categories";

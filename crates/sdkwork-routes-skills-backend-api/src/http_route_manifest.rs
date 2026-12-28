@@ -10,7 +10,8 @@ use sdkwork_skills_contract::{
     OP_MOVE_CATEGORY, OP_PUBLISH_PUBLIC_SKILL, OP_RETRIEVE_DATA_TEMPLATES,
     OP_RETRIEVE_SKILL_PACKAGES_SUMMARY,
     OP_SET_SKILL_CATEGORIES_STATUS, OP_SET_SKILL_PACKAGES_STATUS, OP_UNPUBLISH_PUBLIC_SKILL,
-    OP_UPDATE_ARTIFACT, OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY, OP_UPDATE_SKILL_PACKAGE,
+    OP_DOWNLOAD_ARTIFACT_ADMIN, OP_UPDATE_ARTIFACT, OP_UPDATE_CAPABILITY, OP_UPDATE_CATEGORY,
+    OP_UPDATE_SKILL_PACKAGE,
     OP_UPDATE_VISIBILITY_POLICY,
     OP_UPLOAD_SKILL_ARCHIVE, OP_UPSERT_FEATURED_SHELF, PERM_ARTIFACTS_MANAGE,
     PERM_CAPABILITIES_MANAGE, PERM_CATEGORIES_MANAGE, PERM_MARKETPLACE_READ, PERM_PACKAGES_MANAGE,
@@ -149,6 +150,12 @@ const HTTP_ROUTES: &[HttpRoute] = &[
         HttpMethod::Patch,
         "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}",
         OP_UPDATE_ARTIFACT,
+        PERM_ARTIFACTS_MANAGE,
+    ),
+    skills_admin_route(
+        HttpMethod::Get,
+        "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}/download",
+        OP_DOWNLOAD_ARTIFACT_ADMIN,
         PERM_ARTIFACTS_MANAGE,
     ),
     skills_admin_route(
@@ -368,6 +375,25 @@ mod tests {
             .match_route(
                 "PATCH",
                 "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}",
+            )
+            .is_some());
+    }
+
+    #[test]
+    fn artifact_download_route_is_registered_with_artifact_permission() {
+        let manifest = backend_route_manifest();
+        let route = manifest
+            .match_route(
+                "GET",
+                "/backend/v3/api/skill_packages/42/artifacts/99/download",
+            )
+            .expect("artifact download route must be registered");
+        assert_eq!(OP_DOWNLOAD_ARTIFACT_ADMIN, route.operation_id);
+        assert_eq!(Some(PERM_ARTIFACTS_MANAGE), route.required_permission);
+        assert!(manifest
+            .match_route(
+                "GET",
+                "/backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}/download",
             )
             .is_some());
     }

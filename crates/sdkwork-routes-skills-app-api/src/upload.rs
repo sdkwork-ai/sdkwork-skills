@@ -14,19 +14,18 @@
 //! key is preserved as uploaded data and ignored.
 
 use axum::{
-    body::Body,
     extract::{Extension, Path as AxumPath, State},
-    http::{header, HeaderValue, StatusCode},
     response::Response,
     Json,
 };
 use sdkwork_intelligence_skills_service::SkillsRepository;
 use sdkwork_routes_skills_common::mapper::self_service_package_aggregate;
 use sdkwork_routes_skills_common::{
-    archive_file_stem, attach_trace_header, create_skill_package, ensure_app_package_visible,
-    finish_api_json, list_artifacts, parse_resource_id, prepare_stored_archive, sha256_hex,
-    ApiProblem, CreateSkillArtifactCommand, CreateSkillPackageCommand, SdkWorkListQuery,
-    SkillArchiveError, SkillArchiveStore,
+    archive_download_response, archive_file_stem, create_skill_package,
+    ensure_app_package_visible, finish_api_json, list_artifacts, parse_resource_id,
+    prepare_stored_archive, read_uploaded_artifact_archive, ApiProblem,
+    CreateSkillArtifactCommand, CreateSkillPackageCommand, SdkWorkListQuery, SkillArchiveError,
+    SkillArchiveStore,
 };
 use sdkwork_skills_contract::{
     SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus, SkillInvocationKind,
@@ -186,42 +185,14 @@ where
             )
             .await
             .map_err(ApiProblem::from)?;
-        let (storage_key, expected_checksum, expected_size) = match artifact.source {
-            SkillArtifactSource::Upload {
-                storage_key,
-                checksum_sha256,
-                size_bytes,
-            } => (storage_key, checksum_sha256, size_bytes),
-            // This route serves archives this service stored. A Drive, Git, or
-            // directory artifact has no local bytes, so it is not found here.
-            _ => {
-                return Err(ApiProblem::not_found(
-                    "skill artifact is not an uploaded archive",
-                ));
-            }
-        };
         let store = state.archive_store.clone();
-        let bytes = tokio::task::spawn_blocking(move || store.read(&storage_key))
+        tokio::task::spawn_blocking(move || read_uploaded_artifact_archive(store.as_ref(), &artifact))
             .await
             .map_err(|error| {
                 ApiProblem::internal_server_error(format!(
                     "skill archive read task failed: {error}"
                 ))
             })?
-            .map_err(ApiProblem::from)?;
-        let size = u64::try_from(bytes.len())
-            .map_err(|_| ApiProblem::internal_server_error("stored archive size overflowed"))?;
-        if size != expected_size {
-            return Err(ApiProblem::internal_server_error(
-                "stored skill archive does not match its recorded size",
-            ));
-        }
-        if sha256_hex(&bytes) != expected_checksum {
-            return Err(ApiProblem::internal_server_error(
-                "stored skill archive does not match its recorded checksum",
-            ));
-        }
-        Ok(bytes)
     }
     .await;
 
@@ -229,28 +200,6 @@ where
         Ok(bytes) => archive_download_response(&ctx, bytes),
         Err(problem) => problem.into_response_for(&ctx),
     }
-}
-
-fn archive_download_response(ctx: &WebRequestContext, bytes: Vec<u8>) -> Response {
-    let content_length = bytes.len();
-    let mut response = Response::new(Body::from(bytes));
-    *response.status_mut() = StatusCode::OK;
-    let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/zip"),
-    );
-    // `Body::from(Vec<u8>)` has an exact length; declare it so the caller can
-    // size the download without buffering, as the SDK contract promises.
-    if let Ok(value) = HeaderValue::from_str(&content_length.to_string()) {
-        headers.insert(header::CONTENT_LENGTH, value);
-    }
-    headers.insert(
-        header::CONTENT_DISPOSITION,
-        HeaderValue::from_static("attachment"),
-    );
-    attach_trace_header(&mut response, &ctx.resolved_trace_id());
-    response
 }
 
 /// Stores the uploaded archive through the shared common store and maps it to

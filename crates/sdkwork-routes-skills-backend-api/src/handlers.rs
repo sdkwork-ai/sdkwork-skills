@@ -9,25 +9,26 @@ use sdkwork_intelligence_skills_service::{
     SkillsRepository, SkillsService, UpsertFeaturedShelfCommand,
 };
 use sdkwork_routes_skills_common::{
-    create_artifact, create_capability, create_category, create_skill_package, delete_category,
-    delete_featured_shelf as delete_featured_shelf_op, delete_skill_package,
-    ensure_uploaded_archive_stored, finish_api_json, finish_created_api_json, finish_no_content,
-    get_capability, get_category, get_skill_package,
+    archive_download_response, create_artifact, create_capability, create_category,
+    create_skill_package, delete_category, delete_featured_shelf as delete_featured_shelf_op,
+    delete_skill_package, ensure_uploaded_archive_stored, finish_api_json,
+    finish_created_api_json, finish_no_content, get_capability, get_category, get_skill_package,
     import_public_category as import_public_category_op,
     import_public_featured_shelf as import_public_featured_shelf_op, import_public_skill_package,
     list_artifacts, list_capabilities, list_categories, list_featured_shelves_admin,
     list_hub_skills_admin, list_public_categories, list_public_featured_shelves,
     list_public_skill_publications, list_public_skills, list_skill_packages, move_category,
     ok_json, parse_resource_id, prepare_stored_archive, publish_public_skill_package,
-    set_skill_categories_status, set_skill_packages_status, summarize_skill_packages,
-    unpublish_public_skill_package, update_capability, update_category, update_skill_artifact,
-    update_skill_package, upsert_featured_shelf as upsert_featured_shelf_op, ApiProblem,
-    CreateSkillArtifactCommand, CreateSkillCapabilityCommand, CreateSkillCategoryCommand,
-    CreateSkillPackageCommand, FeaturedShelfListQuery, MoveSkillCategoryCommand, SdkWorkListQuery,
-    SetSkillCategoriesStatusCommand, SetSkillPackagesStatusCommand, SkillArchiveStore,
-    SkillCategoryListQuery, SkillPackageSummaryQuery, UpdateSkillArtifactCommand,
-    UpdateSkillCapabilityCommand, UpdateSkillCategoryCommand, UpdateSkillPackageCommand,
-    UpdateVisibilityPolicyCommand, UploadSkillArchiveCommand, UploadedSkillArchive,
+    read_uploaded_artifact_archive, set_skill_categories_status, set_skill_packages_status,
+    summarize_skill_packages, unpublish_public_skill_package, update_capability, update_category,
+    update_skill_artifact, update_skill_package, upsert_featured_shelf as upsert_featured_shelf_op,
+    ApiProblem, CreateSkillArtifactCommand, CreateSkillCapabilityCommand,
+    CreateSkillCategoryCommand, CreateSkillPackageCommand, FeaturedShelfListQuery,
+    MoveSkillCategoryCommand, SdkWorkListQuery, SetSkillCategoriesStatusCommand,
+    SetSkillPackagesStatusCommand, SkillArchiveStore, SkillCategoryListQuery,
+    SkillPackageSummaryQuery, UpdateSkillArtifactCommand, UpdateSkillCapabilityCommand,
+    UpdateSkillCategoryCommand, UpdateSkillPackageCommand, UpdateVisibilityPolicyCommand,
+    UploadSkillArchiveCommand, UploadedSkillArchive,
 };
 use sdkwork_routes_skills_common::{get_visibility_policy as get_visibility_policy_op, mapper::apply_artifact_update, update_visibility_policy as update_visibility_policy_op};
 use sdkwork_skills_contract::{normalize_allowed_role_codes, SkillCategoryType};
@@ -494,6 +495,223 @@ where
 }
 
 #[cfg(test)]
+mod download_archive_tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    use axum::body::to_bytes;
+    use axum::extract::{Extension, Path, State};
+    use axum::http::StatusCode;
+    use sdkwork_intelligence_skills_service::InMemorySkillsRepository;
+    use sdkwork_routes_skills_common::{sha256_hex, SkillArchiveStore};
+    use sdkwork_skills_contract::{
+        SkillArtifactRecord, SkillArtifactSource, SkillArtifactStatus, SkillInvocationKind,
+        SkillLifecycleStatus, SkillPackageRecord, SkillVisibility,
+    };
+    use sdkwork_web_core::{
+        ServerRequestId, WebApiSurface, WebAuthMode, WebRequestContext, WebTransportFacts,
+    };
+    use serde_json::json;
+
+    use super::{download_package_artifact, BackendState};
+    use crate::SkillsBackendRequestContext;
+
+    const TENANT_ID: u64 = 100_001;
+    const ORGANIZATION_ID: u64 = 42;
+    const OPERATOR_ID: u64 = 7;
+    const PACKAGE_ID: u64 = 4242;
+    const ARTIFACT_ID: u64 = 555;
+    const CREATED_AT: &str = "2026-01-01T00:00:00Z";
+
+    struct TestStore {
+        store: Arc<SkillArchiveStore>,
+        root: std::path::PathBuf,
+    }
+
+    impl TestStore {
+        fn new() -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let root = std::env::temp_dir().join(format!(
+                "skills-admin-download-test-{}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, Ordering::SeqCst)
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            Self {
+                store: Arc::new(SkillArchiveStore::new(&root)),
+                root,
+            }
+        }
+    }
+
+    impl Drop for TestStore {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn request_context() -> WebRequestContext {
+        WebRequestContext {
+            request_id: ServerRequestId("skills-download-test".to_owned()),
+            api_surface: WebApiSurface::BackendApi,
+            auth_mode: WebAuthMode::DualToken,
+            principal: None,
+            transport: WebTransportFacts {
+                path: "/backend/v3/api/skill_packages/4242/artifacts/555/download".to_owned(),
+                method: "GET".to_owned(),
+                auth_token_present: true,
+                access_token_present: true,
+                api_key_present: false,
+                ingress_token_present: false,
+                oauth_bearer_present: false,
+                agent_token_present: false,
+            },
+            locale: None,
+            client_kind: None,
+            operation: None,
+            trace_id: Some("skills-download-trace".to_owned()),
+            idempotency_key: None,
+        }
+    }
+
+    fn package_record() -> SkillPackageRecord {
+        SkillPackageRecord {
+            id: PACKAGE_ID,
+            uuid: "package-uuid".to_owned(),
+            tenant_id: TENANT_ID,
+            organization_id: ORGANIZATION_ID,
+            owner_user_id: OPERATOR_ID,
+            skill_key: "skill.download-check".to_owned(),
+            package_key: "download-check".to_owned(),
+            code: "download-check".to_owned(),
+            display_name: "Download check".to_owned(),
+            summary: None,
+            description: None,
+            categories: Vec::new(),
+            tags: Vec::new(),
+            allowed_role_codes: Vec::new(),
+            cover_ref: String::new(),
+            screenshot_refs: Vec::new(),
+            status: SkillLifecycleStatus::Active,
+            visibility: SkillVisibility::Organization,
+            featured: false,
+            sort_weight: 0,
+            version: 1,
+            created_at: CREATED_AT.to_owned(),
+            updated_at: CREATED_AT.to_owned(),
+            deleted_at: None,
+        }
+    }
+
+    fn artifact_record(source: SkillArtifactSource) -> SkillArtifactRecord {
+        SkillArtifactRecord {
+            id: ARTIFACT_ID,
+            uuid: "artifact-uuid".to_owned(),
+            tenant_id: TENANT_ID,
+            package_id: PACKAGE_ID,
+            version_label: "1.0.0".to_owned(),
+            source,
+            invocation_kind: SkillInvocationKind::LocalWorkflow,
+            entrypoint: "SKILL.md".to_owned(),
+            input_schema: json!({}),
+            output_schema: json!({}),
+            config_schema: json!({}),
+            default_config: json!({}),
+            security_profile_id: None,
+            status: SkillArtifactStatus::Published,
+            capability_keys: Vec::new(),
+            published_at: Some(CREATED_AT.to_owned()),
+            yanked_at: None,
+            created_at: CREATED_AT.to_owned(),
+        }
+    }
+
+    fn seeded_state(store: &TestStore, source: SkillArtifactSource) -> BackendState<InMemorySkillsRepository> {
+        let repository = InMemorySkillsRepository::new();
+        repository.seed_package(package_record());
+        repository.seed_artifact(artifact_record(source));
+        BackendState {
+            service: Arc::new(sdkwork_intelligence_skills_service::SkillsService::new(repository)),
+            archive_store: store.store.clone(),
+        }
+    }
+
+    #[tokio::test]
+    async fn download_returns_the_exact_uploaded_zip_bytes() {
+        let store = TestStore::new();
+        let archive = b"PK\x03\x04stored-skill-archive".to_vec();
+        let checksum = sha256_hex(&archive);
+        let storage_key = store
+            .store
+            .write(&archive, &checksum)
+            .expect("store uploaded archive");
+        let source = SkillArtifactSource::Upload {
+            storage_key,
+            checksum_sha256: checksum,
+            size_bytes: archive.len() as u64,
+        };
+        let state = seeded_state(&store, source);
+
+        let response = download_package_artifact::<InMemorySkillsRepository>(
+            request_context(),
+            State(state),
+            Extension(SkillsBackendRequestContext {
+                tenant_id: TENANT_ID,
+                organization_id: ORGANIZATION_ID,
+                operator_id: OPERATOR_ID,
+            }),
+            Path((PACKAGE_ID.to_string(), ARTIFACT_ID.to_string())),
+        )
+        .await;
+
+        assert_eq!(StatusCode::OK, response.status());
+        assert_eq!(
+            Some("application/zip"),
+            response
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+        );
+        assert_eq!(
+            Some("attachment"),
+            response
+                .headers()
+                .get(axum::http::header::CONTENT_DISPOSITION)
+                .and_then(|value| value.to_str().ok())
+        );
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("download body");
+        assert_eq!(archive, body.to_vec());
+    }
+
+    #[tokio::test]
+    async fn download_rejects_a_non_upload_artifact_source() {
+        let store = TestStore::new();
+        let source = SkillArtifactSource::Git {
+            repository_url: "https://example.test/skills.git".to_owned(),
+            repository_path: ".".to_owned(),
+            git_ref: None,
+        };
+        let state = seeded_state(&store, source);
+
+        let response = download_package_artifact::<InMemorySkillsRepository>(
+            request_context(),
+            State(state),
+            Extension(SkillsBackendRequestContext {
+                tenant_id: TENANT_ID,
+                organization_id: ORGANIZATION_ID,
+                operator_id: OPERATOR_ID,
+            }),
+            Path((PACKAGE_ID.to_string(), ARTIFACT_ID.to_string())),
+        )
+        .await;
+
+        assert_eq!(StatusCode::NOT_FOUND, response.status());
+    }
+}
+
+#[cfg(test)]
 mod scope_guard_tests {
     use super::{ensure_owned_definition, ensure_package_scope};
     use crate::SkillsBackendRequestContext;
@@ -646,6 +864,61 @@ where
         }
         .await,
     )
+}
+
+/// `GET /backend/v3/api/skill_packages/{packageId}/artifacts/{artifactId}/download`
+///
+/// Returns the exact ZIP bytes stored for an uploaded (`upload` source)
+/// artifact. Drive, Git, and directory artifacts carry no local archive here
+/// and answer 404; the admin console downloads Drive archives through the
+/// Drive client's signed download URL.
+pub(crate) async fn download_package_artifact<R>(
+    ctx: WebRequestContext,
+    State(state): State<BackendState<R>>,
+    Extension(context): Extension<SkillsBackendRequestContext>,
+    Path((package_id, artifact_id)): Path<(String, String)>,
+) -> Response
+where
+    R: SkillsRepository + Send + Sync,
+{
+    let archive = async {
+        let package_id = parse_resource_id(&package_id, "packageId")?;
+        let artifact_id = parse_resource_id(&artifact_id, "artifactId")?;
+        let package = state
+            .service
+            .get_skill_package(
+                context.tenant_id,
+                context.organization_id,
+                package_id,
+            )
+            .await
+            .map_err(ApiProblem::from)?;
+        ensure_package_scope(&context, package.organization_id)?;
+        let artifact = state
+            .service
+            .get_artifact(
+                context.tenant_id,
+                context.organization_id,
+                package_id,
+                artifact_id,
+            )
+            .await
+            .map_err(ApiProblem::from)?;
+        let store = state.archive_store.clone();
+        tokio::task::spawn_blocking(move || read_uploaded_artifact_archive(store.as_ref(), &artifact))
+            .await
+            .map_err(|error| {
+                ApiProblem::internal_server_error(format!(
+                    "skill archive read task failed: {error}"
+                ))
+            })?
+    }
+    .await;
+
+    match archive {
+        Ok(bytes) => archive_download_response(&ctx, bytes),
+        Err(problem) => problem.into_response_for(&ctx),
+    }
 }
 
 /// `POST /backend/v3/api/skill_packages/upload_archive`

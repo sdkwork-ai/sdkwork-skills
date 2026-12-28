@@ -16,7 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use sdkwork_skills_contract::{
-    is_valid_archive_storage_key, SkillArtifactSource, MAX_UPLOADED_ARCHIVE_BYTES,
+    is_valid_archive_storage_key, SkillArtifactRecord, SkillArtifactSource,
+    MAX_UPLOADED_ARCHIVE_BYTES,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -248,6 +249,43 @@ pub fn ensure_uploaded_archive_stored(
         )),
         Err(error) => Err(ApiProblem::from(error)),
     }
+}
+
+/// Reads and verifies the stored ZIP bytes for one uploaded artifact source.
+///
+/// Other source kinds own no local bytes and answer the same 404 the retrieve
+/// operation uses. The recorded checksum and size are re-verified against the
+/// stored bytes before they are returned.
+pub fn read_uploaded_artifact_archive(
+    store: &SkillArchiveStore,
+    artifact: &SkillArtifactRecord,
+) -> Result<Vec<u8>, ApiProblem> {
+    let (storage_key, expected_checksum, expected_size) = match &artifact.source {
+        SkillArtifactSource::Upload {
+            storage_key,
+            checksum_sha256,
+            size_bytes,
+        } => (storage_key.as_str(), checksum_sha256.as_str(), *size_bytes),
+        _ => {
+            return Err(ApiProblem::not_found(
+                "skill artifact is not an uploaded archive",
+            ))
+        }
+    };
+    let bytes = store.read(storage_key).map_err(ApiProblem::from)?;
+    let size = u64::try_from(bytes.len())
+        .map_err(|_| ApiProblem::internal_server_error("stored archive size overflowed"))?;
+    if size != expected_size {
+        return Err(ApiProblem::internal_server_error(
+            "stored skill archive does not match its recorded size",
+        ));
+    }
+    if sha256_hex(&bytes) != expected_checksum {
+        return Err(ApiProblem::internal_server_error(
+            "stored skill archive does not match its recorded checksum",
+        ));
+    }
+    Ok(bytes)
 }
 
 /// Response payload of `skillPackages.uploadArchive`: the stored archive and

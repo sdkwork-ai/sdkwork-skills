@@ -1,5 +1,6 @@
 use axum::{
-    http::{HeaderName, HeaderValue, StatusCode},
+    body::Body,
+    http::{header, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -39,6 +40,27 @@ pub fn attach_trace_header(response: &mut Response, trace_id: &str) {
             .headers_mut()
             .insert(HeaderName::from_static("x-sdkwork-trace-id"), value);
     }
+}
+
+/// Raw ZIP archive response for an uploaded skill artifact download.
+pub fn archive_download_response(ctx: &WebRequestContext, bytes: Vec<u8>) -> Response {
+    let content_length = bytes.len();
+    let mut response = Response::new(Body::from(bytes));
+    *response.status_mut() = StatusCode::OK;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
+    if let Ok(value) = HeaderValue::from_str(&content_length.to_string()) {
+        headers.insert(header::CONTENT_LENGTH, value);
+    }
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment"),
+    );
+    attach_trace_header(&mut response, &ctx.resolved_trace_id());
+    response
 }
 
 pub fn finish_api_json<T: Serialize>(ctx: &WebRequestContext, result: ApiResult<T>) -> Response {

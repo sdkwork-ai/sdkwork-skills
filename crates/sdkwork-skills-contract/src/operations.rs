@@ -36,6 +36,8 @@ pub const OP_UPLOAD_SKILL_PACKAGE: &str = "skillPackages.upload";
 pub const OP_UPLOAD_SKILL_ARCHIVE: &str = "skillPackages.uploadArchive";
 /// Raw download of an artifact archive uploaded through the App API.
 pub const OP_DOWNLOAD_ARTIFACT: &str = "skillArtifactContent.retrieve";
+/// Raw download of an uploaded artifact archive from the Backend API admin surface.
+pub const OP_DOWNLOAD_ARTIFACT_ADMIN: &str = "skillPackages.artifactContent.retrieve";
 pub const OP_LIST_CAPABILITIES: &str = "skillCapabilities.list";
 pub const OP_GET_CAPABILITY: &str = "skillCapabilities.retrieve";
 pub const OP_CREATE_CAPABILITY: &str = "skillCapabilities.create";
