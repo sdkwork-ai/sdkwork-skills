@@ -6,7 +6,7 @@ mod support;
 pub use catalog_snapshot::{
     snapshot_window_rows_from_env, SkillCatalogLoader, SkillCatalogSnapshot,
 };
-pub use postgres::refresh_catalog_card;
+pub use postgres::{refresh_catalog_card, try_refresh_catalog_card};
 
 #[cfg(test)]
 mod json_util_tests;
@@ -22,9 +22,9 @@ use sdkwork_intelligence_skills_service::{
     FeaturedShelfAdminRecord, SkillsRepository, SkillsResult, UpsertFeaturedShelfCommand,
 };
 use sdkwork_skills_contract::{
-    PublicMarketPublicationRecord, SkillArtifactRecord, SkillCapabilityRecord,
-    SkillCategoryRecord, SkillInstallationRecord, SkillPackageRecord, SkillPackageSummary,
-    SkillRecord, VisibilityPolicyRecord,
+    PublicMarketPublicationRecord, SkillArtifactRecord, SkillCapabilityRecord, SkillCategoryRecord,
+    SkillInstallationRecord, SkillPackageRecord, SkillPackageSummary, SkillRecord,
+    VisibilityPolicyRecord,
 };
 use sdkwork_utils_rust::data_visibility::VisibilityFilter;
 use sdkwork_utils_rust::{CatalogViewFilter, OffsetListPageParams};

@@ -1,6 +1,7 @@
 //! Host-neutral API composition for sdkwork-skills.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use crate::{skills_api_route_manifest, SkillsDomainContextInjector};
 use axum::Router;
@@ -233,9 +234,19 @@ async fn bootstrap_owner_runtime_with_pool(
 }
 
 /// The process catalog snapshot, before its first fill.
+///
+/// Every composed surface in the process shares one cache and one refresher;
+/// otherwise each assembly call spawns another hourly materialized-view
+/// rebuild that locks the same `skill_catalog_card` view.
 fn skill_catalog_cache() -> Arc<CatalogCache<SkillCatalogSnapshot>> {
-    Arc::new(CatalogCache::new("skills"))
+    static CACHE: OnceLock<Arc<CatalogCache<SkillCatalogSnapshot>>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| Arc::new(CatalogCache::new("skills")))
+        .clone()
 }
+
+static CATALOG_REFRESHER_STARTED: AtomicBool = AtomicBool::new(false);
+static CATALOG_CARD_REFRESHER_STARTED: AtomicBool = AtomicBool::new(false);
 
 /// The tenant the marketplace catalog snapshot belongs to.
 ///
@@ -264,6 +275,13 @@ async fn start_catalog_refresher(
     cache: Arc<CatalogCache<SkillCatalogSnapshot>>,
     pool: sqlx::PgPool,
 ) {
+    if CATALOG_REFRESHER_STARTED.swap(true, Ordering::SeqCst) {
+        tracing::debug!(
+            target: "sdkwork.api.skills",
+            "skills catalog refresher already started in this process"
+        );
+        return;
+    }
     let tenant_id = resolve_catalog_tenant_id();
     let config =
         CatalogRefreshConfig::from_env(CATALOG_REFRESH_ENV_PREFIX, CATALOG_REFRESH_DEFAULT_SECONDS);
@@ -299,6 +317,13 @@ fn spawn_catalog_card_refresher(
     pool: sqlx::PgPool,
     cache: Arc<CatalogCache<SkillCatalogSnapshot>>,
 ) {
+    if CATALOG_CARD_REFRESHER_STARTED.swap(true, Ordering::SeqCst) {
+        tracing::debug!(
+            target: "sdkwork.api.skills",
+            "skills catalog card refresher already started in this process"
+        );
+        return;
+    }
     let seconds = std::env::var(CATALOG_CARD_REFRESH_ENV)
         .ok()
         .and_then(|raw| raw.trim().parse::<u64>().ok())
@@ -317,8 +342,9 @@ fn spawn_catalog_card_refresher(
         ticker.tick().await;
         loop {
             ticker.tick().await;
-            match sdkwork_intelligence_skills_repository_sqlx::refresh_catalog_card(&pool).await {
-                Ok((elapsed_ms, row_count)) => {
+            match sdkwork_intelligence_skills_repository_sqlx::try_refresh_catalog_card(&pool).await
+            {
+                Ok(Some((elapsed_ms, row_count))) => {
                     tracing::info!(
                         target: "sdkwork.api.skills",
                         elapsed_ms,
@@ -328,6 +354,12 @@ fn spawn_catalog_card_refresher(
                     // The snapshot holds view rows, so a rebuilt view is a new
                     // catalog even when the state revision did not move.
                     cache.mark_dirty();
+                }
+                Ok(None) => {
+                    tracing::debug!(
+                        target: "sdkwork.api.skills",
+                        "skills catalog card refresh skipped; another refresher holds the advisory lock"
+                    );
                 }
                 Err(error) => {
                     tracing::warn!(

@@ -1187,6 +1187,18 @@ BEGIN;
 DROP MATERIALIZED VIEW IF EXISTS skill_catalog_card;
 
 CREATE MATERIALIZED VIEW skill_catalog_card AS
+WITH category_codes AS (
+    SELECT b.skill_id, jsonb_agg(c.code ORDER BY c.code) AS codes
+    FROM skills_category_binding b
+    JOIN skills_category c ON c.id = b.category_id
+        AND c.deleted_at IS NULL AND c.visible = 1 AND c.status = 1
+    GROUP BY b.skill_id
+),
+visibility_roles AS (
+    SELECT vg.tenant_id, vg.resource_id, jsonb_agg(vg.role_code ORDER BY vg.role_code) AS roles
+    FROM skills_visibility_grant vg
+    GROUP BY vg.tenant_id, vg.resource_id
+)
 SELECT s.tenant_id, s.id AS skill_id, p.id AS package_id, s.skill_key,
        s.uuid, p.display_name, p.summary, p.description, p.icon_url, p.tags_json,
        s.install_count, s.featured, p.sort_weight, p.code,
@@ -1198,12 +1210,8 @@ SELECT s.tenant_id, s.id AS skill_id, p.id AS package_id, s.skill_key,
          ORDER BY s.featured DESC, s.created_at DESC, s.id DESC) AS catalog_rank
 FROM skills_definition s
 JOIN skills_package p ON p.id = s.package_id AND p.deleted_at IS NULL
-LEFT JOIN LATERAL (SELECT jsonb_agg(c.code ORDER BY c.code) codes FROM skills_category_binding b
-                   JOIN skills_category c ON c.id = b.category_id AND c.deleted_at IS NULL
-                     AND c.visible = 1 AND c.status = 1
-                   WHERE b.skill_id = s.id) cat ON TRUE
-LEFT JOIN LATERAL (SELECT jsonb_agg(vg.role_code ORDER BY vg.role_code) roles FROM skills_visibility_grant vg
-                   WHERE vg.tenant_id = p.tenant_id AND vg.resource_id = p.id) gr ON TRUE
+LEFT JOIN category_codes cat ON cat.skill_id = s.id
+LEFT JOIN visibility_roles gr ON gr.tenant_id = p.tenant_id AND gr.resource_id = p.id
 WHERE s.deleted_at IS NULL AND s.enabled = 1
   AND s.market_status = 'published' AND s.review_status = 'approved' AND p.status = 1
 WITH DATA;

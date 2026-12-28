@@ -2002,13 +2002,89 @@ async fn count_catalog_card_rows(pool: &PgPool, tenant_id: u64) -> SkillsResult<
         .map_err(map_sqlx)
 }
 
+const CATALOG_CARD_REFRESH_LOCK_KEY: &str = "sdkwork.skills.skill_catalog_card.refresh";
+
 /// Rebuilds the materialized catalog cards and reports `(elapsed_ms, rows)`.
 ///
 /// The scheduler is a later phase; this function is the single refresh entry
 /// point. `CONCURRENTLY` needs the unique `(tenant_id, skill_id)` index the
 /// migration creates, and cannot run inside a transaction block.
 pub async fn refresh_catalog_card(pool: &PgPool) -> SkillsResult<(u64, i64)> {
+    Ok(try_refresh_catalog_card(pool).await?.unwrap_or((0, -1)))
+}
+
+/// Rebuilds the materialized catalog cards while holding a session advisory
+/// lock, returning `None` when another process already owns the refresh.
+///
+/// The materialized view has hundreds of thousands of rows, so the refresh runs
+/// on one dedicated connection with an extended statement/lock guard and
+/// restores the pooled session settings before returning.
+pub async fn try_refresh_catalog_card(pool: &PgPool) -> SkillsResult<Option<(u64, i64)>> {
     let started = std::time::Instant::now();
+    let mut conn = pool.acquire().await.map_err(map_sqlx)?;
+    let acquired: bool =
+        sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtext(current_schema() || ':' || $1))")
+            .bind(CATALOG_CARD_REFRESH_LOCK_KEY)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(map_sqlx)?;
+    if !acquired {
+        return Ok(None);
+    }
+
+    let original_statement_timeout: String = sqlx::query_scalar("SHOW statement_timeout")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(map_sqlx)?;
+    let original_lock_timeout: String = sqlx::query_scalar("SHOW lock_timeout")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(map_sqlx)?;
+    let configure = async {
+        sqlx::query("SELECT set_config('statement_timeout', '180s', false)")
+            .execute(&mut *conn)
+            .await
+            .map_err(map_sqlx)?;
+        sqlx::query("SELECT set_config('lock_timeout', '30s', false)")
+            .execute(&mut *conn)
+            .await
+            .map_err(map_sqlx)?;
+        Ok::<(), SkillsServiceError>(())
+    }
+    .await;
+    let result = match configure {
+        Ok(()) => refresh_catalog_card_on_connection(&mut conn, started).await,
+        Err(error) => Err(error),
+    };
+    let restore = async {
+        sqlx::query("SELECT set_config('statement_timeout', $1, false)")
+            .bind(&original_statement_timeout)
+            .execute(&mut *conn)
+            .await
+            .map_err(map_sqlx)?;
+        sqlx::query("SELECT set_config('lock_timeout', $1, false)")
+            .bind(&original_lock_timeout)
+            .execute(&mut *conn)
+            .await
+            .map_err(map_sqlx)?;
+        Ok::<(), SkillsServiceError>(())
+    }
+    .await;
+    let unlock = sqlx::query("SELECT pg_advisory_unlock(hashtext(current_schema() || ':' || $1))")
+        .bind(CATALOG_CARD_REFRESH_LOCK_KEY)
+        .execute(&mut *conn)
+        .await;
+    if restore.is_err() || unlock.is_err() {
+        // Never return a connection with modified session guards to the pool.
+        let _ = conn.detach();
+    }
+    result.map(Some)
+}
+
+async fn refresh_catalog_card_on_connection(
+    conn: &mut sqlx::PgConnection,
+    started: std::time::Instant,
+) -> SkillsResult<(u64, i64)> {
     // Capture the generations before the concurrent rebuild. A content commit
     // landing during the refresh advances its tenant's revision and leaves
     // `item_count = -1`; the conditional count update must not overwrite that
@@ -2016,21 +2092,21 @@ pub async fn refresh_catalog_card(pool: &PgPool) -> SkillsResult<(u64, i64)> {
     let revisions = sqlx::query_as::<_, (i64, i64)>(
         "SELECT tenant_id, revision FROM skills_catalog_read_state",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await
     .map_err(map_sqlx)?;
     sqlx::query("REFRESH MATERIALIZED VIEW CONCURRENTLY skill_catalog_card")
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(map_sqlx)?;
     let row_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM skill_catalog_card")
-        .fetch_one(pool)
+        .fetch_one(&mut *conn)
         .await
         .map_err(map_sqlx)?;
     let tenant_counts = sqlx::query_as::<_, (i64, i64)>(
         "SELECT tenant_id, COUNT(*) FROM skill_catalog_card GROUP BY tenant_id",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await
     .map_err(map_sqlx)?;
     for (tenant_id, revision) in revisions {
@@ -2048,7 +2124,7 @@ pub async fn refresh_catalog_card(pool: &PgPool) -> SkillsResult<(u64, i64)> {
         .bind(tenant_id)
         .bind(revision)
         .bind(count)
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(map_sqlx)?;
     }
@@ -2861,9 +2937,7 @@ pub async fn update_artifact(
     .fetch_optional(&mut *tx)
     .await
     .map_err(map_sqlx)?
-    .ok_or_else(|| {
-        SkillsServiceError::NotFound(format!("skill artifact {}", artifact.id))
-    })?;
+    .ok_or_else(|| SkillsServiceError::NotFound(format!("skill artifact {}", artifact.id)))?;
     if current_status != artifact.status.as_str()
         && crate::support::artifact_status(&current_status)? != SkillArtifactStatus::Draft
         && artifact.status == SkillArtifactStatus::Draft
@@ -3687,21 +3761,77 @@ pub async fn publish_public_skill_package(
         .bind(new_uuid())
         .bind(tenant)
         .bind(public_package_id)
-        .bind(source.try_get::<String, _>("version_label").map_err(map_sqlx)?)
-        .bind(source.try_get::<String, _>("source_json").map_err(map_sqlx)?)
-        .bind(source.try_get::<Option<String>, _>("artifact_ref").map_err(map_sqlx)?)
-        .bind(source.try_get::<Option<String>, _>("checksum_sha256").map_err(map_sqlx)?)
-        .bind(source.try_get::<Option<i64>, _>("size_bytes").map_err(map_sqlx)?)
-        .bind(source.try_get::<String, _>("invocation_kind").map_err(map_sqlx)?)
-        .bind(source.try_get::<String, _>("entrypoint").map_err(map_sqlx)?)
-        .bind(source.try_get::<String, _>("input_schema_json").map_err(map_sqlx)?)
-        .bind(source.try_get::<String, _>("output_schema_json").map_err(map_sqlx)?)
-        .bind(source.try_get::<String, _>("config_schema_json").map_err(map_sqlx)?)
-        .bind(source.try_get::<String, _>("default_config_json").map_err(map_sqlx)?)
-        .bind(source.try_get::<Option<String>, _>("security_profile_id").map_err(map_sqlx)?)
+        .bind(
+            source
+                .try_get::<String, _>("version_label")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("source_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<String>, _>("artifact_ref")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<String>, _>("checksum_sha256")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<i64>, _>("size_bytes")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("invocation_kind")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("entrypoint")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("input_schema_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("output_schema_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("config_schema_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<String, _>("default_config_json")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<String>, _>("security_profile_id")
+                .map_err(map_sqlx)?,
+        )
         .bind(source.try_get::<String, _>("status").map_err(map_sqlx)?)
-        .bind(source.try_get::<Option<String>, _>("published_at_text").map_err(map_sqlx)?)
-        .bind(source.try_get::<Option<String>, _>("yanked_at_text").map_err(map_sqlx)?)
+        .bind(
+            source
+                .try_get::<Option<String>, _>("published_at_text")
+                .map_err(map_sqlx)?,
+        )
+        .bind(
+            source
+                .try_get::<Option<String>, _>("yanked_at_text")
+                .map_err(map_sqlx)?,
+        )
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
@@ -3723,7 +3853,11 @@ pub async fn publish_public_skill_package(
             .bind(next_id(id_generator)?)
             .bind(tenant)
             .bind(artifact_id)
-            .bind(binding.try_get::<i64, _>("capability_id").map_err(map_sqlx)?)
+            .bind(
+                binding
+                    .try_get::<i64, _>("capability_id")
+                    .map_err(map_sqlx)?,
+            )
             .bind(binding.try_get::<i16, _>("required").map_err(map_sqlx)?)
             .execute(&mut *tx)
             .await
@@ -3894,8 +4028,7 @@ pub async fn unpublish_public_skill_package(
     .map_err(map_sqlx)?;
     if deleted.rows_affected() != 1 {
         return Err(SkillsServiceError::Conflict(
-            "public-market publication clone is missing or does not match its source"
-                .to_string(),
+            "public-market publication clone is missing or does not match its source".to_string(),
         ));
     }
     let cleared = sqlx::query(
@@ -5304,9 +5437,8 @@ mod tenant_isolation_fallback_tests {
             .split("pub async fn unpublish_public_skill_package")
             .next()
             .expect("public publish has an end marker");
-        assert!(publish_source.contains(
-            "WHERE p.tenant_id = $1 AND p.organization_id = $2 AND p.id = $3"
-        ));
+        assert!(publish_source
+            .contains("WHERE p.tenant_id = $1 AND p.organization_id = $2 AND p.id = $3"));
         assert!(publish_source.contains("p.deleted_at IS NULL"));
         assert!(publish_source.contains("FOR UPDATE OF p"));
         assert!(publish_source.contains(
@@ -5314,9 +5446,8 @@ mod tenant_isolation_fallback_tests {
         ));
         assert!(publish_source.contains("a.status <> 'yanked'"));
         assert!(publish_source.contains("organization_id = 0"));
-        assert!(publish_source.contains(
-            "public_market_source_organization_id, public_market_source_package_id"
-        ));
+        assert!(publish_source
+            .contains("public_market_source_organization_id, public_market_source_package_id"));
         assert!(publish_source.contains("public_market_public_id = $4"));
         assert!(publish_source.contains("status = 1 AND deleted_at IS NULL"));
 
