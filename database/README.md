@@ -146,8 +146,8 @@ This module is in initialization state for greenfield deployments:
 
 1. `database/ddl/baseline/postgres/0001_skills_baseline.sql` is the full
    system-of-record DDL.
-2. `database/migrations/postgres/` is reserved for post-GA incremental schema
-   changes only.
+2. `database/migrations/postgres/` carries 18 ordered incremental migrations;
+   the baseline plus these migrations replay to the current contract.
 3. No legacy Skills schema is bootstrapped or copied into this module.
 4. Run `pnpm db:drift:check` before release.
 
