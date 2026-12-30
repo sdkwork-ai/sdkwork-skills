@@ -157,13 +157,6 @@ load it with the catalog sync tool described in `scripts/skillhub/README.md`.
 refreshes an existing one in a new crawl pass, and `pnpm skills:catalog:status` reports
 whether the mirror still matches the live market (exit `2` when it drifted).
 
-## Initialization state
-
-This module is in **initialization state** for greenfield deployments:
-
-1. **Baseline** — `database/ddl/baseline/{engine}/0001_skills_baseline.sql` contains the full DDL snapshot.
-2. **Migrations** — `database/migrations/{engine}/` is reserved for post-GA incremental schema changes only. It is intentionally empty at initialization.
-3. **Drift** — run `pnpm db:drift:check` before release.
 
 ## Commands
 
