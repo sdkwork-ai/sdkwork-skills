@@ -359,7 +359,7 @@ CREATE INDEX IF NOT EXISTS idx_skills_action_skill
 CREATE INDEX IF NOT EXISTS idx_skills_action_user
     ON skills_action (tenant_id, user_id, action_type, created_at DESC);
 
--- folded migration: migrations/postgres/0001_organization_id_not_null.up.sql
+-- baseline legacy block: migrations/postgres/0001_organization_id_not_null.up.sql
 -- sdkwork:migration
 -- id: 0001_organization_id_not_null
 -- engine: postgres
@@ -407,7 +407,7 @@ ALTER TABLE skills_installation ALTER COLUMN organization_id SET NOT NULL;
 
 COMMIT;
 
--- folded migration: migrations/postgres/0002_skill_package_allowed_role_codes.up.sql
+-- baseline legacy block: migrations/postgres/0002_skill_package_allowed_role_codes.up.sql
 -- sdkwork:migration
 -- id: 0002_skill_package_allowed_role_codes
 -- engine: postgres
