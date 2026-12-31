@@ -1,0 +1,286 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.sdk.capabilities",
+  "templateVersion": "1",
+  "sourceFingerprint": "sha256:af56510e6c531e54327ad7dda359a74afed1aff3bb04c5f602d52a7e6a623373",
+  "generatedBy": "sdkwork-specs/tools/sync-sdk-docs.mjs",
+  "sdkFamily": "sdkwork-skills-app-sdk",
+  "sdkName": "sdkwork-skills-app-sdk",
+  "title": "SDKWork Skills App SDK",
+  "sdkOwner": "sdkwork-skills",
+  "apiAuthority": "sdkwork-skills-app-api",
+  "apiPrefix": "/app/v3/api",
+  "surface": "app-api",
+  "protocol": "http-openapi",
+  "authModes": [
+    "dual-token"
+  ],
+  "primaryClient": "SdkworkSkillsAppClient",
+  "packageName": "@sdkwork/skills-app-sdk",
+  "languages": [
+    {
+      "language": "typescript",
+      "packageName": "@sdkwork/skills-app-sdk",
+      "transportPackageName": "sdkwork-skills-app-sdk-generated-typescript",
+      "workspace": "sdkwork-skills-app-sdk-typescript",
+      "generatedOutput": "sdkwork-skills-app-sdk-typescript/generated/server-openapi",
+      "generatedReadme": "sdkwork-skills-app-sdk-typescript/generated/server-openapi/README.md",
+      "install": "npm install @sdkwork/skills-app-sdk",
+      "status": "materialized",
+      "version": null
+    },
+    {
+      "language": "flutter",
+      "packageName": "sdkwork_skills_app_sdk",
+      "transportPackageName": "sdkwork-skills-app-sdk-generated-typescript",
+      "workspace": "sdkwork-skills-app-sdk-flutter",
+      "generatedOutput": "sdkwork-skills-app-sdk-flutter/generated/server-openapi",
+      "generatedReadme": "sdkwork-skills-app-sdk-flutter/generated/server-openapi/README.md",
+      "install": "flutter pub add sdkwork_skills_app_sdk",
+      "status": "materialized",
+      "version": null
+    }
+  ],
+  "resources": [
+    {
+      "name": "skills.featuredShelves",
+      "tag": "skills",
+      "operations": [
+        {
+          "operationId": "featuredShelves.list",
+          "callPath": "skills.featuredShelves.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skills/featured_shelves",
+          "auth": "dual-token",
+          "summary": "featuredShelves.list"
+        }
+      ]
+    },
+    {
+      "name": "skills.marketplace",
+      "tag": "skills",
+      "operations": [
+        {
+          "operationId": "marketplace.list",
+          "callPath": "skills.marketplace.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skills",
+          "auth": "dual-token",
+          "summary": "marketplace.list"
+        },
+        {
+          "operationId": "marketplace.retrieve",
+          "callPath": "skills.marketplace.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skills/{skillKey}",
+          "auth": "dual-token",
+          "summary": "marketplace.retrieve"
+        }
+      ]
+    },
+    {
+      "name": "skills.skillArtifactContent",
+      "tag": "skills",
+      "operations": [
+        {
+          "operationId": "skillArtifactContent.retrieve",
+          "callPath": "skills.skillArtifactContent.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skill_packages/{packageId}/artifacts/{artifactId}/download",
+          "auth": "dual-token",
+          "summary": "skillArtifactContent.retrieve"
+        }
+      ]
+    },
+    {
+      "name": "skills.skillCategories",
+      "tag": "skills",
+      "operations": [
+        {
+          "operationId": "skillCategories.list",
+          "callPath": "skills.skillCategories.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skill_categories",
+          "auth": "dual-token",
+          "summary": "skillCategories.list"
+        }
+      ]
+    },
+    {
+      "name": "skills.skillInstallations",
+      "tag": "skills",
+      "operations": [
+        {
+          "operationId": "skillInstallations.list",
+          "callPath": "skills.skillInstallations.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skill_installations",
+          "auth": "dual-token",
+          "summary": "skillInstallations.list"
+        },
+        {
+          "operationId": "skillInstallations.update",
+          "callPath": "skills.skillInstallations.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/app/v3/api/skill_installations/{installationId}",
+          "auth": "dual-token",
+          "summary": "skillInstallations.update"
+        }
+      ]
+    },
+    {
+      "name": "skills.skillPackages",
+      "tag": "skills",
+      "operations": [
+        {
+          "operationId": "skillPackages.list",
+          "callPath": "skills.skillPackages.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skill_packages",
+          "auth": "dual-token",
+          "summary": "skillPackages.list"
+        },
+        {
+          "operationId": "skillPackages.create",
+          "callPath": "skills.skillPackages.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/skill_packages",
+          "auth": "dual-token",
+          "summary": "skillPackages.create"
+        },
+        {
+          "operationId": "skillPackages.upload",
+          "callPath": "skills.skillPackages.upload",
+          "action": "upload",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/skill_packages/upload",
+          "auth": "dual-token",
+          "summary": "skillPackages.upload"
+        },
+        {
+          "operationId": "skillPackages.retrieve",
+          "callPath": "skills.skillPackages.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skill_packages/{packageId}",
+          "auth": "dual-token",
+          "summary": "skillPackages.retrieve"
+        },
+        {
+          "operationId": "skillPackages.update",
+          "callPath": "skills.skillPackages.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/app/v3/api/skill_packages/{packageId}",
+          "auth": "dual-token",
+          "summary": "skillPackages.update"
+        },
+        {
+          "operationId": "skillPackages.delete",
+          "callPath": "skills.skillPackages.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/app/v3/api/skill_packages/{packageId}",
+          "auth": "dual-token",
+          "summary": "skillPackages.delete"
+        }
+      ]
+    },
+    {
+      "name": "skills.skillPackages.artifacts",
+      "tag": "skills",
+      "operations": [
+        {
+          "operationId": "skillPackages.artifacts.list",
+          "callPath": "skills.skillPackages.artifacts.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skill_packages/{packageId}/artifacts",
+          "auth": "dual-token",
+          "summary": "skillPackages.artifacts.list"
+        },
+        {
+          "operationId": "skillPackages.artifacts.create",
+          "callPath": "skills.skillPackages.artifacts.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/skill_packages/{packageId}/artifacts",
+          "auth": "dual-token",
+          "summary": "skillPackages.artifacts.create"
+        }
+      ]
+    },
+    {
+      "name": "skills.skillPackages.installations",
+      "tag": "skills",
+      "operations": [
+        {
+          "operationId": "skillPackages.installations.create",
+          "callPath": "skills.skillPackages.installations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/skill_packages/{packageId}/installations",
+          "auth": "dual-token",
+          "summary": "skillPackages.installations.create"
+        }
+      ]
+    },
+    {
+      "name": "skills.skillPackages.owned",
+      "tag": "skills",
+      "operations": [
+        {
+          "operationId": "skillPackages.owned.list",
+          "callPath": "skills.skillPackages.owned.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/skill_packages/owned",
+          "auth": "dual-token",
+          "summary": "skillPackages.owned.list"
+        }
+      ]
+    }
+  ],
+  "dependencies": [],
+  "docs": {
+    "readme": "README.md",
+    "agents": "AGENTS.md",
+    "capabilities": "sdk-capabilities.json",
+    "skill": "skills/skills-app-sdk-integration/SKILL.md",
+    "repoIndex": "sdks/README.md",
+    "generatedReadmes": [
+      "sdkwork-skills-app-sdk-typescript/generated/server-openapi/README.md",
+      "sdkwork-skills-app-sdk-flutter/generated/server-openapi/README.md"
+    ]
+  },
+  "regenerate": {
+    "generate": "node sdks/sdkwork-skills-app-sdk/bin/generate-sdk.mjs",
+    "syncDocs": "node ../sdkwork-specs/tools/sync-sdk-docs.mjs --repo .",
+    "checkDocs": "node ../sdkwork-specs/tools/check-sdk-docs-standard.mjs --repo .",
+    "verify": [
+      "pnpm sdk:generate",
+      "pnpm --dir sdks/sdkwork-skills-app-sdk/sdkwork-skills-app-sdk-typescript typecheck",
+      "node ../sdkwork-specs/tools/check-app-sdk-consumer-imports.mjs --workspace ."
+    ]
+  },
+  "constraints": [
+    "no-raw-http-for-missing-methods",
+    "no-generated-output-edits",
+    "no-local-dto-forks",
+    "no-manual-auth-headers",
+    "no-tenant-selector-parameters",
+    "no-client-generated-trace-id",
+    "no-dependency-api-regeneration",
+    "no-backend-sdk-outside-backend-admin",
+    "no-hardcoded-credentials"
+  ]
+}
