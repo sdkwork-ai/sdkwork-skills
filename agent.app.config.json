@@ -17,7 +17,7 @@
     "identifiers": {
       "packageName": null,
       "bundleId": null,
-      "desktopAppId": "com.sdkwork.skills.desktop",
+      "desktopAppId": "com.sdkwork.skills",
       "containerImage": "registry.sdkwork.com/apps/sdkwork-skills"
     }
   },
